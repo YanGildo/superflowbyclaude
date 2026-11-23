@@ -4,7 +4,7 @@ import {
   Megaphone, NotebookPen, PackageCheck, Plug, FileText, Globe,
   Wallet, ArrowLeftRight, Receipt, CreditCard, PiggyBank,
   BarChart3, Bot, GitBranch, Tag, Landmark, Repeat, Crown, Link2,
-  Settings, Trash2, UsersRound, CalendarRange, Rocket, ShoppingBag, Dumbbell, Car, type LucideIcon,
+  Settings, Trash2, UsersRound, CalendarRange, Rocket, ShoppingBag, Dumbbell, Car, BookHeart, Smartphone, type LucideIcon,
 } from "lucide-react";
 import { FEATURES } from "@/lib/features";
 
@@ -33,6 +33,7 @@ const SECTIONS: NavSection[] = [
       { path: "/planos", label: "Planos de ação", icon: Rocket, phase: 0, description: "Planos em etapas com scripts, prompts e números, ligando as outras abas." },
       { path: "/tarefas", label: "Tarefas", icon: ListTodo, phase: 0, description: "Listas, kanban e fluxos de produção num sistema só." },
       { path: "/projetos", label: "Projetos", icon: FolderKanban, phase: 0, description: "Iniciativas, entregas e próximas ações." },
+      { path: "/diario", label: "Diário", icon: BookHeart, phase: 0, description: "Feedback diário com perguntas editáveis e histórico da rotina." },
       { path: "/metas", label: "Metas", icon: Target, phase: 0, description: "Objetivos com etapas que viram tarefas." },
       { path: "/funis", label: "Funis", icon: Workflow, phase: 0, description: "Canvas visual de funis e jornadas." },
     ],
@@ -100,6 +101,7 @@ const SECTIONS: NavSection[] = [
     id: "sistema",
     label: "Sistema",
     items: [
+      { path: "/widgets", label: "Widgets do iPhone", icon: Smartphone, phase: 0, description: "Resumos para a tela inicial do iPhone via app Scriptable." },
       { path: "/integracoes", label: "Integrações", icon: Plug, phase: 0, description: "O que está ligado, o que falta você configurar e o que vem depois." },
       { path: "/configuracoes", label: "Configurações", icon: Settings, phase: 0, description: "Perfil, negócios, aparência e preferências." },
       { path: "/equipe", label: "Equipe", icon: UsersRound, phase: 0, description: "Convidar outra pessoa e definir o acesso." },

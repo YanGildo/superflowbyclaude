@@ -538,3 +538,17 @@ export interface DietLog {
   id: string; workspace_id: string; date: string; followed: "sim" | "parcial" | "nao"; water_l: number | null; kcal: number | null;
   protein_g: number | null; notes: string | null; created_at: string;
 }
+
+// Diário (privado por pessoa)
+export type JournalKind = "texto" | "nota";
+export interface JournalQuestion { id: string; user_id: string; text: string; kind: JournalKind; position: number; active: boolean; created_at: string }
+export interface JournalEntry { id: string; user_id: string; day: string; answers: Record<string, string | number>; created_at: string; updated_at: string }
+
+// Widgets do iPhone (resposta da RPC widget_data)
+export interface WidgetBills { late: number; late_n: number; week: number; week_n: number; items: { title: string; amount: number; date: string }[] }
+export interface WidgetData {
+  today: string; workspace: string;
+  tasks?: { title: string; due: string | null; late: boolean }[];
+  pagar?: WidgetBills; receber?: WidgetBills; month?: { in: number; out: number };
+  journal: { done_today: boolean; scores: { day: string; score: number }[] };
+}
