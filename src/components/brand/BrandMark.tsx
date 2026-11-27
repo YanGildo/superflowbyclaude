@@ -27,7 +27,7 @@ export function BrandWordmark({ className, light }: { className?: string; light?
       <BrandMark />
       <div className="leading-tight">
         <p className={cn("font-heading text-[15px] font-semibold", light ? "text-white" : "text-foreground")}>Superflow</p>
-        <p className={cn("text-[11px]", light ? "text-white/60" : "text-muted-foreground")}>Operação completa</p>
+        <p className={cn("text-[11px]", light ? "text-white/60" : "text-muted-foreground")}>by RG Marketing</p>
       </div>
     </div>
   );

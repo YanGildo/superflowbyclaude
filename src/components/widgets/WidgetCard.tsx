@@ -39,14 +39,7 @@ function Preview({ w, data, size }: { w: WidgetDef; data?: WidgetData; size: Siz
     <div className="flex justify-center rounded-xl bg-[#1d2a3a] p-4" aria-label={`Prévia do widget ${dim.label.toLowerCase()}`}>
       <div className="flex shrink-0 flex-col overflow-hidden rounded-[22px] shadow-lg"
         style={{ width: dim.w, maxWidth: "100%", aspectRatio: `${dim.w}/${dim.h}`, padding: f.pad, background: `linear-gradient(${PALETTE.top}, ${PALETTE.bottom})`, color: PALETTE.text }}>
-        <div className="flex items-center gap-1.5">
-          <span className="flex items-center justify-center font-black" style={{ width: f.logo, height: f.logo, borderRadius: f.logo * 0.3, background: PALETTE.accent, color: PALETTE.logoText, fontSize: f.logo * 0.62 }}>S</span>
-          <span className="flex flex-col leading-none">
-            <span className="font-heading font-bold" style={{ fontSize: f.brand }}>Superflow</span>
-            <span className="mt-0.5 font-medium" style={{ fontSize: f.by, color: PALETTE.muted }}>by RG Marketing</span>
-          </span>
-          {f.name && <span className="ml-auto truncate font-semibold" style={{ fontSize: f.by + 1, color: PALETTE.accent }}>{w.name}</span>}
-        </div>
+        <p className="truncate font-semibold" style={{ fontSize: f.by + 1, color: PALETTE.accent }}>{w.name}</p>
         <div className="flex min-h-0 flex-1 flex-col" style={{ justifyContent: centered ? "center" : "flex-start", paddingTop: centered ? 0 : f.gap }}>
           {data ? <Rows rows={rows} f={f} /> : <Skeleton className="h-full bg-white/10" />}
         </div>

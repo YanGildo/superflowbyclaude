@@ -93,9 +93,9 @@ export type Family = "small" | "medium" | "large" | "accessoryRectangular";
  * row = texto das linhas; logo = quadradinho do S; brand/by = "Superflow" e "by RG Marketing".
  */
 export const FAMILIES: Record<Family, { rows: number; hero: number; row: number; logo: number; brand: number; by: number; pad: number; gap: number; rowGap: number; name: boolean; footer: boolean; lock?: boolean }> = {
-  small: { rows: 2, hero: 16, row: 11, logo: 18, brand: 12, by: 8, pad: 13, gap: 8, rowGap: 3, name: false, footer: false },
-  medium: { rows: 3, hero: 19, row: 12, logo: 22, brand: 14, by: 9, pad: 14, gap: 8, rowGap: 3, name: true, footer: true },
-  large: { rows: 9, hero: 22, row: 13, logo: 26, brand: 16, by: 10, pad: 16, gap: 12, rowGap: 5, name: true, footer: true },
+  small: { rows: 3, hero: 16, row: 11, logo: 0, brand: 0, by: 9, pad: 13, gap: 6, rowGap: 3, name: true, footer: false },
+  medium: { rows: 4, hero: 19, row: 12, logo: 0, brand: 0, by: 9, pad: 14, gap: 6, rowGap: 3, name: true, footer: true },
+  large: { rows: 10, hero: 22, row: 13, logo: 0, brand: 0, by: 10, pad: 16, gap: 10, rowGap: 5, name: true, footer: true },
   accessoryRectangular: { rows: 2, hero: 13, row: 11, logo: 0, brand: 11, by: 0, pad: 0, gap: 2, rowGap: 1, name: false, footer: false, lock: true },
 };
 /** Linhas que cabem por tamanho de widget do iPhone. */
@@ -111,7 +111,7 @@ export interface ScriptConfig { url: string; key: string; token: string; appUrl:
 
 /** Código completo para colar no Scriptable. */
 export function widgetScript(w: WidgetDef, c: ScriptConfig): string {
-  return `// Superflow by RG Marketing · ${w.name}
+  return `// Superflow · ${w.name}
 // Cole no app Scriptable. Na tela inicial: adicione um widget do Scriptable (pequeno, médio ou grande) > Script: este.
 // O layout se ajusta sozinho ao tamanho escolhido. O token abaixo dá acesso só a este resumo; se vazar, troque na aba Widgets.
 const URL = ${JSON.stringify(c.url)};
@@ -138,33 +138,9 @@ if (!fam.lock) {
   w.setPadding(fam.pad, fam.pad, fam.pad - 2, fam.pad);
 }
 
-// Cabeçalho: S + "Superflow" / "by RG Marketing" (+ nome do widget à direita no médio e no grande)
-const head = w.addStack();
-head.centerAlignContent();
-if (fam.logo) {
-  const logo = head.addStack();
-  logo.size = new Size(fam.logo, fam.logo);
-  logo.cornerRadius = Math.round(fam.logo * 0.3);
-  logo.backgroundColor = col(P.accent);
-  logo.centerAlignContent();
-  const s = logo.addText("S");
-  s.font = Font.heavyRoundedSystemFont(Math.round(fam.logo * 0.62));
-  s.textColor = col(P.logoText);
-  head.addSpacer(6);
-}
-const brand = head.addStack();
-brand.layoutVertically();
-const t1 = brand.addText("Superflow");
-t1.font = Font.boldRoundedSystemFont(fam.brand);
-t1.textColor = fam.lock ? Color.white() : col(P.text);
-if (fam.by) {
-  const t2 = brand.addText("by RG Marketing");
-  t2.font = Font.mediumSystemFont(fam.by);
-  t2.textColor = col(P.muted);
-}
-if (fam.name) {
-  head.addSpacer();
-  const n = head.addText(NAME);
+// Cabeçalho discreto: só o nome do widget, numa linha pequena.
+if (!fam.lock) {
+  const n = w.addText(NAME);
   n.font = Font.semiboldSystemFont(fam.by + 1);
   n.textColor = col(P.accent);
   n.lineLimit = 1;

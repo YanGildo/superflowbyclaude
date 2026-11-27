@@ -13,7 +13,7 @@ export function AppSidebar() {
           <BrandMark className="shrink-0" />
           <div className="min-w-0 group-data-[collapsible=icon]:hidden">
             <p className="truncate font-heading text-sm font-semibold leading-tight text-white">Superflow</p>
-            <p className="truncate text-[11px] text-sidebar-foreground/70">Operação completa</p>
+            <p className="truncate text-[11px] text-sidebar-foreground/70">by RG Marketing</p>
           </div>
           <SidebarMascot />
         </div>
