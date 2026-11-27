@@ -1,0 +1,126 @@
+// Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
+// save_bot_token · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway
+import { asUser, botToken, db, loadBot, loadGateway, SUPABASE_URL, webhookSecret, type Bot } from "./db.ts";
+import { gatewayConfig } from "./deliver.ts";
+import { isPaid } from "./nxgate.ts";
+import { tg } from "./tg.ts";
+
+// deno-lint-ignore no-explicit-any
+type Any = any;
+const UPDATES = ["message", "callback_query", "my_chat_member"];
+
+async function canManage(auth: string, ws: string) {
+  const { data, error } = await asUser(auth).rpc("is_manager", { _ws: ws });
+  if (error || data !== true) throw new Error("Só quem administra o espaço pode fazer isso.");
+}
+
+async function setWebhook(bot: Bot, token: string) {
+  await tg(token, "setWebhook", {
+    url: `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`, secret_token: await webhookSecret(bot.id),
+    allowed_updates: UPDATES, drop_pending_updates: true,
+  });
+  await db.from("bots").update({ webhook_set_at: new Date().toISOString(), status: "ativo", last_error: null }).eq("id", bot.id);
+}
+
+async function saveBotToken(auth: string, b: Any) {
+  const bot = await loadBot(b.bot_id);
+  if (!bot) throw new Error("Robô não encontrado.");
+  const token = String(b.token ?? "").trim();
+  if (!/^\d+:[\w-]{20,}$/.test(token)) throw new Error("Esse não parece um token do BotFather (formato 123456:ABC...).");
+  // Confere o token com o Telegram antes de guardar.
+  const me = await tg<Any>(token, "getMe").catch(() => { throw new Error("O Telegram recusou esse token. Copie de novo do @BotFather."); });
+  const { data: other } = await db.from("bots").select("id").eq("telegram_bot_id", me.id).neq("id", bot.id).maybeSingle();
+  if (other) throw new Error(`O @${me.username} já está ligado a outro robô do Superflow. Use um bot novo do @BotFather.`);
+  const { error } = await asUser(auth).rpc("tg_store_secret", { _kind: "bot_token", _id: bot.id, _value: token });
+  if (error) throw new Error(error.message);
+  const { error: upErr } = await db.from("bots").update({ username: me.username, telegram_bot_id: me.id, name: bot.name || me.first_name }).eq("id", bot.id);
+  if (upErr) throw new Error(upErr.message);
+  await setWebhook({ ...bot }, token);
+  return { username: me.username };
+}
+
+async function botStatus(bot: Bot) {
+  const token = await botToken(bot);
+  const info = await tg<Any>(token, "getWebhookInfo");
+  const expected = `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`;
+  return {
+    connected: info.url === expected, pending: info.pending_update_count ?? 0,
+    last_error: info.last_error_message ?? null,
+    last_error_at: info.last_error_date ? new Date(info.last_error_date * 1000).toISOString() : null,
+  };
+}
+
+async function refreshGroups(bot: Bot) {
+  const token = await botToken(bot);
+  const { data: groups } = await db.from("vip_groups").select("id,chat_id").eq("bot_id", bot.id);
+  let ok = 0;
+  for (const g of groups ?? []) {
+    try {
+      const m = await tg<Any>(token, "getChatMember", { chat_id: g.chat_id, user_id: bot.telegram_bot_id });
+      const admin = m.status === "administrator";
+      await db.from("vip_groups").update({
+        bot_is_admin: admin, can_invite: admin && !!m.can_invite_users, can_ban: admin && !!m.can_restrict_members,
+        updated_at: new Date().toISOString(),
+      }).eq("id", g.id);
+      if (admin) ok++;
+    } catch {
+      await db.from("vip_groups").update({ bot_is_admin: false, can_invite: false, can_ban: false }).eq("id", g.id);
+    }
+  }
+  return { total: groups?.length ?? 0, admin: ok };
+}
+
+async function saveGatewayKeys(auth: string, b: Any) {
+  const gw = await loadGateway(b.gateway_id);
+  if (!gw) throw new Error("Gateway não encontrado.");
+  const user = asUser(auth);
+  for (const [kind, value] of [["gateway_key", b.api_key], ["gateway_webhook", b.hmac]] as const) {
+    if (!value || !String(value).trim()) continue;
+    const { error } = await user.rpc("tg_store_secret", { _kind: kind, _id: gw.id, _value: String(value).trim() });
+    if (error) throw new Error(error.message);
+  }
+  return { webhook_url: `${SUPABASE_URL}/functions/v1/telegram/pay/${gw.id}` };
+}
+
+/** Testa a chave: consulta uma cobrança inexistente. Chave errada = erro de autenticação. */
+async function testGateway(b: Any) {
+  const gw = await loadGateway(b.gateway_id);
+  if (!gw) throw new Error("Gateway não encontrado.");
+  try {
+    await isPaid(await gatewayConfig(gw), "00000000-0000-0000-0000-000000000000");
+    return { ok: true, message: "A NXGate respondeu com a chave salva." };
+  } catch (e) {
+    const m = (e as Error).message;
+    // "não encontrada" significa que a chave foi aceita; qualquer outra coisa mostramos como veio.
+    const accepted = /n[aã]o encontrad|not found/i.test(m);
+    return { ok: accepted, message: accepted ? "Chave aceita pela NXGate." : m };
+  }
+}
+
+export async function handleAdmin(req: Request): Promise<Response> {
+  const auth = req.headers.get("authorization") ?? "";
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", ...CORS } });
+  const { data: who } = await asUser(auth).auth.getUser();
+  if (!who?.user) return json({ error: "Faça login de novo." }, 401);
+  const b: Any = await req.json().catch(() => ({}));
+  try {
+    const target = b.bot_id ? await loadBot(b.bot_id) : b.gateway_id ? await loadGateway(b.gateway_id) : null;
+    if (!target) throw new Error("Cadastro não encontrado.");
+    await canManage(auth, target.workspace_id);
+    if (b.action === "save_bot_token") return json(await saveBotToken(auth, b));
+    if (b.action === "reset_webhook") { await setWebhook(target as Bot, await botToken(target as Bot)); return json({ ok: true }); }
+    if (b.action === "bot_status") return json(await botStatus(target as Bot));
+    if (b.action === "refresh_groups") return json(await refreshGroups(target as Bot));
+    if (b.action === "save_gateway_keys") return json(await saveGatewayKeys(auth, b));
+    if (b.action === "test_gateway") return json(await testGateway(b));
+    throw new Error("Ação desconhecida.");
+  } catch (e) {
+    return json({ error: (e as Error).message }, 400);
+  }
+}
+
+export const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};

@@ -1,0 +1,90 @@
+// Vendas pelo Telegram: listas do banco e ações do painel (que rodam no servidor, na função "telegram").
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import type {
+  OfferVipGroup, PaymentEvent, TgBot, TgGateway, TgOffer, TgPayment, TgSecretStatus, TgSubscription, VipGroup,
+} from "@/integrations/supabase/types";
+import { useCrmList } from "@/hooks/useCrm";
+import { useScope } from "@/hooks/useScope";
+
+export const useBots = () => useCrmList<TgBot>("bots", [], (q) => q.order("created_at"));
+export const useGateways = () => useCrmList<TgGateway>("gateways", [], (q) => q.order("priority").order("created_at"));
+export const useOffers = () => useCrmList<TgOffer>("offers", [], (q) => q.order("position").order("price"));
+export const useVipGroups = () => useCrmList<VipGroup>("vip_groups", [], (q) => q.order("title"));
+export const useOfferGroups = () => useCrmList<OfferVipGroup>("offer_vip_groups", [], (q) => q);
+export const useActiveSubs = () =>
+  useCrmList<TgSubscription>("subscriptions", ["ativas"], (q) => q.eq("status", "ativa").limit(5000));
+
+/** Pagamentos dos últimos dias, com o nome de quem comprou. */
+export function usePayments(days = 30) {
+  const scope = useScope();
+  return useQuery({
+    queryKey: ["crm", "payments", scope.wsId, days],
+    enabled: scope.ready,
+    queryFn: async () => {
+      const since = new Date(Date.now() - days * 86400_000).toISOString();
+      const { data, error } = await supabase.from("payments").select("id,workspace_id,bot_id,lead_id,offer_id,gateway_id,external_id,amount,fee,status,paid_at,created_at,bot_leads(first_name,last_name,username)")
+        .eq("workspace_id", scope.wsId).gte("created_at", since).order("created_at", { ascending: false }).limit(1000);
+      if (error) throw error;
+      return (data ?? []) as unknown as TgPayment[];
+    },
+  });
+}
+
+export const usePaymentEvents = () =>
+  useCrmList<PaymentEvent>("payment_events", [], (q) => q.order("created_at", { ascending: false }).limit(30));
+
+/** Só diz se cada chave está salva (nunca mostra a chave). */
+export function useSecretStatus() {
+  const scope = useScope();
+  return useQuery({
+    queryKey: ["crm", "tg-secrets", scope.wsId],
+    enabled: scope.ready,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("tg_secret_status", { _ws: scope.wsId });
+      if (error) throw error;
+      return (data ?? { bots: {}, gateways: {} }) as TgSecretStatus;
+    },
+  });
+}
+
+export type AdminBody =
+  | { action: "save_bot_token"; bot_id: string; token: string }
+  | { action: "reset_webhook" | "bot_status" | "refresh_groups"; bot_id: string }
+  | { action: "save_gateway_keys"; gateway_id: string; api_key?: string; hmac?: string }
+  | { action: "test_gateway"; gateway_id: string };
+
+/** Chama a parte do servidor que fala com o Telegram e com o gateway (as chaves ficam lá). */
+export async function tgAdmin<T = Record<string, unknown>>(body: AdminBody): Promise<T> {
+  const { data, error } = await supabase.functions.invoke("telegram/admin", { body });
+  if (error) {
+    // A função devolve { error: "mensagem" } com status 400: mostra a mensagem dela.
+    const ctx = (error as { context?: Response }).context;
+    const msg = ctx ? await ctx.json().then((j: { error?: string }) => j.error).catch(() => null) : null;
+    throw new Error(msg ?? error.message);
+  }
+  if ((data as { error?: string })?.error) throw new Error((data as { error: string }).error);
+  return data as T;
+}
+
+export function useTgAdmin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: AdminBody) => tgAdmin(b),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["crm"] }),
+    onError: (e: Error) => toast.error(e.message),
+  });
+}
+
+/** Grava quais grupos/canais uma oferta libera (troca a lista inteira). */
+export async function saveOfferGroups(wsId: string, offerId: string, groupIds: string[]) {
+  const { error: delErr } = await supabase.from("offer_vip_groups").delete().eq("offer_id", offerId);
+  if (delErr) throw delErr;
+  if (!groupIds.length) return;
+  const { error } = await supabase.from("offer_vip_groups").insert(groupIds.map((g) => ({ offer_id: offerId, vip_group_id: g, workspace_id: wsId })));
+  if (error) throw error;
+}
+
+export const brl = (n: number) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+export const accessLabel = (d: number | null) => (d == null ? "Vitalício" : d === 1 ? "1 dia" : `${d} dias`);

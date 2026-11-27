@@ -552,3 +552,42 @@ export interface WidgetData {
   pagar?: WidgetBills; receber?: WidgetBills; month?: { in: number; out: number };
   journal: { done_today: boolean; scores: { day: string; score: number }[] };
 }
+
+/* ---------------------------- Vendas Telegram ---------------------------- */
+export interface TgBot {
+  id: string; workspace_id: string; business_id: string | null; name: string; username: string | null;
+  telegram_bot_id: number | null; status: "ativo" | "inativo" | "erro"; last_error: string | null;
+  welcome_text: string | null; gateway_id: string | null; webhook_set_at: string | null; created_at: string;
+}
+export interface TgGateway {
+  id: string; workspace_id: string; provider: string; name: string; priority: number; active: boolean;
+  fee_fixed: number; fee_percent: number; sandbox: boolean; last_error: string | null; created_at: string;
+}
+export interface TgOffer {
+  id: string; workspace_id: string; business_id: string | null; name: string; description: string | null; price: number;
+  billing: "unica" | "mensal" | "anual" | "vitalicio" | "gratuita"; access_days: number | null; active: boolean;
+  bot_id: string | null; gateway_id: string | null; position: number; created_at: string;
+}
+export interface VipGroup {
+  id: string; workspace_id: string; bot_id: string; chat_id: number; title: string; kind: "grupo" | "canal";
+  bot_is_admin: boolean; can_invite: boolean; can_ban: boolean; created_at: string; updated_at: string;
+}
+export interface OfferVipGroup { offer_id: string; vip_group_id: string; workspace_id: string }
+export interface TgPayment {
+  id: string; workspace_id: string; bot_id: string | null; lead_id: string | null; offer_id: string | null; gateway_id: string;
+  external_id: string; amount: number; fee: number | null; status: "gerado" | "pago" | "expirado" | "cancelado" | "reembolsado" | "falhou";
+  paid_at: string | null; created_at: string;
+  bot_leads?: { first_name: string | null; last_name: string | null; username: string | null } | null;
+}
+export interface TgSubscription {
+  id: string; lead_id: string; offer_id: string | null; vip_group_id: string | null; status: "ativa" | "expirada" | "cancelada" | "removido";
+  starts_at: string; ends_at: string | null;
+}
+export interface PaymentEvent {
+  id: number; gateway_id: string | null; payment_id: string | null; external_id: string | null; event: string | null;
+  signature_ok: boolean | null; status: string; created_at: string;
+}
+export interface TgSecretStatus {
+  bots: Record<string, { token: boolean; webhook: string | null }>;
+  gateways: Record<string, { key: boolean; hmac: boolean }>;
+}

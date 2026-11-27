@@ -156,10 +156,17 @@ export const INTEGRATIONS: Integration[] = [
     where: [{ label: "Central do dia", to: "/hoje" }],
   },
   {
-    id: "telegram", name: "Telegram + gateways PIX", status: "pausado",
-    what: "Robôs de venda, fluxos, ofertas, gateways PIX, remarketing e grupos VIP.",
-    today: "Módulo escondido do menu até a segunda etapa (o banco já está pronto).",
-    where: [],
+    id: "telegram", name: "Telegram · vendas com PIX (NXGate)", status: "configurar",
+    what: "Robô de vendas: /start mostra as ofertas, gera o PIX (copia e cola + QR) na NXGate, confere o pagamento direto na NXGate e manda um convite de uso único (1 pessoa, 24 h) para cada grupo/canal da oferta. A venda entra no Financeiro. Token e chaves ficam no cofre do banco (Vault).",
+    today: "Pronto no sistema (fases 1 e 2). Faltam o token do bot, as chaves da NXGate e o bot como admin nos grupos. Depois: vencimento e remoção automática (fase 3), fluxos e remarketing.",
+    where: [{ label: "Vendas", to: "/telegram" }, { label: "Robôs", to: "/telegram/robos" }, { label: "Ofertas", to: "/telegram/ofertas" }, { label: "Gateways", to: "/telegram/gateways" }, { label: "Grupos VIP", to: "/telegram/vip" }],
+    steps: [
+      "Telegram → @BotFather → /newbot (bot novo, só para vendas) → copie o token",
+      "Superflow → Robôs → Novo robô → Conectar token (o sistema liga o webhook sozinho)",
+      "Painel da NXGate → API → copie a chave de API e o Segredo de assinatura (HMAC) → Superflow → Gateways → Colar chaves → Testar chave",
+      "No grupo/canal VIP: adicionar o bot como administrador com \"Convidar usuários via link\" e \"Banir usuários\"",
+      "Ofertas → Nova oferta (preço, prazo, grupos) → no Telegram, mande /start ao bot e faça um teste de R$ 1",
+    ],
   },
 ];
 
@@ -202,6 +209,10 @@ export const PENDING: PendingItem[] = [
   {
     id: "codigos-anuncio", title: "Código em cada anúncio da Campanha A", why: "Para saber qual vídeo trouxe cada conversa do WhatsApp.",
     steps: ["Gerenciador de Anúncios → anúncio de mensagens → mensagem pronta", "Usar \"Olá! Quero meu vídeo demo (A1)\" (A2, A3 nos outros vídeos, E1 no estático)", "Ao cadastrar o lead no Superflow, preencher o campo Código do anúncio"],
+  },
+  {
+    id: "telegram-vendas", title: "Ligar as vendas pelo Telegram", why: "O sistema já está pronto; falta conectar o bot e a NXGate (as chaves vão direto para o cofre do banco).",
+    steps: ["@BotFather → /newbot → Superflow › Robôs › Conectar token", "NXGate › API → chave + segredo HMAC → Superflow › Gateways › Colar chaves", "Bot como admin nos grupos/canais VIP (convidar + banir)", "Criar a oferta e fazer um PIX de teste de R$ 1"],
   },
   {
     id: "dominio", title: "Domínio próprio", why: "Ex.: app.rgmarketing.com.br no lugar do endereço da Vercel.", optional: true,

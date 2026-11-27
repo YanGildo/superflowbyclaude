@@ -19,6 +19,8 @@ const HAS_BUSINESS: Record<string, boolean> = {
   appointments: true, assistant_drafts: true, assistant_digests: false,
   tts_products: false, tts_videos: false, tts_days: false, vehicles: false, vehicle_services: false,
   body_assessments: false, workout_plans: false, workout_logs: false, diet_logs: false,
+  bots: false, gateways: false, offers: false, vip_groups: false, offer_vip_groups: false, payments: false,
+  payment_events: false, subscriptions: false,
 };
 
 /** Tabelas com lixeira (deleted_at) em vez de exclusão definitiva. */

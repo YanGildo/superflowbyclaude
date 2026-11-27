@@ -86,14 +86,14 @@ const SECTIONS: NavSection[] = [
     id: "telegram",
     label: "Vendas Telegram",
     items: [
-      { path: "/telegram", label: "Dashboard de vendas", icon: BarChart3, phase: 5, description: "Starts, PIX gerados e pagos, conversão, ticket médio." },
+      { path: "/telegram", label: "Vendas", icon: BarChart3, phase: 0, description: "PIX gerados e pagos, receita e o registro de cada aviso de pagamento." },
+      { path: "/telegram/robos", label: "Robôs", icon: Bot, phase: 0, description: "Conectar o bot do @BotFather e a mensagem de boas-vindas." },
+      { path: "/telegram/ofertas", label: "Ofertas", icon: Tag, phase: 0, description: "Produtos: preço, prazo de acesso e quais grupos/canais liberam." },
+      { path: "/telegram/gateways", label: "Gateways", icon: Landmark, phase: 0, description: "Conexão com a API de PIX (NXGate)." },
+      { path: "/telegram/vip", label: "Grupos VIP", icon: Crown, phase: 0, description: "Grupos e canais onde o bot é admin e quem tem acesso." },
       { path: "/telegram/leads", label: "Leads e conversas", icon: Users, phase: 5, description: "Quem iniciou o bot, o que fez e a conversa completa." },
-      { path: "/telegram/robos", label: "Robôs", icon: Bot, phase: 5, description: "Cadastro dos bots (token do BotFather)." },
       { path: "/telegram/fluxos", label: "Fluxos de venda", icon: GitBranch, phase: 6, description: "Editor visual de fluxos do bot." },
-      { path: "/telegram/ofertas", label: "Ofertas", icon: Tag, phase: 6, description: "Produtos e planos vendidos no bot." },
-      { path: "/telegram/gateways", label: "Gateways", icon: Landmark, phase: 6, description: "Conexão com as APIs de PIX." },
       { path: "/telegram/remarketing", label: "Remarketing", icon: Repeat, phase: 6, description: "Disparos para quem não pagou." },
-      { path: "/telegram/vip", label: "Grupos VIP", icon: Crown, phase: 6, description: "Acesso com prazo e remoção automática." },
       { path: "/telegram/links", label: "Links de rastreio", icon: Link2, phase: 6, description: "Links com origem (?start=) por campanha." },
     ],
   },
@@ -111,7 +111,9 @@ const SECTIONS: NavSection[] = [
 ];
 
 /** Seções visíveis (módulos desligados em FEATURES somem do menu e das rotas). */
-export const NAV = SECTIONS.filter((s) => (s.id !== "telegram" || FEATURES.telegram) && (s.id !== "pessoal" || FEATURES.pessoal));
+export const NAV = SECTIONS.filter((s) => (s.id !== "telegram" || FEATURES.telegram) && (s.id !== "pessoal" || FEATURES.pessoal))
+  // Telegram: por enquanto só as telas prontas aparecem no menu.
+  .map((s) => (s.id === "telegram" ? { ...s, items: s.items.filter((i) => i.phase === 0) } : s));
 
 export const ALL_NAV_ITEMS = NAV.flatMap((s) => s.items);
 

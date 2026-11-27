@@ -20,6 +20,11 @@ import Setup from "@/pages/Setup";
 import Dashboard from "@/pages/Dashboard";
 import Configuracoes from "@/pages/Configuracoes";
 import EmBreve from "@/pages/EmBreve";
+import Vendas from "@/pages/telegram/Vendas";
+import Robos from "@/pages/telegram/Robos";
+import Ofertas from "@/pages/telegram/Ofertas";
+import Gateways from "@/pages/telegram/Gateways";
+import GruposVip from "@/pages/telegram/GruposVip";
 import Tarefas from "@/pages/Tarefas";
 import Hoje from "@/pages/Hoje";
 import Projetos from "@/pages/Projetos";
@@ -122,6 +127,11 @@ const BUILT: Record<string, ReactNode> = {
   "/pessoal/tiktok-shop": <TiktokShop />,
   "/pessoal/treino": <Treino />,
   "/pessoal/veiculos": <Veiculos />,
+  "/telegram": <Vendas />,
+  "/telegram/robos": <Robos />,
+  "/telegram/ofertas": <Ofertas />,
+  "/telegram/gateways": <Gateways />,
+  "/telegram/vip": <GruposVip />,
 };
 
 export default function App() {

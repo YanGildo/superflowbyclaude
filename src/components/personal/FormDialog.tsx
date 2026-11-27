@@ -34,7 +34,8 @@ export function FormDialog({ open, onOpenChange, title, description, fields, ini
     e.preventDefault();
     const missing = fields.find((f) => f.required && !values[f.key]?.trim());
     if (missing) return setError(`Preencha: ${missing.label}.`);
-    await onSubmit(fromForm(fields, values));
+    // onSubmit pode devolver false para manter a janela aberta (ex.: validação extra).
+    if ((await onSubmit(fromForm(fields, values))) === false) return;
     onOpenChange(false);
   };
   return (

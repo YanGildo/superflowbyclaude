@@ -1,0 +1,77 @@
+// Confirmação + liberação. Regra de ouro: só libera depois que o gateway diz "pago" na consulta.
+import { botToken, db, loadBot, loadGateway, readSecret, type Gateway } from "./db.ts";
+import { isPaid, type NxConfig } from "./nxgate.ts";
+import { esc, tg } from "./tg.ts";
+
+export type Payment = {
+  id: string; workspace_id: string; bot_id: string | null; lead_id: string | null; offer_id: string | null;
+  gateway_id: string; external_id: string; amount: number; status: string; pix_code: string | null; created_at: string;
+};
+
+export async function gatewayConfig(g: Gateway): Promise<NxConfig> {
+  if (g.provider !== "nxgate") throw new Error(`Gateway ${g.provider} ainda não suportado.`);
+  const apiKey = await readSecret(g.secret_id);
+  if (!apiKey) throw new Error("Gateway sem chave de API salva.");
+  return { apiKey, sandbox: g.sandbox };
+}
+
+type Group = { subscription_id: string; chat_id: number; title: string; kind: string };
+type Grant = { already: boolean; groups: Group[]; offer: string | null; chat_id: number | null; ends_at?: string | null };
+
+/** Cria um convite de uso único (1 pessoa, vale 24 h) para cada grupo e manda para quem pagou. */
+async function sendInvites(token: string, p: Payment, g: Grant) {
+  if (!g.chat_id) return;
+  const buttons: { text: string; url: string }[][] = [];
+  const failed: string[] = [];
+  for (const grp of g.groups) {
+    try {
+      const link = await tg<{ invite_link: string }>(token, "createChatInviteLink", {
+        chat_id: grp.chat_id, member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + 86400,
+        name: `Pedido ${p.id.slice(0, 8)}`,
+      });
+      await db.from("subscriptions").update({ invite_link: link.invite_link }).eq("id", grp.subscription_id);
+      buttons.push([{ text: `Entrar: ${grp.title}`, url: link.invite_link }]);
+    } catch (e) {
+      failed.push(grp.title);
+      await db.from("vip_groups").update({ bot_is_admin: false, updated_at: new Date().toISOString() }).eq("chat_id", grp.chat_id).eq("bot_id", p.bot_id);
+      console.error("convite falhou", grp.chat_id, (e as Error).message);
+    }
+  }
+  const until = g.ends_at ? `\nAcesso válido até ${new Date(g.ends_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}.` : "";
+  const lines = [
+    `✅ <b>Pagamento confirmado!</b> ${esc(g.offer ?? "")}${until}`,
+    buttons.length ? "Toque para entrar (cada link funciona uma vez e vale por 24 h):" : "",
+    failed.length ? `⚠️ Não consegui gerar o convite de: ${esc(failed.join(", "))}. A equipe já foi avisada e vai te mandar o acesso.` : "",
+  ].filter(Boolean);
+  await tg(token, "sendMessage", {
+    chat_id: g.chat_id, text: lines.join("\n\n"), parse_mode: "HTML",
+    ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}),
+  });
+  if (failed.length && p.bot_id) {
+    await db.from("bots").update({ last_error: `Convite não gerado para: ${failed.join(", ")} (o bot precisa ser admin com permissão de convidar)` }).eq("id", p.bot_id);
+  }
+  if (buttons.length && p.bot_id) {
+    await db.from("bot_events").insert({ workspace_id: p.workspace_id, bot_id: p.bot_id, lead_id: p.lead_id, type: "entregue", offer_id: p.offer_id, payment_id: p.id, amount: p.amount });
+  }
+}
+
+/**
+ * Consulta o gateway; se "pago", libera (uma vez só) e manda os convites.
+ * resend = true (botão "Já paguei"): se já estava liberado, reenvia os convites para quem pagou.
+ */
+export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw?: unknown }): Promise<"liberado" | "ja_liberado" | "aguardando"> {
+  if (p.status !== "pago") {
+    const gw = await loadGateway(p.gateway_id);
+    if (!gw) throw new Error("Gateway do pagamento não existe mais.");
+    const check = await isPaid(await gatewayConfig(gw), p.external_id);
+    if (!check.paid) return "aguardando";
+    opts.raw = { webhook: opts.raw ?? null, consulta: check.raw };
+  }
+  const { data, error } = await db.rpc("tg_grant_access", { _payment: p.id, _raw: opts.raw ?? null });
+  if (error) throw new Error(error.message);
+  const g = data as Grant;
+  if (g.already && !opts.resend) return "ja_liberado";
+  const bot = p.bot_id ? await loadBot(p.bot_id) : null;
+  if (bot) await sendInvites(await botToken(bot), p, g);
+  return g.already ? "ja_liberado" : "liberado";
+}
