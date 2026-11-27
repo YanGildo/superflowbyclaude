@@ -79,30 +79,123 @@ export const WIDGETS: WidgetDef[] = [
   },
 ];
 
+/* ------------------------------ Visual (mesmo no Scriptable e na prévia) ------------------------------ */
+
+/** Cores da marca RG Marketing: noite, azul-noite, ciano da marca e tons de status. */
+export const PALETTE = {
+  top: "#0B1D36", bottom: "#050F1F", text: "#EAF2FB", muted: "#8AA0B8",
+  accent: "#25C5DA", red: "#FF6B6B", green: "#34D399", logoText: "#050F1F",
+} as const;
+
+export type Family = "small" | "medium" | "large" | "accessoryRectangular";
+/**
+ * Medidas por tamanho de widget. rows = linhas da lista que cabem; hero = número/título principal;
+ * row = texto das linhas; logo = quadradinho do S; brand/by = "Superflow" e "by RG Marketing".
+ */
+export const FAMILIES: Record<Family, { rows: number; hero: number; row: number; logo: number; brand: number; by: number; pad: number; gap: number; rowGap: number; name: boolean; footer: boolean; lock?: boolean }> = {
+  small: { rows: 2, hero: 16, row: 11, logo: 18, brand: 12, by: 8, pad: 13, gap: 8, rowGap: 3, name: false, footer: false },
+  medium: { rows: 3, hero: 19, row: 12, logo: 22, brand: 14, by: 9, pad: 14, gap: 8, rowGap: 3, name: true, footer: true },
+  large: { rows: 9, hero: 22, row: 13, logo: 26, brand: 16, by: 10, pad: 16, gap: 12, rowGap: 5, name: true, footer: true },
+  accessoryRectangular: { rows: 2, hero: 13, row: 11, logo: 0, brand: 11, by: 0, pad: 0, gap: 2, rowGap: 1, name: false, footer: false, lock: true },
+};
 /** Linhas que cabem por tamanho de widget do iPhone. */
-export const MAX_ITEMS = { small: 3, medium: 4, large: 10 } as const;
+export const MAX_ITEMS = { small: FAMILIES.small.rows, medium: FAMILIES.medium.rows, large: FAMILIES.large.rows } as const;
+
+/** Título principal: valor curto fica grande; frase longa diminui para caber em até 2 linhas. */
+export const heroSize = (t: string, hero: number) => (t.length <= 16 ? hero : t.length <= 26 ? Math.round(hero * 0.85) : Math.round(hero * 0.72));
+
+/** Tira o marcador "• " do texto: o widget desenha uma bolinha colorida no lugar. */
+export const cleanRow = (t: string) => t.replace(/^•\s*/, "");
 
 export interface ScriptConfig { url: string; key: string; token: string; appUrl: string }
 
 /** Código completo para colar no Scriptable. */
 export function widgetScript(w: WidgetDef, c: ScriptConfig): string {
-  return `// Superflow · ${w.name}
-// Cole no app Scriptable. Na tela inicial: adicione um widget do Scriptable > Script: este.
-// O token abaixo dá acesso só a este resumo. Se vazar, troque o token na aba Widgets.
+  return `// Superflow by RG Marketing · ${w.name}
+// Cole no app Scriptable. Na tela inicial: adicione um widget do Scriptable (pequeno, médio ou grande) > Script: este.
+// O layout se ajusta sozinho ao tamanho escolhido. O token abaixo dá acesso só a este resumo; se vazar, troque na aba Widgets.
 const URL = ${JSON.stringify(c.url)};
 const KEY = ${JSON.stringify(c.key)};
 const TOKEN = ${JSON.stringify(c.token)};
-const COLORS = { muted: "#9aa3b2", red: "#f87171", green: "#4ade80", accent: "#a78bfa" };
+const NAME = ${JSON.stringify(w.name)};
+const P = ${JSON.stringify(PALETTE)};
+const FAMILIES = ${JSON.stringify(FAMILIES)};
 const H = { brl: ${brl.toString()}, day: ${day.toString()}, bills: ${bills.toString()} };
+const TONES = { muted: P.muted, red: P.red, green: P.green, accent: P.accent };
+const clean = ${cleanRow.toString()};
+const heroSize = ${heroSize.toString()};
 const build = ${w.build.toString()};
 
+const fam = FAMILIES[config.widgetFamily] || FAMILIES.medium;
+const col = (h) => new Color(h);
 const w = new ListWidget();
-w.backgroundColor = new Color("#0f1115");
 w.url = ${JSON.stringify(c.appUrl + w.path)};
 w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
-const head = w.addText(${JSON.stringify(w.name.toUpperCase())});
-head.font = Font.boldSystemFont(10); head.textColor = new Color(COLORS.accent);
-w.addSpacer(6);
+if (!fam.lock) {
+  const g = new LinearGradient();
+  g.colors = [col(P.top), col(P.bottom)]; g.locations = [0, 1];
+  w.backgroundGradient = g;
+  w.setPadding(fam.pad, fam.pad, fam.pad - 2, fam.pad);
+}
+
+// Cabeçalho: S + "Superflow" / "by RG Marketing" (+ nome do widget à direita no médio e no grande)
+const head = w.addStack();
+head.centerAlignContent();
+if (fam.logo) {
+  const logo = head.addStack();
+  logo.size = new Size(fam.logo, fam.logo);
+  logo.cornerRadius = Math.round(fam.logo * 0.3);
+  logo.backgroundColor = col(P.accent);
+  logo.centerAlignContent();
+  const s = logo.addText("S");
+  s.font = Font.heavyRoundedSystemFont(Math.round(fam.logo * 0.62));
+  s.textColor = col(P.logoText);
+  head.addSpacer(6);
+}
+const brand = head.addStack();
+brand.layoutVertically();
+const t1 = brand.addText("Superflow");
+t1.font = Font.boldRoundedSystemFont(fam.brand);
+t1.textColor = fam.lock ? Color.white() : col(P.text);
+if (fam.by) {
+  const t2 = brand.addText("by RG Marketing");
+  t2.font = Font.mediumSystemFont(fam.by);
+  t2.textColor = col(P.muted);
+}
+if (fam.name) {
+  head.addSpacer();
+  const n = head.addText(NAME);
+  n.font = Font.semiboldSystemFont(fam.by + 1);
+  n.textColor = col(P.accent);
+  n.lineLimit = 1;
+}
+
+function row(r, first) {
+  const hero = r.b && first;
+  if (hero || r.b) {
+    const t = w.addText(clean(r.t));
+    t.font = Font.boldRoundedSystemFont(hero ? heroSize(clean(r.t), fam.hero) : fam.row + 1);
+    t.textColor = col(r.c ? TONES[r.c] : P.text);
+    t.lineLimit = hero && !fam.lock ? 2 : 1;
+    t.minimumScaleFactor = 0.6;
+    return;
+  }
+  const st = w.addStack();
+  st.centerAlignContent();
+  if (!fam.lock) {
+    const dot = st.addText("●");
+    dot.font = Font.systemFont(Math.round(fam.row * 0.55));
+    dot.textColor = col(r.c ? TONES[r.c] : P.accent);
+    st.addSpacer(5);
+  }
+  const t = st.addText(clean(r.t));
+  t.font = Font.systemFont(fam.row);
+  t.textColor = col(r.c && r.c !== "accent" ? TONES[r.c] : fam.lock ? "#ffffff" : P.text);
+  if (r.c === "muted") t.textColor = col(P.muted);
+  t.lineLimit = 1;
+  t.minimumScaleFactor = 0.75;
+}
+
 try {
   const r = new Request(URL + "/rest/v1/rpc/widget_data");
   r.method = "POST";
@@ -110,19 +203,25 @@ try {
   r.body = JSON.stringify({ _token: TOKEN });
   const d = await r.loadJSON();
   if (d.message) throw new Error(d.message);
-  const max = (${JSON.stringify(MAX_ITEMS)})[config.widgetFamily] || 4;
-  for (const row of build(d, max, H)) {
-    const t = w.addText(row.t);
-    t.font = row.b ? Font.boldSystemFont(row.s || 12) : Font.systemFont(row.s || 12);
-    t.textColor = new Color(COLORS[row.c] || "#f5f5f7");
-    t.lineLimit = 1;
-    w.addSpacer(2);
+  const rows = build(d, fam.rows, H);
+  const shown = rows.slice(0, fam.rows + 1);
+  // Pouco conteúdo fica centralizado na altura do widget; muito conteúdo começa logo abaixo do cabeçalho.
+  const centered = !fam.lock && shown.length <= Math.ceil((fam.rows + 1) / 2);
+  w.addSpacer(centered ? null : fam.gap);
+  shown.forEach((x, i) => { row(x, i === 0); if (i < shown.length - 1) w.addSpacer(i === 0 && x.b ? fam.rowGap + 2 : fam.rowGap); });
+  if (rows.length > shown.length) { w.addSpacer(fam.rowGap); row({ t: "+" + (rows.length - shown.length) + " no Superflow", c: "muted" }, false); }
+  w.addSpacer();
+  if (fam.footer) {
+    const f = w.addText("Atualizado às " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
+    f.font = Font.systemFont(fam.by);
+    f.textColor = col(P.muted);
   }
 } catch (e) {
+  w.addSpacer(fam.gap);
   const t = w.addText(String(e.message || e));
-  t.font = Font.systemFont(11); t.textColor = new Color(COLORS.red);
+  t.font = Font.systemFont(fam.row); t.textColor = col(P.red); t.minimumScaleFactor = 0.7;
+  w.addSpacer();
 }
-w.addSpacer();
 Script.setWidget(w);
 if (config.runsInApp) await w.presentMedium();
 Script.complete();
