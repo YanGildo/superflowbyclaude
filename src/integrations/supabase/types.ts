@@ -571,7 +571,7 @@ export interface TgOffer {
 }
 export interface VipGroup {
   id: string; workspace_id: string; bot_id: string; chat_id: number; title: string; kind: "grupo" | "canal";
-  bot_is_admin: boolean; can_invite: boolean; can_ban: boolean; created_at: string; updated_at: string;
+  bot_is_admin: boolean; can_invite: boolean; can_ban: boolean; created_at: string; updated_at: string; welcome_text: string | null;
 }
 export interface OfferVipGroup { offer_id: string; vip_group_id: string; workspace_id: string }
 export interface TgPayment {
@@ -626,4 +626,19 @@ export interface TgFlowStep {
   message: string | null; media: TgMedia[]; offer_id: string | null; discount: number;
   options: { only_pix?: boolean; accept_text?: string; decline_text?: string; hide_decline?: boolean; seconds?: number; button_text?: string };
   created_at: string;
+}
+
+export type TgAudienceType = "todos" | "nao_pagaram" | "pix_pendente" | "compradores" | "ex_clientes" | "vips";
+export interface TgCampaign {
+  id: string; workspace_id: string; bot_id: string; name: string;
+  audience: { type?: TgAudienceType; since_days?: number };
+  message: { text?: string; media?: TgMedia[]; show_plans?: boolean; discount?: number };
+  trigger_type: "manual" | "agendado" | "automatico"; scheduled_at: string | null;
+  status: "rascunho" | "agendado" | "enviando" | "concluido" | "pausado";
+  sent_count: number; total_count: number; started_at: string | null; finished_at: string | null; created_at: string;
+}
+export interface TgCampaignStats { enviados: number; pendentes: number; falhas: number; bloqueados: number; vendas: number; receita: number }
+export interface TgGroupPost {
+  id: string; workspace_id: string; vip_group_id: string; text: string | null; media: TgMedia[]; buttons: { text: string; url: string }[];
+  pin: boolean; scheduled_at: string; status: "agendado" | "enviando" | "enviado" | "erro" | "cancelado"; sent_at: string | null; error: string | null; created_at: string;
 }

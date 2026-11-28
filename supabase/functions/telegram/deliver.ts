@@ -7,7 +7,7 @@ import { brl, esc, sendMedia, tg } from "./tg.ts";
 export type Payment = {
   id: string; workspace_id: string; bot_id: string | null; lead_id: string | null; offer_id: string | null;
   gateway_id: string; external_id: string; amount: number; status: string; pix_code: string | null; created_at: string;
-  kind?: string; step_id?: string | null;
+  kind?: string; step_id?: string | null; campaign_id?: string | null;
 };
 
 export async function gatewayConfig(g: Gateway): Promise<NxConfig> {
@@ -85,5 +85,6 @@ export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw
   const bot = p.bot_id ? await loadBot(p.bot_id) : null;
   if (bot) await sendInvites(await botToken(bot), p, g, await loadFlow(bot));
   if (!g.already) await scheduleUpsell(p).catch((e) => console.error("upsell", (e as Error).message));
+  if (!g.already && p.campaign_id && p.lead_id) await db.from("remarketing_sends").update({ status: "convertido" }).eq("campaign_id", p.campaign_id).eq("lead_id", p.lead_id);
   return g.already ? "ja_liberado" : "liberado";
 }

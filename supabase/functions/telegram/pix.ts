@@ -29,7 +29,7 @@ export async function sendPix(bot: Bot, flow: Flow | null, token: string, chatId
 }
 
 export interface PixOrder {
-  offer: Offer; amount: number; kind: string; extras?: Offer[]; stepId?: string | null;
+  offer: Offer; amount: number; kind: string; extras?: Offer[]; stepId?: string | null; campaignId?: string | null;
 }
 
 /** Cria a cobrança (ou reaproveita um PIX igual gerado há menos de 20 min) e manda para o lead. */
@@ -52,7 +52,7 @@ export async function createPix(bot: Bot, flow: Flow | null, token: string, chat
   });
   const { data: p, error } = await db.from("payments").insert({
     id, workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: leadId, offer_id: o.offer.id, gateway_id: gw.id, kind: o.kind,
-    extra_offer_ids: extras.map((x) => x.id), step_id: o.stepId ?? null,
+    extra_offer_ids: extras.map((x) => x.id), step_id: o.stepId ?? null, campaign_id: o.campaignId ?? null,
     external_id: charge.externalId, amount: total, pix_code: charge.code, raw: charge.raw, qr_sent: !!charge.code,
   }).select("*").single();
   if (error) throw new Error(error.message);

@@ -94,7 +94,7 @@ const SECTIONS: NavSection[] = [
       { path: "/telegram/fluxos", label: "Fluxos", icon: Workflow, phase: 0, description: "Boas-vindas, planos, mensagens do PIX e renovação." },
       { path: "/telegram/gateways", label: "Gateways", icon: Landmark, phase: 0, description: "Conexão com a API de PIX (NXGate)." },
       { path: "/telegram/vip", label: "Meus grupos", icon: Crown, phase: 0, description: "Grupos e canais onde o robô é admin e quem tem acesso." },
-      { path: "/telegram/remarketing", label: "Remarketing", icon: Repeat, phase: 6, description: "Disparos para quem não pagou." },
+      { path: "/telegram/remarketing", label: "Remarketing", icon: Repeat, phase: 0, description: "Campanhas para a sua base: quem não pagou, ex-clientes, VIPs." },
       { path: "/telegram/links", label: "Links de rastreio", icon: Link2, phase: 6, description: "Links com origem (?start=) por campanha." },
     ],
   },

@@ -7,7 +7,7 @@ import { tg } from "./tg.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
-const UPDATES = ["message", "callback_query", "my_chat_member"];
+const UPDATES = ["message", "callback_query", "my_chat_member", "chat_member"];
 
 async function canManage(auth: string, ws: string) {
   const { data, error } = await asUser(auth).rpc("is_manager", { _ws: ws });

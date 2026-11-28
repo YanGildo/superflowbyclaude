@@ -111,6 +111,14 @@ async function onUpsell(c: Ctx, stepId: string, yes: boolean) {
   return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "upsell", stepId });
 }
 
+/** Botão de plano de uma campanha de remarketing (com o desconto da campanha). */
+async function onRemarketing(c: Ctx, campaignId: string, idx: number) {
+  const { data: camp } = await db.from("remarketing_campaigns").select("id,message,bot_id").eq("id", campaignId).maybeSingle();
+  const offer = (await offersOf(c.bot))[idx];
+  if (!camp || camp.bot_id !== c.bot.id || !offer) return "Essa oferta não está mais disponível.";
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(camp.message?.discount)), kind: "remarketing", campaignId });
+}
+
 async function onPacks(c: Ctx) {
   const packs = await offersOf(c.bot, ["pack"]);
   if (!packs.length) return "Nenhum pack disponível agora.";
@@ -164,6 +172,7 @@ async function route(c: Ctx, kind: string, a: string, b: string) {
   if (kind === "dwn" && a) return await onDownsell(c, a, Number(b));
   if (kind === "up" && a) return await onUpsell(c, a, b === "y");
   if (kind === "packs") return await onPacks(c);
+  if (kind === "rmk" && a) return await onRemarketing(c, a, Number(b));
   if (kind === "check" && a) return await onCheck(c, a);
   if (kind === "prev" && a) {
     const s = await stepById(a);
@@ -195,6 +204,16 @@ async function onOtherMessage(bot: Bot, msg: Any) {
   await logMessage(bot.workspace_id, lead?.id, "in", msg.text ?? msg.caption ?? null, kind);
 }
 
+/** Alguém entrou num grupo VIP: manda a boas-vindas do grupo (se tiver). */
+async function onMemberJoined(bot: Bot, token: string, u: Any) {
+  const was = u.old_chat_member?.status, now = u.new_chat_member?.status;
+  if (!["member", "restricted"].includes(now) || ["member", "administrator", "creator", "restricted"].includes(was)) return;
+  const { data: g } = await db.from("vip_groups").select("welcome_text").eq("bot_id", bot.id).eq("chat_id", u.chat?.id).maybeSingle();
+  if (!g?.welcome_text) return;
+  const user = u.new_chat_member?.user ?? {};
+  await tg(token, "sendMessage", { chat_id: u.chat.id, text: fill(g.welcome_text, { nome: esc(user.first_name ?? "") }), parse_mode: "HTML" });
+}
+
 export async function handleTelegram(req: Request, botId: string): Promise<Response> {
   const bot = await loadBot(botId);
   if (!bot) return new Response("bot desconhecido", { status: 404 });
@@ -208,6 +227,7 @@ export async function handleTelegram(req: Request, botId: string): Promise<Respo
     else if (m?.chat?.type === "private") await onOtherMessage(bot, m);
     else if (u.callback_query) await onCallback(bot, token, u.callback_query);
     else if (u.my_chat_member) await onChatMember(bot, u.my_chat_member);
+    else if (u.chat_member) await onMemberJoined(bot, token, u.chat_member);
   } catch (e) {
     console.error("telegram", (e as Error).message);
     await db.from("bots").update({ last_error: (e as Error).message.slice(0, 300) }).eq("id", bot.id);

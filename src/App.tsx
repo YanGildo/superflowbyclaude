@@ -26,6 +26,7 @@ import TgFinanceiro from "@/pages/telegram/Financeiro";
 import Clientes from "@/pages/telegram/Clientes";
 import Fluxos from "@/pages/telegram/Fluxos";
 import Robos from "@/pages/telegram/Robos";
+import Remarketing from "@/pages/telegram/Remarketing";
 import Gateways from "@/pages/telegram/Gateways";
 import GruposVip from "@/pages/telegram/GruposVip";
 import Tarefas from "@/pages/Tarefas";
@@ -136,6 +137,7 @@ const BUILT: Record<string, ReactNode> = {
   "/telegram/clientes": <Clientes />,
   "/telegram/fluxos": <Fluxos />,
   "/telegram/robos": <Robos />,
+  "/telegram/remarketing": <Remarketing />,
   "/telegram/gateways": <Gateways />,
   "/telegram/vip": <GruposVip />,
 };
