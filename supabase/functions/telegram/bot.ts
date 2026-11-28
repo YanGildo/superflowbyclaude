@@ -1,21 +1,17 @@
 // Webhook do Telegram: /telegram/tg/<bot_id>
-// /start → boas-vindas do fluxo + planos; "Comprar"/"Renovar" → gera o PIX; "Já paguei" → consulta o gateway (não libera sozinho);
-// bot vira admin num grupo/canal → cadastra em Grupos VIP; lead bloqueia o bot → marca como bloqueado.
-import {
-  botToken, db, fill, loadBot, loadFlow, loadGateway, logMessage, sameText, SUPABASE_URL, webhookSecret,
-  type Bot, type Flow,
-} from "./db.ts";
+// /start → boas-vindas do fluxo + planos (+ prévia e packs); compra → order bump → PIX; "Já paguei" → consulta o gateway;
+// upsell/downsell → aceitar gera o PIX; bot vira admin num grupo/canal → cadastra; lead bloqueia o bot → marca.
+import { botToken, db, fill, loadBot, loadFlow, loadGateway, logMessage, sameText, webhookSecret, type Bot, type Flow } from "./db.ts";
 import { confirmAndDeliver, gatewayConfig, type Payment } from "./deliver.ts";
-import { createCharge, isPaid } from "./nxgate.ts";
-import { brl, esc, sendMedia, sendQr, tg } from "./tg.ts";
+import { isPaid } from "./nxgate.ts";
+import { createPix, sendPix } from "./pix.ts";
+import { clampPct, discounted, offerById, offersOf, sendPlans } from "./plans.ts";
+import { bumpOf, markAnswer, runPreview, scheduleDownsells, scheduleUpsell, stepById, stepsOf } from "./steps.ts";
+import { brl, esc, sendMedia, tg } from "./tg.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
-type Offer = { id: string; name: string; description: string | null; price: number; access_days: number | null; gateway_id: string | null; business_id: string | null };
-
 const DEFAULT_WELCOME = "Olá, {nome}! 👋\nEscolha uma opção abaixo para liberar seu acesso:";
-const DEFAULT_PIX = "💸 <b>{plano}</b> — {valor}\n\nCopie o código abaixo e pague no app do seu banco (PIX copia e cola):";
-const OFFER_COLS = "id,name,description,price,access_days,gateway_id,business_id";
 
 async function upsertLead(bot: Bot, from: Any, chatId: number, startParam: string | null) {
   const base = {
@@ -25,121 +21,106 @@ async function upsertLead(bot: Bot, from: Any, chatId: number, startParam: strin
   const { data: found } = await db.from("bot_leads").select("id").eq("bot_id", bot.id).eq("telegram_user_id", from.id).maybeSingle();
   if (found) {
     await db.from("bot_leads").update(base).eq("id", found.id);
-    return found.id as string;
+    return { id: found.id as string, isNew: false };
   }
   const { data, error } = await db.from("bot_leads").insert({
     ...base, workspace_id: bot.workspace_id, bot_id: bot.id, telegram_user_id: from.id, start_param: startParam,
   }).select("id").single();
   if (error) throw new Error(error.message);
-  return data.id as string;
+  return { id: data.id as string, isNew: true };
 }
 
-/** Planos do fluxo do robô (ou, para robôs antigos sem fluxo, os ligados direto ao robô). */
-export async function offersOf(bot: Bot): Promise<Offer[]> {
-  let q = db.from("offers").select(OFFER_COLS).eq("active", true);
-  q = bot.default_flow_id ? q.eq("flow_id", bot.default_flow_id) : q.eq("bot_id", bot.id);
-  const { data } = await q.order("position").order("price");
-  return (data ?? []) as Offer[];
-}
-
-const period = (d: number | null) => (d == null ? "vitalício" : d === 1 ? "1 dia" : `${d} dias`);
-const discounted = (price: number, pct: number) => Math.max(0.01, Math.round(price * (100 - pct)) / 100);
-
-/** Lista de planos com botões. renew = oferta de renovação (com o desconto do fluxo). */
-export async function sendPlans(bot: Bot, flow: Flow | null, token: string, chatId: number, intro: string, renew = false) {
-  const offers = await offersOf(bot);
-  if (!offers.length) {
-    await tg(token, "sendMessage", { chat_id: chatId, text: `${intro}\n\n(Nenhum plano disponível no momento.)`, parse_mode: "HTML" });
-    return intro;
-  }
-  const pct = renew ? Math.min(90, Math.max(0, Number(flow?.settings.renew_discount ?? 0))) : 0;
-  const price = (o: Offer) => (pct ? discounted(Number(o.price), pct) : Number(o.price));
-  const lines = offers.map((o) => `• <b>${esc(o.name)}</b> — ${brl(price(o))} (${period(o.access_days)})${o.description ? `\n  ${esc(o.description)}` : ""}`);
-  const links = renew ? [] : (flow?.settings.welcome_links ?? []).filter((l) => l?.text && /^https?:\/\//.test(l.url)).slice(0, 3);
-  const text = `${intro}\n\n${lines.join("\n")}`;
-  await tg(token, "sendMessage", {
-    chat_id: chatId, text, parse_mode: "HTML",
-    reply_markup: { inline_keyboard: [
-      ...offers.map((o) => [{ text: `${o.name} · ${brl(price(o))}`, callback_data: `${renew ? "renew" : "buy"}:${o.id}` }]),
-      ...links.map((l) => [{ text: l.text, url: l.url }]),
-    ] },
-  });
-  return text;
+/** Botões extras do /start: links do fluxo, prévia que some e packs. */
+async function welcomeExtras(bot: Bot, flow: Flow | null) {
+  const rows: { text: string; url?: string; callback_data?: string }[][] = [];
+  const preview = (await stepsOf(flow?.id, "preview"))[0];
+  if (preview) rows.push([{ text: preview.options.button_text || "👀 Ver prévia", callback_data: `prev:${preview.id}` }]);
+  if ((await offersOf(bot, ["pack"])).length) rows.push([{ text: "📦 Packs avulsos", callback_data: "packs" }]);
+  for (const l of (flow?.settings.welcome_links ?? []).filter((x) => x?.text && /^https?:\/\//.test(x.url)).slice(0, 3)) rows.push([{ text: l.text, url: l.url }]);
+  return rows;
 }
 
 async function onStart(bot: Bot, token: string, msg: Any) {
   const param = String(msg.text ?? "").split(/\s+/)[1]?.slice(0, 64) ?? null;
-  const leadId = await upsertLead(bot, msg.from, msg.chat.id, param);
-  await logMessage(bot.workspace_id, leadId, "in", msg.text ?? "/start");
-  await db.from("bot_events").insert({ workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: leadId, type: "start", meta: param ? { start: param } : {} });
+  const lead = await upsertLead(bot, msg.from, msg.chat.id, param);
+  await logMessage(bot.workspace_id, lead.id, "in", msg.text ?? "/start");
+  await db.from("bot_events").insert({ workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: lead.id, type: "start", meta: param ? { start: param } : {} });
   const flow = await loadFlow(bot);
   const raw = flow?.settings.welcome_text || bot.welcome_text || DEFAULT_WELCOME;
   const intro = fill(raw, { nome: esc(msg.from.first_name ?? ""), "bot.nome": esc(bot.name), "bot.username": bot.username ?? "" });
   if (flow?.settings.welcome_media?.length) {
     await sendMedia(token, msg.chat.id, flow.settings.welcome_media).catch((e) => console.error("mídia", e.message));
   }
-  const sent = await sendPlans(bot, flow, token, msg.chat.id, intro);
-  await logMessage(bot.workspace_id, leadId, "out", sent);
+  const sent = await sendPlans(bot, flow, token, msg.chat.id, intro, { extra: await welcomeExtras(bot, flow) });
+  await logMessage(bot.workspace_id, lead.id, "out", sent);
+  await scheduleDownsells(bot, lead.id);
 }
 
-async function pickGateway(bot: Bot, offer: Offer) {
-  const id = offer.gateway_id ?? bot.gateway_id;
-  if (id) return await loadGateway(id);
-  const { data } = await db.from("gateways").select("*").eq("workspace_id", bot.workspace_id).eq("active", true)
-    .eq("provider", "nxgate").order("priority").limit(1).maybeSingle();
-  return data;
-}
+type Ctx = { bot: Bot; token: string; cq: Any; chatId: number; leadId: string; flow: Flow | null };
 
-async function sendPix(bot: Bot, flow: Flow | null, token: string, chatId: number, p: Payment & { lead_id: string | null }, offerName: string, firstName: string) {
-  const buttons = { inline_keyboard: [[{ text: "✅ Já paguei", callback_data: `check:${p.id}` }]] };
-  if (p.pix_code) {
-    await sendQr(token, chatId, p.pix_code, `PIX de ${brl(p.amount)} — ${offerName}`).catch((e) => console.error("qr", e.message));
-  }
-  const head = fill(flow?.settings.pix_text || DEFAULT_PIX, { nome: esc(firstName), plano: esc(offerName), valor: brl(p.amount) });
-  const text = p.pix_code
-    ? `${head}\n\n<code>${esc(p.pix_code)}</code>\n\nAssim que o pagamento cair, eu libero seu acesso aqui. Se demorar, toque em <b>Já paguei</b>.`
-    : `💸 Seu PIX de ${brl(p.amount)} está sendo gerado. Toque em <b>Já paguei</b> depois de pagar, ou em alguns segundos para ver o código.`;
-  await tg(token, "sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: buttons, text });
-  await logMessage(bot.workspace_id, p.lead_id, "out", text, "pix");
-}
-
-async function onBuy(bot: Bot, token: string, cq: Any, offerId: string, renew: boolean) {
-  const chatId = cq.message?.chat?.id ?? cq.from.id;
-  const leadId = await upsertLead(bot, cq.from, chatId, null);
-  const flow = await loadFlow(bot);
-  const offers = await offersOf(bot);
-  const offer = offers.find((o) => o.id === offerId);
+/** Escolheu um plano ou pack. Plano + order bump ativo → pergunta o bump antes de gerar o PIX. */
+async function onBuy(c: Ctx, offerId: string) {
+  const offer = (await offersOf(c.bot, ["plano", "pack"])).find((o) => o.id === offerId);
   if (!offer) return "Esse plano não está mais disponível.";
-  const pct = renew ? Math.min(90, Math.max(0, Number(flow?.settings.renew_discount ?? 0))) : 0;
-  const amount = pct ? discounted(Number(offer.price), pct) : Number(offer.price);
-  const kind = renew ? "renovacao" : "inicial";
-  // Clicou de novo em pouco tempo: reaproveita o mesmo PIX (não gera cobrança repetida).
-  const since = new Date(Date.now() - 20 * 60_000).toISOString();
-  const { data: recent } = await db.from("payments").select("*").eq("lead_id", leadId).eq("offer_id", offer.id).eq("kind", kind)
-    .eq("status", "gerado").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  if (recent) { await sendPix(bot, flow, token, chatId, recent as Payment, offer.name, cq.from.first_name ?? ""); return "Reenviei o seu PIX."; }
-
-  const gw = await pickGateway(bot, offer);
-  if (!gw) return "Pagamento indisponível no momento.";
-  const id = crypto.randomUUID();
-  const charge = await createCharge(await gatewayConfig(gw), {
-    amount, description: `${offer.name}${renew ? " (renovação)" : ""}`.slice(0, 255), magicId: id,
-    webhook: `${SUPABASE_URL}/functions/v1/telegram/pay/${gw.id}`,
-    payerName: [cq.from.first_name, cq.from.last_name].filter(Boolean).join(" ") || undefined,
-  });
-  const { data: p, error } = await db.from("payments").insert({
-    id, workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: leadId, offer_id: offer.id, gateway_id: gw.id, kind,
-    external_id: charge.externalId, amount, pix_code: charge.code, raw: charge.raw, qr_sent: !!charge.code,
-  }).select("*").single();
-  if (error) throw new Error(error.message);
-  // O evento "pix_gerado" é registrado pelo gatilho payments_on_create do banco.
-  await sendPix(bot, flow, token, chatId, p as Payment, offer.name, cq.from.first_name ?? "");
-  return "PIX gerado!";
+  const bump = offer.role === "plano" ? await bumpOf(c.flow?.id) : null;
+  if (bump) {
+    if (bump.step.media?.length) await sendMedia(c.token, c.chatId, bump.step.media).catch(() => {});
+    const text = fill(bump.step.message || "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?", { nome: esc(c.cq.from.first_name ?? ""), produto: esc(bump.offer.name), valor: brl(bump.offer.price) });
+    await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: [
+      [{ text: bump.step.options.accept_text || `✅ Sim, quero adicionar (+${brl(bump.offer.price)})`, callback_data: `bmp:${offer.id}:y` }],
+      [{ text: bump.step.options.decline_text || "Não, obrigado", callback_data: `bmp:${offer.id}:n` }],
+    ] } });
+    await logMessage(c.bot.workspace_id, c.leadId, "out", text, "bump");
+    return "";
+  }
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: Number(offer.price), kind: offer.role === "pack" ? "pack" : "inicial" });
 }
 
-async function onCheck(bot: Bot, token: string, cq: Any, paymentId: string) {
-  const { data: p } = await db.from("payments").select("*, bot_leads!inner(telegram_user_id)").eq("id", paymentId).eq("bot_id", bot.id).maybeSingle();
-  if (!p || Number(p.bot_leads.telegram_user_id) !== Number(cq.from.id)) return "Pedido não encontrado.";
+async function onBump(c: Ctx, offerId: string, yes: boolean) {
+  const offer = (await offersOf(c.bot)).find((o) => o.id === offerId);
+  if (!offer) return "Esse plano não está mais disponível.";
+  const bump = yes ? await bumpOf(c.flow?.id) : null;
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: Number(offer.price), kind: "inicial", extras: bump ? [bump.offer] : [] });
+}
+
+async function onRenew(c: Ctx, offerId: string) {
+  const offer = (await offersOf(c.bot)).find((o) => o.id === offerId);
+  if (!offer) return "Esse plano não está mais disponível.";
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(c.flow?.settings.renew_discount)), kind: "renovacao" });
+}
+
+async function onDownsell(c: Ctx, stepId: string, idx: number) {
+  const s = await stepById(stepId);
+  const offer = (await offersOf(c.bot))[idx];
+  if (!s || !offer) return "Essa oferta não está mais disponível.";
+  await markAnswer(stepId, c.leadId, "aceito");
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "downsell", stepId });
+}
+
+async function onUpsell(c: Ctx, stepId: string, yes: boolean) {
+  const s = await stepById(stepId);
+  if (!s) return "Essa oferta não está mais disponível.";
+  const prev = await markAnswer(stepId, c.leadId, yes ? "aceito" : "recusado");
+  if (!yes) {
+    // Recusou: manda o próximo upsell da sequência (se houver).
+    await scheduleUpsell({ id: prev?.payment_id ?? "", workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, kind: "upsell", step_id: stepId });
+    return "Tudo bem!";
+  }
+  const offer = await offerById(s.offer_id);
+  if (!offer) return "Essa oferta não está mais disponível.";
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "upsell", stepId });
+}
+
+async function onPacks(c: Ctx) {
+  const packs = await offersOf(c.bot, ["pack"]);
+  if (!packs.length) return "Nenhum pack disponível agora.";
+  await sendPlans(c.bot, c.flow, c.token, c.chatId, "📦 <b>Packs avulsos</b> — escolha o que quer levar:", { offers: packs });
+  return "";
+}
+
+async function onCheck(c: Ctx, paymentId: string) {
+  const { data: p } = await db.from("payments").select("*, bot_leads!inner(telegram_user_id)").eq("id", paymentId).eq("bot_id", c.bot.id).maybeSingle();
+  if (!p || Number(p.bot_leads.telegram_user_id) !== Number(c.cq.from.id)) return "Pedido não encontrado.";
   if (!p.pix_code && p.status === "gerado") {
     // Código ainda não tinha vindo: tenta mostrar agora.
     const gw = await loadGateway(p.gateway_id);
@@ -147,7 +128,7 @@ async function onCheck(bot: Bot, token: string, cq: Any, paymentId: string) {
     const code = typeof raw?.payment_instruction === "string" ? raw.payment_instruction : raw?.payment_instruction?.pixCopyAndPaste;
     if (code) {
       await db.from("payments").update({ pix_code: code, qr_sent: true }).eq("id", p.id);
-      await sendPix(bot, await loadFlow(bot), token, cq.message?.chat?.id ?? cq.from.id, { ...p, pix_code: code } as Payment, "Seu pedido", cq.from.first_name ?? "");
+      await sendPix(c.bot, c.flow, c.token, c.chatId, { ...p, pix_code: code } as Payment, "Seu pedido", c.cq.from.first_name ?? "");
       return "Código do PIX enviado.";
     }
   }
@@ -176,12 +157,28 @@ async function onChatMember(bot: Bot, u: Any) {
   else await db.from("vip_groups").update({ bot_is_admin: false, can_invite: false, can_ban: false, updated_at: row.updated_at }).eq("bot_id", bot.id).eq("chat_id", chat.id);
 }
 
+async function route(c: Ctx, kind: string, a: string, b: string) {
+  if (kind === "buy" && a) return await onBuy(c, a);
+  if (kind === "bmp" && a) return await onBump(c, a, b === "y");
+  if (kind === "renew" && a) return await onRenew(c, a);
+  if (kind === "dwn" && a) return await onDownsell(c, a, Number(b));
+  if (kind === "up" && a) return await onUpsell(c, a, b === "y");
+  if (kind === "packs") return await onPacks(c);
+  if (kind === "check" && a) return await onCheck(c, a);
+  if (kind === "prev" && a) {
+    const s = await stepById(a);
+    return s ? await runPreview(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from.first_name ?? "", s) : "Prévia indisponível.";
+  }
+  return "";
+}
+
 async function onCallback(bot: Bot, token: string, cq: Any) {
-  const [kind, id] = String(cq.data ?? "").split(":");
+  const [kind, a, b] = String(cq.data ?? "").split(":");
   let answer = "";
   try {
-    if ((kind === "buy" || kind === "renew") && id) answer = await onBuy(bot, token, cq, id, kind === "renew");
-    else if (kind === "check" && id) answer = await onCheck(bot, token, cq, id);
+    const chatId = cq.message?.chat?.id ?? cq.from.id;
+    const lead = await upsertLead(bot, cq.from, chatId, null);
+    answer = await route({ bot, token, cq, chatId, leadId: lead.id, flow: await loadFlow(bot) }, kind, a, b);
   } catch (e) {
     console.error("callback", (e as Error).message);
     await db.from("bots").update({ last_error: (e as Error).message.slice(0, 300) }).eq("id", bot.id);

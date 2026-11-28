@@ -43,7 +43,7 @@ function flowIssues({ bots, flows, offers }: IssueInput): Issue[] {
     id: "fluxo-sem-robo", severity: "aviso", title: `${plural(orphan.length, "fluxo sem robô", "fluxos sem robô")}`,
     impact: "Ninguém consegue chegar nesse fluxo.", how: "Abra o fluxo e adicione um robô na seção Robôs.", items: orphan.map((f) => f.name), to: "/telegram/fluxos",
   });
-  const empty = flows.filter((f) => bots.some((b) => b.default_flow_id === f.id) && !offers.some((o) => o.flow_id === f.id && o.active));
+  const empty = flows.filter((f) => bots.some((b) => b.default_flow_id === f.id) && !offers.some((o) => o.flow_id === f.id && o.active && (o.role ?? "plano") === "plano"));
   if (empty.length) out.push({
     id: "fluxo-sem-plano", severity: "venda", title: `${plural(empty.length, "fluxo sem plano à venda", "fluxos sem plano à venda")}`,
     impact: "O lead chega e não tem o que comprar.", how: "Abra o fluxo, seção Planos, e crie ou reative um plano.", items: empty.map((f) => f.name), to: "/telegram/fluxos",
@@ -54,10 +54,10 @@ function flowIssues({ bots, flows, offers }: IssueInput): Issue[] {
 function deliveryIssues({ offers, links, groups }: IssueInput): Issue[] {
   const out: Issue[] = [];
   const active = offers.filter((o) => o.active);
-  const noGroup = active.filter((o) => !links.some((l) => l.offer_id === o.id));
+  const noGroup = active.filter((o) => !links.some((l) => l.offer_id === o.id) && !(o.role === "pack" && o.delivery?.text));
   if (noGroup.length) out.push({
-    id: "plano-sem-grupo", severity: "venda", title: `${plural(noGroup.length, "plano sem grupo de entrega", "planos sem grupo de entrega")}`,
-    impact: "A pessoa paga e não recebe acesso a nada.", how: "Abra o plano e marque os grupos/canais que ele libera.", items: noGroup.map((o) => o.name), to: "/telegram/fluxos",
+    id: "plano-sem-grupo", severity: "venda", title: `${plural(noGroup.length, "produto sem entrega", "produtos sem entrega")}`,
+    impact: "A pessoa paga e não recebe acesso a nada.", how: "Abra o produto (plano, upsell, bump ou pack) e marque os grupos/canais que ele libera — ou, no pack, escreva o conteúdo de entrega.", items: noGroup.map((o) => o.name), to: "/telegram/fluxos",
   });
   const used = new Set(links.filter((l) => active.some((o) => o.id === l.offer_id)).map((l) => l.vip_group_id));
   const bad = groups.filter((g) => used.has(g.id) && (!g.bot_is_admin || !g.can_invite));

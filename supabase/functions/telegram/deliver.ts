@@ -1,11 +1,13 @@
 // Confirmação + liberação. Regra de ouro: só libera depois que o gateway diz "pago" na consulta.
 import { botToken, db, fill, loadBot, loadFlow, loadGateway, logMessage, readSecret, type Flow, type Gateway } from "./db.ts";
 import { isPaid, type NxConfig } from "./nxgate.ts";
-import { brl, esc, tg } from "./tg.ts";
+import { scheduleUpsell } from "./steps.ts";
+import { brl, esc, sendMedia, tg } from "./tg.ts";
 
 export type Payment = {
   id: string; workspace_id: string; bot_id: string | null; lead_id: string | null; offer_id: string | null;
   gateway_id: string; external_id: string; amount: number; status: string; pix_code: string | null; created_at: string;
+  kind?: string; step_id?: string | null;
 };
 
 export async function gatewayConfig(g: Gateway): Promise<NxConfig> {
@@ -16,7 +18,8 @@ export async function gatewayConfig(g: Gateway): Promise<NxConfig> {
 }
 
 type Group = { subscription_id: string; chat_id: number; title: string; kind: string };
-type Grant = { already: boolean; groups: Group[]; offer: string | null; chat_id: number | null; ends_at?: string | null };
+type Delivery = { text?: string; media?: { url: string; type: string }[] };
+type Grant = { already: boolean; groups: Group[]; offer: string | null; chat_id: number | null; ends_at?: string | null; deliveries?: Delivery[] };
 
 /** Cria um convite de uso único (1 pessoa, vale 24 h) para cada grupo e manda para quem pagou. */
 async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | null) {
@@ -50,6 +53,11 @@ async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | nul
     ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}),
   });
   await logMessage(p.workspace_id, p.lead_id, "out", lines.join("\n\n"), "entrega");
+  // Conteúdo dos packs (texto/link e mídias de entrega).
+  for (const d of g.deliveries ?? []) {
+    if (d.media?.length) await sendMedia(token, g.chat_id, d.media).catch((e) => console.error("pack", e.message));
+    if (d.text) { await tg(token, "sendMessage", { chat_id: g.chat_id, text: d.text, protect_content: true }).catch((e) => console.error("pack", e.message)); await logMessage(p.workspace_id, p.lead_id, "out", d.text, "pack"); }
+  }
   if (failed.length && p.bot_id) {
     await db.from("bots").update({ last_error: `Convite não gerado para: ${failed.join(", ")} (o bot precisa ser admin com permissão de convidar)` }).eq("id", p.bot_id);
   }
@@ -76,5 +84,6 @@ export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw
   if (g.already && !opts.resend) return "ja_liberado";
   const bot = p.bot_id ? await loadBot(p.bot_id) : null;
   if (bot) await sendInvites(await botToken(bot), p, g, await loadFlow(bot));
+  if (!g.already) await scheduleUpsell(p).catch((e) => console.error("upsell", (e as Error).message));
   return g.already ? "ja_liberado" : "liberado";
 }

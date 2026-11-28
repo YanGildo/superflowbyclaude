@@ -8,9 +8,12 @@ import { useCrmMutations } from "@/hooks/useCrm";
 import type { TgFlow, TgFlowSettings } from "@/integrations/supabase/types";
 import { BotsSection, ConversionsSection, PlansSection } from "./DataSections";
 import { PaymentSection, RenewSection, WelcomeSection, type SectionProps } from "./SettingsSections";
+import { StepsSection } from "./StepSections";
 
 const SECTIONS = [
   { id: "robos", label: "Robôs" }, { id: "boas-vindas", label: "Boas-vindas" }, { id: "planos", label: "Planos" },
+  { id: "upsell", label: "Upsell" }, { id: "downsell", label: "Downsell" }, { id: "bump", label: "Order bump" },
+  { id: "packs", label: "Packs" }, { id: "previas", label: "Prévias" },
   { id: "pagamentos", label: "Pagamentos" }, { id: "assinatura", label: "Assinatura" }, { id: "conversoes", label: "Conversões" },
 ];
 const SETTINGS_TABS = new Set(["boas-vindas", "pagamentos", "assinatura"]);
@@ -37,6 +40,9 @@ function SaveButton({ dirty, busy, onSave }: { dirty: boolean; busy: boolean; on
 
 function Section({ tab, flow, props }: { tab: string; flow: TgFlow; props: SectionProps }) {
   if (tab === "robos") return <BotsSection flow={flow} />;
+  if (tab === "upsell" || tab === "downsell" || tab === "bump") return <StepsSection flow={flow} kind={tab} wsId={props.wsId} />;
+  if (tab === "previas") return <StepsSection flow={flow} kind="preview" wsId={props.wsId} />;
+  if (tab === "packs") return <PlansSection flow={flow} role="pack" />;
   if (tab === "planos") return <PlansSection flow={flow} />;
   if (tab === "pagamentos") return <PaymentSection {...props} />;
   if (tab === "assinatura") return <RenewSection {...props} />;

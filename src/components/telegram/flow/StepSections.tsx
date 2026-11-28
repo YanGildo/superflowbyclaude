@@ -1,0 +1,155 @@
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, Loader2, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { OfferDialog, type OfferInput } from "@/components/telegram/OfferDialog";
+import { useCrmMutations } from "@/hooks/useCrm";
+import { useScope } from "@/hooks/useScope";
+import { brl, saveOfferGroups, useGateways, useOffers, useVipGroups } from "@/hooks/useTelegram";
+import { useFlowSteps } from "@/hooks/useTgPanel";
+import type { TgFlow, TgFlowStep, TgOffer, TgStepKind } from "@/integrations/supabase/types";
+import { Card, MediaList, MessageField } from "./Fields";
+
+type Draft = Partial<TgFlowStep>;
+const TEXT: Record<TgStepKind, { title: string; help: string; delay: string; vars: string[]; placeholder: string; max: number }> = {
+  downsell: { title: "Downsell", help: "Para quem deu /start e não comprou: depois de X minutos o robô manda a mensagem com os planos com desconto. Cada sequência é um envio.",
+    delay: "Enviar quantos minutos depois do /start", vars: ["nome", "saudacao"], placeholder: "Vi que você ainda não entrou 👀 Liberei {nome} um desconto especial:", max: 20 },
+  upsell: { title: "Upsell", help: "Depois que a pessoa paga, o robô oferece um produto a mais. Se recusar, vai para a próxima sequência; se pagar, também.",
+    delay: "Enviar quantos minutos depois da compra", vars: ["nome", "produto", "valor", "saudacao"], placeholder: "👑 Torne seu acesso vitalício: <b>{produto}</b> por apenas {valor}", max: 20 },
+  bump: { title: "Order bump", help: "Logo depois de escolher o plano e antes de gerar o PIX, o robô pergunta se a pessoa quer adicionar um produto. Se aceitar, vem tudo num PIX só.",
+    delay: "", vars: ["nome", "produto", "valor"], placeholder: "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?", max: 1 },
+  preview: { title: "Prévias que somem", help: "No /start aparece um botão de prévia (1 uso por pessoa). As mídias chegam protegidas (sem salvar/encaminhar), somem depois de alguns segundos e no lugar entram os planos.",
+    delay: "", vars: ["nome"], placeholder: "A prévia acabou 👀 Quer ver tudo? Escolha seu plano:", max: 1 },
+};
+
+function ProductPicker({ flow, role, value, onChange }: { flow: TgFlow; role: TgOffer["role"]; value: string | null | undefined; onChange: (id: string) => void }) {
+  const offers = (useOffers().data ?? []).filter((o) => o.flow_id === flow.id && o.role === role);
+  const groups = useVipGroups().data ?? [];
+  const gateways = useGateways().data ?? [];
+  const m = useCrmMutations("offers");
+  const scope = useScope();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const save = async ({ row, groups: ids }: OfferInput) => {
+    const id = await m.save.mutateAsync({ ...row, business_id: flow.business_id ?? scope.businessIdForNew });
+    await saveOfferGroups(scope.wsId as string, id, ids).catch((e) => toast.error(`Grupos não salvos: ${(e as Error).message}`));
+    await qc.invalidateQueries({ queryKey: ["crm", "offer_vip_groups"] });
+    onChange(id);
+  };
+  return (
+    <div className="space-y-1.5">
+      <Label>Produto oferecido</Label>
+      <div className="flex flex-wrap gap-2">
+        <select aria-label="Produto oferecido" value={value ?? ""} onChange={(e) => onChange(e.target.value)} className="h-9 min-w-[220px] flex-1 rounded-md border bg-background px-2 text-sm">
+          <option value="">Escolha o produto…</option>
+          {offers.map((o) => <option key={o.id} value={o.id}>{o.name} · {brl(o.price)}</option>)}
+        </select>
+        <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}><Plus className="size-4" />Criar produto</Button>
+      </div>
+      <p className="text-[11px] text-muted-foreground">O produto tem preço, prazo e os grupos que libera (igual a um plano, mas não aparece no /start).</p>
+      <OfferDialog open={open} onOpenChange={setOpen} offer={null} groupIds={[]} flowId={flow.id} role={role} gateways={gateways} groups={groups} onSave={save} pending={m.save.isPending} />
+    </div>
+  );
+}
+
+type FieldProps = { d: Draft; set: (p: Draft) => void; opt: (p: Partial<TgFlowStep["options"]>) => void };
+
+function NumberField({ id, label, value, min, max, onChange, w = "w-24" }: { id: string; label: string; value: number; min: number; max: number; onChange: (n: number) => void; w?: string }) {
+  return (
+    <div className="space-y-1.5"><Label htmlFor={id}>{label}</Label>
+      <Input id={id} type="number" min={min} max={max} value={value} onChange={(e) => onChange(Math.min(max, Math.max(min, Number(e.target.value) || 0)))} className={`h-9 ${w}`} /></div>
+  );
+}
+
+function TextField({ id, label, value, placeholder, onChange }: { id: string; label: string; value?: string; placeholder: string; onChange: (v: string) => void }) {
+  return <div className="space-y-1.5"><Label htmlFor={id}>{label}</Label><Input id={id} value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className="h-9 w-44" /></div>;
+}
+
+function PreviewFields({ d, opt }: FieldProps) {
+  return (
+    <>
+      <NumberField id={`sec-${d.id}`} label="Some depois de (segundos)" value={d.options?.seconds ?? 15} min={3} max={60} onChange={(n) => opt({ seconds: n })} />
+      <TextField id={`btn-${d.id}`} label="Texto do botão" value={d.options?.button_text} placeholder="👀 Ver prévia" onChange={(v) => opt({ button_text: v })} />
+    </>
+  );
+}
+
+function OfferButtons({ d, opt, upsell }: FieldProps & { upsell: boolean }) {
+  return (
+    <>
+      <TextField id={`acc-${d.id}`} label="Botão aceitar" value={d.options?.accept_text} placeholder="✅ Quero" onChange={(v) => opt({ accept_text: v })} />
+      <TextField id={`dec-${d.id}`} label="Botão recusar" value={d.options?.decline_text} placeholder="Não, obrigado" onChange={(v) => opt({ decline_text: v })} />
+      {upsell && <label className="flex items-center gap-2 text-sm"><Switch checked={!!d.options?.hide_decline} onCheckedChange={(c) => opt({ hide_decline: c })} />Esconder o botão recusar</label>}
+    </>
+  );
+}
+
+function KindFields({ kind, d, set }: { kind: TgStepKind; d: Draft; set: (p: Draft) => void }) {
+  const opt = (p: Partial<TgFlowStep["options"]>) => set({ options: { ...(d.options ?? {}), ...p } });
+  const props = { d, set, opt };
+  const sells = kind === "downsell" || kind === "upsell";
+  return (
+    <div className="flex flex-wrap items-end gap-4">
+      {sells && <NumberField id={`delay-${d.id}`} label={TEXT[kind].delay} value={d.delay_min ?? 0} min={0} max={10080} w="w-28" onChange={(n) => set({ delay_min: n })} />}
+      {sells && <NumberField id={`disc-${d.id}`} label="Desconto (%)" value={Number(d.discount ?? 0)} min={0} max={90} onChange={(n) => set({ discount: n })} />}
+      {kind === "downsell" && <label className="flex items-center gap-2 text-sm"><Switch checked={!!d.options?.only_pix} onCheckedChange={(c) => opt({ only_pix: c })} />Só para quem gerou PIX e não pagou</label>}
+      {kind === "preview" && <PreviewFields {...props} />}
+      {(kind === "upsell" || kind === "bump") && <OfferButtons {...props} upsell={kind === "upsell"} />}
+    </div>
+  );
+}
+
+function StepCard({ flow, step, kind, index, wsId }: { flow: TgFlow; step: TgFlowStep; kind: TgStepKind; index: number; wsId: string }) {
+  const [d, setD] = useState<Draft>(step);
+  const [dirty, setDirty] = useState(false);
+  const m = useCrmMutations("flow_steps");
+  useEffect(() => { setD(step); setDirty(false); }, [step]);
+  const set = (p: Draft) => { setD((x) => ({ ...x, ...p })); setDirty(true); };
+  const save = async () => {
+    if ((kind === "upsell" || kind === "bump") && !d.offer_id) return toast.error("Escolha o produto oferecido.");
+    const { id, workspace_id: _w, created_at: _c, ...values } = d;
+    await m.patch.mutateAsync({ id: id as string, values });
+    setDirty(false); toast.success("Salvo");
+  };
+  const many = TEXT[kind].max > 1;
+  return (
+    <section className="rounded-xl border bg-card p-4">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <h3 className="font-heading text-base font-semibold">{many ? `Sequência ${index + 1}` : TEXT[kind].title}</h3>
+        <label className="flex items-center gap-2 text-sm"><Switch checked={d.enabled !== false} onCheckedChange={(c) => set({ enabled: c })} />{d.enabled !== false ? "Ligado" : "Desligado"}</label>
+        <div className="ml-auto flex gap-2">
+          <Button size="sm" variant="ghost" aria-label="Apagar" onClick={() => m.remove.mutate(step.id)}><Trash2 className="size-4" /></Button>
+          <Button size="sm" onClick={save} disabled={!dirty || m.patch.isPending}>{m.patch.isPending ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}{dirty ? "Salvar" : "Salvo"}</Button>
+        </div>
+      </div>
+      <div className="space-y-4">
+        {(kind === "upsell" || kind === "bump") && <ProductPicker flow={flow} role={kind} value={d.offer_id} onChange={(id) => set({ offer_id: id || null })} />}
+        <KindFields kind={kind} d={d} set={set} />
+        <MediaList wsId={wsId} value={d.media ?? []} onChange={(v) => set({ media: v })} />
+        <MessageField id={`msg-${step.id}`} label={kind === "preview" ? "Mensagem depois que a prévia some" : "Mensagem"} value={d.message ?? ""} onChange={(v) => set({ message: v })}
+          vars={TEXT[kind].vars} placeholder={TEXT[kind].placeholder} rows={5} />
+      </div>
+    </section>
+  );
+}
+
+/** Seção de etapas (downsell, upsell, order bump, prévias) de um fluxo. */
+export function StepsSection({ flow, kind, wsId }: { flow: TgFlow; kind: TgStepKind; wsId: string }) {
+  const steps = (useFlowSteps().data ?? []).filter((s) => s.flow_id === flow.id && s.kind === kind);
+  const m = useCrmMutations("flow_steps");
+  const add = () => m.save.mutateAsync({ flow_id: flow.id, kind, position: steps.length, delay_min: kind === "downsell" ? 30 : 0, discount: kind === "downsell" ? 20 : 0, media: [], options: kind === "preview" ? { seconds: 15 } : {} });
+  return (
+    <div className="space-y-4">
+      <Card title={TEXT[kind].title} description={TEXT[kind].help}>
+        {steps.length < TEXT[kind].max && (
+          <Button type="button" size="sm" variant="outline" onClick={add} disabled={m.save.isPending}><Plus className="size-4" />{steps.length ? "Adicionar sequência" : kind === "bump" || kind === "preview" ? "Ativar" : "Criar a primeira sequência"}</Button>
+        )}
+      </Card>
+      {steps.map((s, i) => <StepCard key={s.id} flow={flow} step={s} kind={kind} index={i} wsId={wsId} />)}
+    </div>
+  );
+}

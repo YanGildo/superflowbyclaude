@@ -567,6 +567,7 @@ export interface TgOffer {
   id: string; workspace_id: string; business_id: string | null; name: string; description: string | null; price: number;
   billing: "unica" | "mensal" | "anual" | "vitalicio" | "gratuita"; access_days: number | null; active: boolean;
   bot_id: string | null; gateway_id: string | null; flow_id: string | null; position: number; created_at: string;
+  role: "plano" | "upsell" | "bump" | "pack"; delivery: { text?: string } | null;
 }
 export interface VipGroup {
   id: string; workspace_id: string; bot_id: string; chat_id: number; title: string; kind: "grupo" | "canal";
@@ -618,3 +619,11 @@ export interface TgSummary {
   starts: number; leads_novos: number; faturamento_total: number; por_dia: { dia: string; valor: number }[];
 }
 export interface TgLeadCounts { total: number; novos: number; pendentes: number; pagos: number; bloqueados: number }
+
+export type TgStepKind = "upsell" | "downsell" | "bump" | "preview";
+export interface TgFlowStep {
+  id: string; workspace_id: string; flow_id: string; kind: TgStepKind; position: number; enabled: boolean; delay_min: number;
+  message: string | null; media: TgMedia[]; offer_id: string | null; discount: number;
+  options: { only_pix?: boolean; accept_text?: string; decline_text?: string; hide_decline?: boolean; seconds?: number; button_text?: string };
+  created_at: string;
+}

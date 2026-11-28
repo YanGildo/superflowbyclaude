@@ -14,8 +14,10 @@ const billingOf = (days: number | null) => (days == null ? "vitalicio" : days ==
 export interface OfferInput { row: Record<string, unknown>; groups: string[] }
 
 /** Cadastro da oferta: preço, prazo, robô, gateway e quais grupos/canais ela libera. */
-export function OfferDialog({ open, onOpenChange, offer, groupIds, flowId, gateways, groups, onSave, onDelete, pending }: {
-  open: boolean; onOpenChange: (o: boolean) => void; offer: TgOffer | null; groupIds: string[]; flowId: string;
+const ROLE_TITLE: Record<TgOffer["role"], string> = { plano: "plano", upsell: "produto de upsell", bump: "produto do order bump", pack: "pack" };
+
+export function OfferDialog({ open, onOpenChange, offer, groupIds, flowId, gateways, groups, onSave, onDelete, pending, role = "plano" }: {
+  open: boolean; onOpenChange: (o: boolean) => void; offer: TgOffer | null; groupIds: string[]; flowId: string; role?: TgOffer["role"];
   gateways: TgGateway[]; groups: VipGroup[]; onSave: (v: OfferInput) => Promise<unknown>; onDelete?: () => void; pending?: boolean;
 }) {
   const [picked, setPicked] = useState<string[]>([]);
@@ -28,17 +30,18 @@ export function OfferDialog({ open, onOpenChange, offer, groupIds, flowId, gatew
     { key: "description", label: "Descrição (aparece no bot)", type: "textarea", rows: 2 },
     { key: "gateway_id", label: "Gateway", type: "ref", refs: gateways.map((g) => ({ id: g.id, name: g.name })), placeholder: "Padrão do robô", half: true },
     { key: "active", label: "Situação", type: "select", options: [{ value: "true", label: "À venda" }, { value: "false", label: "Pausada" }], initial: "true" },
+    ...(role === "pack" ? [{ key: "delivery_text", label: "Conteúdo entregue depois do pagamento", type: "textarea" as const, rows: 3, placeholder: "Link do drive, do canal ou o texto do pack", help: "Vai protegido (não dá para encaminhar). Os grupos abaixo são opcionais." }] : []),
   ];
-  const initial = offer ? { ...offer, duration: offer.access_days == null ? "vitalicio" : String(offer.access_days), active: String(offer.active) } : {};
+  const initial = offer ? { ...offer, duration: offer.access_days == null ? "vitalicio" : String(offer.access_days), active: String(offer.active), delivery_text: offer.delivery?.text ?? "" } : {};
   return (
-    <FormDialog open={open} onOpenChange={onOpenChange} title={offer ? "Editar plano" : "Novo plano"} fields={fields} initial={initial} pending={pending}
+    <FormDialog open={open} onOpenChange={onOpenChange} title={`${offer ? "Editar" : "Novo"} ${ROLE_TITLE[role]}`} fields={fields} initial={initial} pending={pending}
       onSubmit={async (v) => {
         const price = Number(v.price ?? 0);
         if (!(price > 0)) { setError("O preço precisa ser maior que zero."); return false; }
         const days = v.duration === "vitalicio" ? null : Number(v.duration ?? 30);
-        const { duration: _d, ...rest } = v;
+        const { duration: _d, delivery_text: dt, ...rest } = v;
         setError(null);
-        await onSave({ row: { ...rest, flow_id: flowId, price, access_days: days, billing: billingOf(days), active: v.active !== "false" }, groups: picked });
+        await onSave({ row: { ...rest, flow_id: flowId, role, ...(role === "pack" ? { delivery: dt ? { text: String(dt) } : {} } : {}), price, access_days: days, billing: billingOf(days), active: v.active !== "false" }, groups: picked });
       }}
       onDelete={onDelete}>
       <fieldset className="space-y-2">

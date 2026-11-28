@@ -1,7 +1,8 @@
-// Agendador (/telegram/cron, a cada 10 min pelo pg_cron, com senha do cofre):
-// 1) avisos de renovação antes de vencer; 2) quem venceu sai do grupo; 3) PIX parado há 24 h vira "expirado".
+// Agendador (/telegram/cron, a cada minuto pelo pg_cron, com senha do cofre):
+// 0) fila de downsell/upsell; a cada 10 min: 1) avisos de renovação antes de vencer; 2) quem venceu sai do grupo; 3) PIX parado há 24 h vira "expirado".
 import { botToken, db, fill, loadBot, loadFlow, logMessage, sameText, type Bot, type Flow } from "./db.ts";
-import { sendPlans } from "./bot.ts";
+import { clampPct, sendPlans } from "./plans.ts";
+import { runQueue } from "./steps.ts";
 import { esc, tg } from "./tg.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -63,7 +64,7 @@ async function notices() {
     const vars = { nome: esc(lead.first_name ?? ""), plano: esc(await offerName(s.offer_id)), dias: String(left), data_expiracao: dmy(s.ends_at) };
     const tpl = left === 0 ? DEFAULT_TODAY : ctx.flow?.settings.renew_text || DEFAULT_RENEW;
     try {
-      const text = await sendPlans(ctx.bot, ctx.flow, ctx.token, lead.chat_id, fill(tpl, vars), true);
+      const text = await sendPlans(ctx.bot, ctx.flow, ctx.token, lead.chat_id, fill(tpl, vars), { pct: clampPct(ctx.flow?.settings.renew_discount), cb: (_i, o) => `renew:${o.id}` });
       await logMessage(lead.workspace_id, lead.id, "out", text, "renovacao");
       sent++;
     } catch (e) { console.error("aviso", (e as Error).message); }
@@ -102,7 +103,7 @@ async function expire() {
         told.add(key);
         const vars = { nome: esc(lead.first_name ?? ""), plano: esc(await offerName(s.offer_id)) };
         try {
-          const text = await sendPlans(ctx.bot, ctx.flow, ctx.token, lead.chat_id, fill(ctx.flow?.settings.expire_text || DEFAULT_EXPIRED, vars), true);
+          const text = await sendPlans(ctx.bot, ctx.flow, ctx.token, lead.chat_id, fill(ctx.flow?.settings.expire_text || DEFAULT_EXPIRED, vars), { pct: clampPct(ctx.flow?.settings.renew_discount), cb: (_i, o) => `renew:${o.id}` });
           await logMessage(lead.workspace_id, lead.id, "out", text, "expirou");
         } catch (e) { console.error("expirou", (e as Error).message); }
       }
@@ -122,6 +123,8 @@ export async function handleCron(req: Request): Promise<Response> {
   const { data: secret } = await db.rpc("tg_cron_secret");
   if (!secret || !sameText(req.headers.get("x-cron-secret") ?? "", String(secret))) return new Response("não autorizado", { status: 401 });
   ctxCache.clear();
-  const out = { avisos: await notices(), removidos: await expire(), pix_expirados: await stalePix() };
+  // A fila (downsell/upsell) roda a cada minuto; o resto a cada 10 minutos.
+  const tenth = new Date().getUTCMinutes() % 10 === 0 || req.headers.get("x-cron-all") === "1";
+  const out = { etapas: await runQueue(), ...(tenth ? { avisos: await notices(), removidos: await expire(), pix_expirados: await stalePix() } : {}) };
   return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } });
 }

@@ -33,9 +33,16 @@ export function BotsSection({ flow }: { flow: TgFlow }) {
   );
 }
 
-/** Planos do fluxo: preço, prazo e os grupos que liberam. */
-export function PlansSection({ flow }: { flow: TgFlow }) {
-  const offers = (useOffers().data ?? []).filter((o) => o.flow_id === flow.id);
+const ROLE_TEXT: Record<TgOffer["role"], { title: string; description: string; add: string }> = {
+  plano: { title: "Planos", description: "Cada plano vira um botão no /start. Depois do PIX confirmado, a pessoa recebe um convite de uso único para cada grupo/canal do plano.", add: "Adicionar plano" },
+  pack: { title: "Packs avulsos", description: "Conteúdos vendidos à parte. Aparece o botão \"📦 Packs avulsos\" no /start. Entrega: o conteúdo escrito no pack e/ou grupos.", add: "Adicionar pack" },
+  upsell: { title: "Produtos de upsell", description: "", add: "Criar produto" },
+  bump: { title: "Produtos de order bump", description: "", add: "Criar produto" },
+};
+
+/** Produtos do fluxo (planos ou packs): preço, prazo e o que liberam. */
+export function PlansSection({ flow, role = "plano" }: { flow: TgFlow; role?: TgOffer["role"] }) {
+  const offers = (useOffers().data ?? []).filter((o) => o.flow_id === flow.id && (o.role ?? "plano") === role);
   const gateways = useGateways().data ?? [];
   const groups = useVipGroups().data ?? [];
   const links = useOfferGroups().data ?? [];
@@ -51,30 +58,30 @@ export function PlansSection({ flow }: { flow: TgFlow }) {
     await qc.invalidateQueries({ queryKey: ["crm", "offer_vip_groups"] });
   };
   return (
-    <Card title="Planos" description="Cada plano vira um botão no /start. Depois do PIX confirmado, a pessoa recebe um convite de uso único para cada grupo/canal do plano.">
+    <Card title={ROLE_TEXT[role].title} description={ROLE_TEXT[role].description}>
       {offers.map((o) => {
         const gs = groupsOf(o.id).map((id) => groups.find((g) => g.id === id)?.title).filter(Boolean);
         return (
           <div key={o.id} className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2">
             <div className="min-w-0 flex-1">
               <p className="font-medium">{o.name} <span className="ml-1 font-heading">{brl(o.price)}</span></p>
-              <p className="text-xs text-muted-foreground">{accessLabel(o.access_days)} · {gs.length ? gs.join(", ") : "nenhum grupo escolhido"}</p>
+              <p className="text-xs text-muted-foreground">{accessLabel(o.access_days)} · {gs.length ? gs.join(", ") : o.delivery?.text ? "entrega por mensagem" : "nenhum grupo escolhido"}</p>
             </div>
-            {!gs.length && <Pill tone="warn">Sem grupo</Pill>}
+            {!gs.length && !(role === "pack" && o.delivery?.text) && <Pill tone="warn">Sem entrega</Pill>}
             <Pill tone={o.active ? "good" : "muted"}>{o.active ? "À venda" : "Pausado"}</Pill>
             <Button size="sm" variant="ghost" onClick={() => setEdit(o)} aria-label={`Editar ${o.name}`}><Pencil className="size-4" /></Button>
           </div>
         );
       })}
-      <Button type="button" size="sm" variant="outline" onClick={() => setEdit("new")}><Plus className="size-4" />Adicionar plano</Button>
+      <Button type="button" size="sm" variant="outline" onClick={() => setEdit("new")}><Plus className="size-4" />{ROLE_TEXT[role].add}</Button>
       <OfferDialog open={edit !== null} onOpenChange={(o) => !o && setEdit(null)} offer={editing} groupIds={editing ? groupsOf(editing.id) : []}
-        flowId={flow.id} gateways={gateways} groups={groups} onSave={save} pending={m.save.isPending}
+        flowId={flow.id} role={role} gateways={gateways} groups={groups} onSave={save} pending={m.save.isPending}
         onDelete={editing ? () => m.remove.mutate(editing.id) : undefined} />
     </Card>
   );
 }
 
-const KIND: Record<string, string> = { inicial: "Boas-vindas", renovacao: "Renovação", upsell: "Upsell", downsell: "Downsell", remarketing: "Remarketing" };
+const KIND: Record<string, string> = { inicial: "Boas-vindas", renovacao: "Renovação", upsell: "Upsell", downsell: "Downsell", pack: "Packs", remarketing: "Remarketing" };
 
 /** Conversão de cada etapa do fluxo (PIX gerados → pagos). */
 export function ConversionsSection({ flow }: { flow: TgFlow }) {

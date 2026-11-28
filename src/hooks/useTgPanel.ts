@@ -1,7 +1,7 @@
 // Telegram › painel: resumo, atividade ao vivo, fluxos, clientes e conversa.
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import type { TgEvent, TgFlow, TgLead, TgLeadCounts, TgMessage, TgSummary } from "@/integrations/supabase/types";
+import type { TgEvent, TgFlow, TgFlowStep, TgLead, TgLeadCounts, TgMessage, TgSummary } from "@/integrations/supabase/types";
 import { useCrmList } from "@/hooks/useCrm";
 import { useScope } from "@/hooks/useScope";
 
@@ -65,6 +65,7 @@ export function useActivity(limit = 25) {
   });
 }
 
+export const useFlowSteps = () => useCrmList<TgFlowStep>("flow_steps", [], (q) => q.order("position").order("created_at"));
 export const useFlows = () => useCrmList<TgFlow>("bot_flows", [], (q) => q.order("created_at"));
 export const useLeads = () => useCrmList<TgLead>("bot_leads", [], (q) => q.order("last_seen_at", { ascending: false }).limit(2000));
 
