@@ -3,7 +3,7 @@ import {
   KanbanSquare, Users, Search, MessageSquareText, MessagesSquare, Gauge,
   Megaphone, NotebookPen, PackageCheck, Plug, FileText, Globe,
   Wallet, ArrowLeftRight, Receipt, CreditCard, PiggyBank,
-  BarChart3, Bot, GitBranch, Tag, Landmark, Repeat, Crown, Link2,
+  BarChart3, Bot, Landmark, Repeat, Crown, Link2, TriangleAlert,
   Settings, Trash2, UsersRound, CalendarRange, Rocket, ShoppingBag, Dumbbell, Car, BookHeart, Smartphone, type LucideIcon,
 } from "lucide-react";
 import { FEATURES } from "@/lib/features";
@@ -84,15 +84,16 @@ const SECTIONS: NavSection[] = [
   },
   {
     id: "telegram",
-    label: "Vendas Telegram",
+    label: "Telegram",
     items: [
-      { path: "/telegram", label: "Vendas", icon: BarChart3, phase: 0, description: "PIX gerados e pagos, receita e o registro de cada aviso de pagamento." },
-      { path: "/telegram/robos", label: "Robôs", icon: Bot, phase: 0, description: "Conectar o bot do @BotFather e a mensagem de boas-vindas." },
-      { path: "/telegram/ofertas", label: "Ofertas", icon: Tag, phase: 0, description: "Produtos: preço, prazo de acesso e quais grupos/canais liberam." },
+      { path: "/telegram", label: "Dashboard", icon: BarChart3, phase: 0, description: "Vendas, conversão e o que está acontecendo agora nos robôs." },
+      { path: "/telegram/pendencias", label: "Pendências", icon: TriangleAlert, phase: 0, description: "O que está travando as vendas agora. Some sozinho quando resolvido." },
+      { path: "/telegram/financeiro", label: "Financeiro", icon: Wallet, phase: 0, description: "PIX gerados, pagos e pendentes, de todas as gateways." },
+      { path: "/telegram/clientes", label: "Clientes", icon: Users, phase: 0, description: "Leads dos robôs, situação de cada um e a conversa." },
+      { path: "/telegram/robos", label: "Meus robôs", icon: Bot, phase: 0, description: "Conectar o bot do @BotFather." },
+      { path: "/telegram/fluxos", label: "Fluxos", icon: Workflow, phase: 0, description: "Boas-vindas, planos, mensagens do PIX e renovação." },
       { path: "/telegram/gateways", label: "Gateways", icon: Landmark, phase: 0, description: "Conexão com a API de PIX (NXGate)." },
-      { path: "/telegram/vip", label: "Grupos VIP", icon: Crown, phase: 0, description: "Grupos e canais onde o bot é admin e quem tem acesso." },
-      { path: "/telegram/leads", label: "Leads e conversas", icon: Users, phase: 5, description: "Quem iniciou o bot, o que fez e a conversa completa." },
-      { path: "/telegram/fluxos", label: "Fluxos de venda", icon: GitBranch, phase: 6, description: "Editor visual de fluxos do bot." },
+      { path: "/telegram/vip", label: "Meus grupos", icon: Crown, phase: 0, description: "Grupos e canais onde o robô é admin e quem tem acesso." },
       { path: "/telegram/remarketing", label: "Remarketing", icon: Repeat, phase: 6, description: "Disparos para quem não pagou." },
       { path: "/telegram/links", label: "Links de rastreio", icon: Link2, phase: 6, description: "Links com origem (?start=) por campanha." },
     ],

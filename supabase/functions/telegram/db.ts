@@ -23,6 +23,7 @@ export async function readSecret(id: string | null | undefined): Promise<string 
 export type Bot = {
   id: string; workspace_id: string; business_id: string | null; name: string; username: string | null;
   telegram_bot_id: number | null; token_secret_id: string | null; welcome_text: string | null; gateway_id: string | null;
+  default_flow_id: string | null;
 };
 export type Gateway = {
   id: string; workspace_id: string; provider: string; name: string; active: boolean;
@@ -56,4 +57,33 @@ export function sameText(a: string, b: string) {
   let diff = x.length ^ y.length;
   for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
   return diff === 0;
+}
+
+/** Configurações do fluxo (tudo opcional; o que faltar usa o padrão). */
+export type Media = { url: string; type: "photo" | "video" | "audio" };
+export type FlowSettings = {
+  welcome_text?: string; welcome_media?: Media[]; welcome_links?: { text: string; url: string }[];
+  pix_text?: string; paid_text?: string;
+  renew_days?: number[]; renew_text?: string; expire_text?: string; renew_discount?: number; kick_on_expire?: boolean;
+  support?: string;
+};
+export type Flow = { id: string; name: string; settings: FlowSettings };
+
+export async function loadFlow(bot: Bot & { default_flow_id?: string | null }): Promise<Flow | null> {
+  if (!bot.default_flow_id) return null;
+  const { data } = await db.from("bot_flows").select("id,name,settings").eq("id", bot.default_flow_id).maybeSingle();
+  return (data as Flow | null) ?? null;
+}
+
+/** Guarda na conversa do lead o que o bot mandou ou recebeu (aparece em Clientes › conversa). */
+export async function logMessage(ws: string, leadId: string | null | undefined, direction: "in" | "out", text: string | null, kind = "text", payload?: unknown) {
+  if (!leadId) return;
+  await db.from("bot_messages").insert({ workspace_id: ws, lead_id: leadId, direction, kind, text: text?.slice(0, 4000) ?? null, payload: payload ?? null });
+}
+
+/** Troca {nome}, {plano}, {valor}... pelo valor de verdade. */
+export function fill(text: string, vars: Record<string, string>) {
+  const h = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }));
+  const all: Record<string, string> = { saudacao: h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite", ...vars };
+  return text.replace(/\{([\w.]+)\}/g, (m, k) => (k in all ? all[k] : m));
 }

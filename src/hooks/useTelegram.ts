@@ -24,7 +24,7 @@ export function usePayments(days = 30) {
     enabled: scope.ready,
     queryFn: async () => {
       const since = new Date(Date.now() - days * 86400_000).toISOString();
-      const { data, error } = await supabase.from("payments").select("id,workspace_id,bot_id,lead_id,offer_id,gateway_id,external_id,amount,fee,status,paid_at,created_at,bot_leads(first_name,last_name,username)")
+      const { data, error } = await supabase.from("payments").select("id,workspace_id,bot_id,lead_id,offer_id,gateway_id,external_id,amount,fee,status,kind,paid_at,created_at,bot_leads(first_name,last_name,username)")
         .eq("workspace_id", scope.wsId).gte("created_at", since).order("created_at", { ascending: false }).limit(1000);
       if (error) throw error;
       return (data ?? []) as unknown as TgPayment[];
@@ -53,7 +53,8 @@ export type AdminBody =
   | { action: "save_bot_token"; bot_id: string; token: string }
   | { action: "reset_webhook" | "bot_status" | "refresh_groups"; bot_id: string }
   | { action: "save_gateway_keys"; gateway_id: string; api_key?: string; hmac?: string }
-  | { action: "test_gateway"; gateway_id: string };
+  | { action: "test_gateway"; gateway_id: string }
+  | { action: "send_message"; lead_id: string; text: string };
 
 /** Chama a parte do servidor que fala com o Telegram e com o gateway (as chaves ficam lá). */
 export async function tgAdmin<T = Record<string, unknown>>(body: AdminBody): Promise<T> {

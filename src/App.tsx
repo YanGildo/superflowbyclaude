@@ -20,9 +20,12 @@ import Setup from "@/pages/Setup";
 import Dashboard from "@/pages/Dashboard";
 import Configuracoes from "@/pages/Configuracoes";
 import EmBreve from "@/pages/EmBreve";
-import Vendas from "@/pages/telegram/Vendas";
+import TgDashboard from "@/pages/telegram/Dashboard";
+import Pendencias from "@/pages/telegram/Pendencias";
+import TgFinanceiro from "@/pages/telegram/Financeiro";
+import Clientes from "@/pages/telegram/Clientes";
+import Fluxos from "@/pages/telegram/Fluxos";
 import Robos from "@/pages/telegram/Robos";
-import Ofertas from "@/pages/telegram/Ofertas";
 import Gateways from "@/pages/telegram/Gateways";
 import GruposVip from "@/pages/telegram/GruposVip";
 import Tarefas from "@/pages/Tarefas";
@@ -127,9 +130,12 @@ const BUILT: Record<string, ReactNode> = {
   "/pessoal/tiktok-shop": <TiktokShop />,
   "/pessoal/treino": <Treino />,
   "/pessoal/veiculos": <Veiculos />,
-  "/telegram": <Vendas />,
+  "/telegram": <TgDashboard />,
+  "/telegram/pendencias": <Pendencias />,
+  "/telegram/financeiro": <TgFinanceiro />,
+  "/telegram/clientes": <Clientes />,
+  "/telegram/fluxos": <Fluxos />,
   "/telegram/robos": <Robos />,
-  "/telegram/ofertas": <Ofertas />,
   "/telegram/gateways": <Gateways />,
   "/telegram/vip": <GruposVip />,
 };

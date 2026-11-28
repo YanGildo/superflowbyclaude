@@ -1,6 +1,6 @@
 // Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
-// save_bot_token · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway
-import { asUser, botToken, db, loadBot, loadGateway, SUPABASE_URL, webhookSecret, type Bot } from "./db.ts";
+// save_bot_token · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
+import { asUser, botToken, db, loadBot, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot } from "./db.ts";
 import { gatewayConfig } from "./deliver.ts";
 import { isPaid } from "./nxgate.ts";
 import { tg } from "./tg.ts";
@@ -97,6 +97,27 @@ async function testGateway(b: Any) {
   }
 }
 
+/** Mensagem enviada pelo painel para um lead (Clientes › conversa). Precisa poder editar o Telegram. */
+async function sendToLead(auth: string, b: Any) {
+  const { data: lead } = await db.from("bot_leads").select("id,workspace_id,bot_id,chat_id").eq("id", b.lead_id).maybeSingle();
+  if (!lead) throw new Error("Lead não encontrado.");
+  const { data: lvl } = await asUser(auth).rpc("member_level", { _ws: lead.workspace_id, _module: "telegram" });
+  if (Number(lvl) < 2) throw new Error("Você não tem permissão para mandar mensagens.");
+  const text = String(b.text ?? "").trim().slice(0, 4000);
+  if (!text) throw new Error("Escreva a mensagem.");
+  const bot = await loadBot(lead.bot_id);
+  if (!bot) throw new Error("Robô não encontrado.");
+  try {
+    await tg(await botToken(bot), "sendMessage", { chat_id: lead.chat_id, text });
+  } catch (e) {
+    const m = (e as Error).message;
+    if (/blocked|deactivated/i.test(m)) { await db.from("bot_leads").update({ is_blocked: true }).eq("id", lead.id); throw new Error("Esse lead bloqueou o robô."); }
+    throw e;
+  }
+  await logMessage(lead.workspace_id, lead.id, "out", text, "painel");
+  return { ok: true };
+}
+
 export async function handleAdmin(req: Request): Promise<Response> {
   const auth = req.headers.get("authorization") ?? "";
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", ...CORS } });
@@ -104,6 +125,7 @@ export async function handleAdmin(req: Request): Promise<Response> {
   if (!who?.user) return json({ error: "Faça login de novo." }, 401);
   const b: Any = await req.json().catch(() => ({}));
   try {
+    if (b.action === "send_message") return json(await sendToLead(auth, b));
     const target = b.bot_id ? await loadBot(b.bot_id) : b.gateway_id ? await loadGateway(b.gateway_id) : null;
     if (!target) throw new Error("Cadastro não encontrado.");
     await canManage(auth, target.workspace_id);

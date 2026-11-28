@@ -557,7 +557,7 @@ export interface WidgetData {
 export interface TgBot {
   id: string; workspace_id: string; business_id: string | null; name: string; username: string | null;
   telegram_bot_id: number | null; status: "ativo" | "inativo" | "erro"; last_error: string | null;
-  welcome_text: string | null; gateway_id: string | null; webhook_set_at: string | null; created_at: string;
+  welcome_text: string | null; gateway_id: string | null; webhook_set_at: string | null; default_flow_id: string | null; created_at: string;
 }
 export interface TgGateway {
   id: string; workspace_id: string; provider: string; name: string; priority: number; active: boolean;
@@ -566,7 +566,7 @@ export interface TgGateway {
 export interface TgOffer {
   id: string; workspace_id: string; business_id: string | null; name: string; description: string | null; price: number;
   billing: "unica" | "mensal" | "anual" | "vitalicio" | "gratuita"; access_days: number | null; active: boolean;
-  bot_id: string | null; gateway_id: string | null; position: number; created_at: string;
+  bot_id: string | null; gateway_id: string | null; flow_id: string | null; position: number; created_at: string;
 }
 export interface VipGroup {
   id: string; workspace_id: string; bot_id: string; chat_id: number; title: string; kind: "grupo" | "canal";
@@ -576,7 +576,7 @@ export interface OfferVipGroup { offer_id: string; vip_group_id: string; workspa
 export interface TgPayment {
   id: string; workspace_id: string; bot_id: string | null; lead_id: string | null; offer_id: string | null; gateway_id: string;
   external_id: string; amount: number; fee: number | null; status: "gerado" | "pago" | "expirado" | "cancelado" | "reembolsado" | "falhou";
-  paid_at: string | null; created_at: string;
+  paid_at: string | null; created_at: string; kind?: string;
   bot_leads?: { first_name: string | null; last_name: string | null; username: string | null } | null;
 }
 export interface TgSubscription {
@@ -591,3 +591,30 @@ export interface TgSecretStatus {
   bots: Record<string, { token: boolean; webhook: string | null }>;
   gateways: Record<string, { key: boolean; hmac: boolean }>;
 }
+
+export interface TgMedia { url: string; type: "photo" | "video" | "audio" }
+export interface TgFlowSettings {
+  welcome_text?: string; welcome_media?: TgMedia[]; welcome_links?: { text: string; url: string }[];
+  pix_text?: string; paid_text?: string;
+  renew_days?: number[]; renew_text?: string; expire_text?: string; renew_discount?: number; kick_on_expire?: boolean;
+  support?: string;
+}
+export interface TgFlow {
+  id: string; workspace_id: string; business_id: string | null; bot_id: string | null; name: string;
+  settings: TgFlowSettings; is_active: boolean; created_at: string; updated_at: string;
+}
+export interface TgLead {
+  id: string; workspace_id: string; bot_id: string; telegram_user_id: number; chat_id: number;
+  first_name: string | null; last_name: string | null; username: string | null; start_param: string | null;
+  is_blocked: boolean; total_spent: number; first_seen_at: string; last_seen_at: string;
+}
+export interface TgEvent {
+  id: number; bot_id: string; lead_id: string | null; type: string; offer_id: string | null; amount: number | null; at: string;
+  bot_leads?: { first_name: string | null; last_name: string | null; username: string | null } | null;
+}
+export interface TgMessage { id: number; lead_id: string; direction: "in" | "out"; kind: string; text: string | null; at: string }
+export interface TgSummary {
+  gerados: number; gerados_valor: number; pagos: number; pagos_valor: number; pendentes: number; pendentes_valor: number;
+  starts: number; leads_novos: number; faturamento_total: number; por_dia: { dia: string; valor: number }[];
+}
+export interface TgLeadCounts { total: number; novos: number; pendentes: number; pagos: number; bloqueados: number }

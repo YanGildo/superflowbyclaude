@@ -1,7 +1,7 @@
 // Confirmação + liberação. Regra de ouro: só libera depois que o gateway diz "pago" na consulta.
-import { botToken, db, loadBot, loadGateway, readSecret, type Gateway } from "./db.ts";
+import { botToken, db, fill, loadBot, loadFlow, loadGateway, logMessage, readSecret, type Flow, type Gateway } from "./db.ts";
 import { isPaid, type NxConfig } from "./nxgate.ts";
-import { esc, tg } from "./tg.ts";
+import { brl, esc, tg } from "./tg.ts";
 
 export type Payment = {
   id: string; workspace_id: string; bot_id: string | null; lead_id: string | null; offer_id: string | null;
@@ -19,7 +19,7 @@ type Group = { subscription_id: string; chat_id: number; title: string; kind: st
 type Grant = { already: boolean; groups: Group[]; offer: string | null; chat_id: number | null; ends_at?: string | null };
 
 /** Cria um convite de uso único (1 pessoa, vale 24 h) para cada grupo e manda para quem pagou. */
-async function sendInvites(token: string, p: Payment, g: Grant) {
+async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | null) {
   if (!g.chat_id) return;
   const buttons: { text: string; url: string }[][] = [];
   const failed: string[] = [];
@@ -38,8 +38,10 @@ async function sendInvites(token: string, p: Payment, g: Grant) {
     }
   }
   const until = g.ends_at ? `\nAcesso válido até ${new Date(g.ends_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}.` : "";
+  const { data: lead } = await db.from("bot_leads").select("first_name").eq("id", p.lead_id).maybeSingle();
+  const head = fill(flow?.settings.paid_text || "✅ <b>Pagamento confirmado!</b> {plano}", { plano: esc(g.offer ?? ""), valor: brl(p.amount), nome: esc(lead?.first_name ?? "") });
   const lines = [
-    `✅ <b>Pagamento confirmado!</b> ${esc(g.offer ?? "")}${until}`,
+    `${head}${until}`,
     buttons.length ? "Toque para entrar (cada link funciona uma vez e vale por 24 h):" : "",
     failed.length ? `⚠️ Não consegui gerar o convite de: ${esc(failed.join(", "))}. A equipe já foi avisada e vai te mandar o acesso.` : "",
   ].filter(Boolean);
@@ -47,6 +49,7 @@ async function sendInvites(token: string, p: Payment, g: Grant) {
     chat_id: g.chat_id, text: lines.join("\n\n"), parse_mode: "HTML",
     ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}),
   });
+  await logMessage(p.workspace_id, p.lead_id, "out", lines.join("\n\n"), "entrega");
   if (failed.length && p.bot_id) {
     await db.from("bots").update({ last_error: `Convite não gerado para: ${failed.join(", ")} (o bot precisa ser admin com permissão de convidar)` }).eq("id", p.bot_id);
   }
@@ -72,6 +75,6 @@ export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw
   const g = data as Grant;
   if (g.already && !opts.resend) return "ja_liberado";
   const bot = p.bot_id ? await loadBot(p.bot_id) : null;
-  if (bot) await sendInvites(await botToken(bot), p, g);
+  if (bot) await sendInvites(await botToken(bot), p, g, await loadFlow(bot));
   return g.already ? "ja_liberado" : "liberado";
 }

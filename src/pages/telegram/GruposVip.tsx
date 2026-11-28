@@ -26,7 +26,7 @@ export default function GruposVip() {
   };
   return (
     <div>
-      <PageHeader eyebrow="Vendas Telegram" title="Grupos VIP"
+      <PageHeader eyebrow="Telegram" title="Meus grupos"
         description="Onde o cliente entra depois de pagar. Cada convite vale para 1 pessoa e expira em 24 horas."
         actions={<Button variant="outline" onClick={refresh} disabled={admin.isPending || !bots.length}>{admin.isPending ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Conferir permissões</Button>} />
       <div className="mb-5 rounded-xl border bg-card p-4">

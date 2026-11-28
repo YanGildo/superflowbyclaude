@@ -29,3 +29,16 @@ export async function sendQr(token: string, chatId: number, code: string, captio
 
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 export const brl = (n: number) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/** Manda até 3 mídias (foto, vídeo, áudio) por link. Fotos e vídeos juntos viram um álbum. */
+export async function sendMedia(token: string, chatId: number, media: { url: string; type: string }[]) {
+  const list = media.filter((m) => m?.url).slice(0, 3);
+  const visual = list.filter((m) => m.type !== "audio");
+  if (visual.length > 1) {
+    await tg(token, "sendMediaGroup", { chat_id: chatId, media: visual.map((m) => ({ type: m.type === "video" ? "video" : "photo", media: m.url })) });
+  } else if (visual.length === 1) {
+    const m = visual[0];
+    await tg(token, m.type === "video" ? "sendVideo" : "sendPhoto", { chat_id: chatId, [m.type === "video" ? "video" : "photo"]: m.url });
+  }
+  for (const a of list.filter((m) => m.type === "audio")) await tg(token, "sendAudio", { chat_id: chatId, audio: a.url });
+}

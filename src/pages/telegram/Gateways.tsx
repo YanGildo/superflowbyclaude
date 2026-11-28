@@ -99,7 +99,7 @@ export default function Gateways() {
   const list = gq.data ?? [];
   return (
     <div>
-      <PageHeader eyebrow="Vendas Telegram" title="Gateways"
+      <PageHeader eyebrow="Telegram" title="Gateways"
         description="Quem gera o PIX e avisa quando foi pago. O acesso só é liberado depois que o próprio gateway confirma o pagamento."
         actions={<Button onClick={() => setEdit("new")}><Plus className="size-4" />Novo gateway</Button>} />
       {gq.isLoading ? <Skeleton className="h-40 rounded-xl" /> : !list.length ? (

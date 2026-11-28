@@ -1,0 +1,103 @@
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Pencil, Plus } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { Pill } from "@/components/telegram/Bits";
+import { OfferDialog, type OfferInput } from "@/components/telegram/OfferDialog";
+import { useCrmMutations } from "@/hooks/useCrm";
+import { useScope } from "@/hooks/useScope";
+import { accessLabel, brl, saveOfferGroups, useBots, useGateways, useOfferGroups, useOffers, usePayments, useVipGroups } from "@/hooks/useTelegram";
+import type { TgFlow, TgOffer } from "@/integrations/supabase/types";
+import { Card } from "./Fields";
+
+/** Robôs que usam este fluxo (um robô usa um fluxo; um fluxo pode ter vários robôs). */
+export function BotsSection({ flow }: { flow: TgFlow }) {
+  const bots = useBots().data ?? [];
+  const m = useCrmMutations("bots");
+  return (
+    <Card title="Robôs" description="Com vários robôs no mesmo fluxo, cada um recebe seus próprios leads e todos seguem as mesmas mensagens e planos.">
+      {!bots.length && <p className="text-sm text-muted-foreground">Nenhum robô cadastrado. Crie em Meus robôs.</p>}
+      {bots.map((b) => {
+        const here = b.default_flow_id === flow.id;
+        return (
+          <label key={b.id} className="flex items-center gap-3 rounded-md border px-3 py-2 text-sm">
+            <Switch checked={here} onCheckedChange={(c) => m.patch.mutate({ id: b.id, values: { default_flow_id: c ? flow.id : null } })} aria-label={`Usar ${b.name} neste fluxo`} />
+            <span className="flex-1">{b.name}{b.username ? <span className="text-muted-foreground"> · @{b.username}</span> : null}</span>
+            {!here && b.default_flow_id && <span className="text-xs text-muted-foreground">em outro fluxo</span>}
+          </label>
+        );
+      })}
+    </Card>
+  );
+}
+
+/** Planos do fluxo: preço, prazo e os grupos que liberam. */
+export function PlansSection({ flow }: { flow: TgFlow }) {
+  const offers = (useOffers().data ?? []).filter((o) => o.flow_id === flow.id);
+  const gateways = useGateways().data ?? [];
+  const groups = useVipGroups().data ?? [];
+  const links = useOfferGroups().data ?? [];
+  const m = useCrmMutations("offers");
+  const scope = useScope();
+  const qc = useQueryClient();
+  const [edit, setEdit] = useState<TgOffer | null | "new">(null);
+  const editing = edit === "new" ? null : edit;
+  const groupsOf = (id: string) => links.filter((l) => l.offer_id === id).map((l) => l.vip_group_id);
+  const save = async ({ row, groups: ids }: OfferInput) => {
+    const id = await m.save.mutateAsync(editing ? { id: editing.id, ...row } : { ...row, business_id: flow.business_id ?? scope.businessIdForNew });
+    try { await saveOfferGroups(scope.wsId as string, id, ids); } catch (e) { toast.error(`Grupos não salvos: ${(e as Error).message}`); }
+    await qc.invalidateQueries({ queryKey: ["crm", "offer_vip_groups"] });
+  };
+  return (
+    <Card title="Planos" description="Cada plano vira um botão no /start. Depois do PIX confirmado, a pessoa recebe um convite de uso único para cada grupo/canal do plano.">
+      {offers.map((o) => {
+        const gs = groupsOf(o.id).map((id) => groups.find((g) => g.id === id)?.title).filter(Boolean);
+        return (
+          <div key={o.id} className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2">
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">{o.name} <span className="ml-1 font-heading">{brl(o.price)}</span></p>
+              <p className="text-xs text-muted-foreground">{accessLabel(o.access_days)} · {gs.length ? gs.join(", ") : "nenhum grupo escolhido"}</p>
+            </div>
+            {!gs.length && <Pill tone="warn">Sem grupo</Pill>}
+            <Pill tone={o.active ? "good" : "muted"}>{o.active ? "À venda" : "Pausado"}</Pill>
+            <Button size="sm" variant="ghost" onClick={() => setEdit(o)} aria-label={`Editar ${o.name}`}><Pencil className="size-4" /></Button>
+          </div>
+        );
+      })}
+      <Button type="button" size="sm" variant="outline" onClick={() => setEdit("new")}><Plus className="size-4" />Adicionar plano</Button>
+      <OfferDialog open={edit !== null} onOpenChange={(o) => !o && setEdit(null)} offer={editing} groupIds={editing ? groupsOf(editing.id) : []}
+        flowId={flow.id} gateways={gateways} groups={groups} onSave={save} pending={m.save.isPending}
+        onDelete={editing ? () => m.remove.mutate(editing.id) : undefined} />
+    </Card>
+  );
+}
+
+const KIND: Record<string, string> = { inicial: "Boas-vindas", renovacao: "Renovação", upsell: "Upsell", downsell: "Downsell", remarketing: "Remarketing" };
+
+/** Conversão de cada etapa do fluxo (PIX gerados → pagos). */
+export function ConversionsSection({ flow }: { flow: TgFlow }) {
+  const ids = new Set((useOffers().data ?? []).filter((o) => o.flow_id === flow.id).map((o) => o.id));
+  const pays = (usePayments(3650).data ?? []).filter((p) => p.offer_id && ids.has(p.offer_id));
+  const kinds = [...new Set(pays.map((p) => p.kind ?? "inicial"))];
+  return (
+    <Card title="Conversões" description="Por etapa do fluxo, desde o começo.">
+      {!kinds.length ? <p className="text-sm text-muted-foreground">Nenhum PIX gerado neste fluxo ainda.</p> : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {kinds.map((k) => {
+            const l = pays.filter((p) => (p.kind ?? "inicial") === k);
+            const paid = l.filter((p) => p.status === "pago");
+            return (
+              <div key={k} className="rounded-lg border p-3">
+                <p className="font-medium">{KIND[k] ?? k}</p>
+                <p className="text-sm text-muted-foreground">{l.length} gerados · {paid.length} pagos · {brl(paid.reduce((s, p) => s + Number(p.amount), 0))}</p>
+                <p className="font-heading text-lg">{l.length ? Math.round((1000 * paid.length) / l.length) / 10 : 0}%</p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
