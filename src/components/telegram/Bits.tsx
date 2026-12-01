@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Check, Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,8 +29,8 @@ export function CopyText({ value, label }: { value: string; label?: string }) {
 
 export interface SecretField { key: string; label: string; placeholder?: string; help?: string; required?: boolean }
 
-/** Janela para colar chaves. O valor vai direto para o servidor e não volta mais para a tela. */
-export function SecretDialog({ open, onOpenChange, title, description, fields, onSubmit, children }: {
+/** Painel para colar chaves, aberto dentro do próprio cartão. O valor vai direto para o servidor e não volta mais para a tela. */
+export function SecretPanel({ open, onOpenChange, title, description, fields, onSubmit, children }: {
   open: boolean; onOpenChange: (o: boolean) => void; title: string; description?: ReactNode; fields: SecretField[];
   onSubmit: (v: Record<string, string>) => Promise<unknown>; children?: ReactNode;
 }) {
@@ -39,6 +38,7 @@ export function SecretDialog({ open, onOpenChange, title, description, fields, o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { if (open) { setValues({}); setError(null); } }, [open]);
+  if (!open) return null;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const missing = fields.find((f) => f.required && !values[f.key]?.trim());
@@ -48,29 +48,26 @@ export function SecretDialog({ open, onOpenChange, title, description, fields, o
     try { await onSubmit(values); onOpenChange(false); } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="font-heading">{title}</DialogTitle>
-          {description && <DialogDescription asChild><div className="space-y-1">{description}</div></DialogDescription>}
-        </DialogHeader>
-        <form onSubmit={submit} className="space-y-3" noValidate>
-          {fields.map((f) => (
-            <div key={f.key} className="space-y-1.5">
-              <Label htmlFor={`sec-${f.key}`}>{f.label}{f.required ? " *" : ""}</Label>
-              <Input id={`sec-${f.key}`} type="password" autoComplete="off" spellCheck={false} value={values[f.key] ?? ""}
-                onChange={(e) => setValues((p) => ({ ...p, [f.key]: e.target.value }))} placeholder={f.placeholder} className="h-9 font-mono" />
-              {f.help && <p className="text-[11px] text-muted-foreground">{f.help}</p>}
-            </div>
-          ))}
-          {children}
-          {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-          <DialogFooter>
-            <Button type="submit" disabled={busy}>{busy && <Loader2 className="size-4 animate-spin" />}Salvar no cofre</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <section className="mt-3 rounded-lg border border-primary/30 bg-muted/30 p-3" aria-label={title}>
+      <h4 className="font-heading text-sm font-semibold">{title}</h4>
+      {description && <div className="mt-1 space-y-1">{description}</div>}
+      <form onSubmit={submit} className="mt-3 space-y-3" noValidate>
+        {fields.map((f) => (
+          <div key={f.key} className="space-y-1.5">
+            <Label htmlFor={`sec-${f.key}`}>{f.label}{f.required ? " *" : ""}</Label>
+            <Input id={`sec-${f.key}`} type="password" autoComplete="off" spellCheck={false} value={values[f.key] ?? ""}
+              onChange={(e) => setValues((p) => ({ ...p, [f.key]: e.target.value }))} placeholder={f.placeholder} className="h-9 font-mono" />
+            {f.help && <p className="text-[11px] text-muted-foreground">{f.help}</p>}
+          </div>
+        ))}
+        {children}
+        {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+        <div className="flex gap-2">
+          <Button type="submit" size="sm" disabled={busy}>{busy && <Loader2 className="size-4 animate-spin" />}Salvar no cofre</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
+        </div>
+      </form>
+    </section>
   );
 }
 

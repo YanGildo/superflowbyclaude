@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, PageHeader } from "@/components/common/PageHeader";
 import { Pill } from "@/components/telegram/Bits";
-import { CampaignDialog, type CampaignDraft } from "@/components/telegram/CampaignDialog";
+import { CampaignForm, type CampaignDraft } from "@/components/telegram/CampaignForm";
 import { useCrmMutations } from "@/hooks/useCrm";
 import { useScope } from "@/hooks/useScope";
 import { brl, useBots } from "@/hooks/useTelegram";
@@ -77,11 +77,11 @@ export default function Remarketing() {
   return (
     <div>
       <PageHeader eyebrow="Telegram" title="Remarketing" description="Mande uma mensagem (com os planos e desconto) para uma parte da sua base. O envio vai aos poucos, sem travar o robô, e quem bloqueou não recebe."
-        actions={<Button onClick={() => setEdit("new")} disabled={!bots.length}><Plus className="size-4" />Nova campanha</Button>} />
+        actions={edit === null && <Button onClick={() => setEdit("new")} disabled={!bots.length}><Plus className="size-4" />Nova campanha</Button>} />
+      <CampaignForm key={editing?.id ?? "new"} open={edit !== null} onOpenChange={(o) => !o && setEdit(null)} campaign={editing} bots={bots} wsId={scope.wsId as string} onSave={save} />
       {cq.isLoading ? <Skeleton className="h-40 rounded-xl" /> : !list.length ? (
-        <EmptyState icon={Megaphone} title="Nenhuma campanha" description="Ex.: 30% off para quem gerou PIX e não pagou, ou uma oferta para ex-clientes." />
-      ) : <div className="space-y-3">{list.map((c) => <CampaignCard key={c.id} c={c} s={stats[c.id]} bot={bots.find((b) => b.id === c.bot_id)?.name} onEdit={() => setEdit(c)} />)}</div>}
-      <CampaignDialog open={edit !== null} onOpenChange={(o) => !o && setEdit(null)} campaign={editing} bots={bots} wsId={scope.wsId as string} onSave={save} />
+        edit === null && <EmptyState icon={Megaphone} title="Nenhuma campanha" description="Ex.: 30% off para quem gerou PIX e não pagou, ou uma oferta para ex-clientes." />
+      ) : <div className="space-y-3">{list.filter((c) => c.id !== editing?.id).map((c) => <CampaignCard key={c.id} c={c} s={stats[c.id]} bot={bots.find((b) => b.id === c.bot_id)?.name} onEdit={() => setEdit(c)} />)}</div>}
     </div>
   );
 }

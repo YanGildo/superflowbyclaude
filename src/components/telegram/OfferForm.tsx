@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
-import { FormDialog } from "@/components/personal/FormDialog";
+import { InlineForm } from "@/components/common/InlineForm";
 import type { TgGateway, TgOffer, VipGroup } from "@/integrations/supabase/types";
 import type { Field } from "@/lib/formFields";
 
@@ -13,10 +13,10 @@ const billingOf = (days: number | null) => (days == null ? "vitalicio" : days ==
 
 export interface OfferInput { row: Record<string, unknown>; groups: string[] }
 
-/** Cadastro da oferta: preço, prazo, robô, gateway e quais grupos/canais ela libera. */
 const ROLE_TITLE: Record<TgOffer["role"], string> = { plano: "plano", upsell: "produto de upsell", bump: "produto do order bump", pack: "pack" };
 
-export function OfferDialog({ open, onOpenChange, offer, groupIds, flowId, gateways, groups, onSave, onDelete, pending, role = "plano" }: {
+/** Cadastro da oferta (aberto na página): preço, prazo, gateway e quais grupos/canais ela libera. */
+export function OfferForm({ open, onOpenChange, offer, groupIds, flowId, gateways, groups, onSave, onDelete, pending, role = "plano" }: {
   open: boolean; onOpenChange: (o: boolean) => void; offer: TgOffer | null; groupIds: string[]; flowId: string; role?: TgOffer["role"];
   gateways: TgGateway[]; groups: VipGroup[]; onSave: (v: OfferInput) => Promise<unknown>; onDelete?: () => void; pending?: boolean;
 }) {
@@ -34,7 +34,7 @@ export function OfferDialog({ open, onOpenChange, offer, groupIds, flowId, gatew
   ];
   const initial = offer ? { ...offer, duration: offer.access_days == null ? "vitalicio" : String(offer.access_days), active: String(offer.active), delivery_text: offer.delivery?.text ?? "" } : {};
   return (
-    <FormDialog open={open} onOpenChange={onOpenChange} title={`${offer ? "Editar" : "Novo"} ${ROLE_TITLE[role]}`} fields={fields} initial={initial} pending={pending}
+    <InlineForm open={open} onOpenChange={onOpenChange} title={`${offer ? `Editar ${offer.name}` : `Novo ${ROLE_TITLE[role]}`}`} fields={fields} initial={initial} pending={pending}
       onSubmit={async (v) => {
         const price = Number(v.price ?? 0);
         if (!(price > 0)) { setError("O preço precisa ser maior que zero."); return false; }
@@ -56,6 +56,6 @@ export function OfferDialog({ open, onOpenChange, offer, groupIds, flowId, gatew
         ))}
         {error && <p className="text-sm text-destructive">{error}</p>}
       </fieldset>
-    </FormDialog>
+    </InlineForm>
   );
 }

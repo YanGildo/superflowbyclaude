@@ -29,6 +29,11 @@ import Robos from "@/pages/telegram/Robos";
 import Remarketing from "@/pages/telegram/Remarketing";
 import Gateways from "@/pages/telegram/Gateways";
 import GruposVip from "@/pages/telegram/GruposVip";
+import Rastreamento from "@/pages/telegram/Rastreamento";
+import Webhooks from "@/pages/telegram/Webhooks";
+import BioLink from "@/pages/telegram/BioLink";
+import LinkRedirect from "@/pages/public/LinkRedirect";
+import BioPublic from "@/pages/public/BioPublic";
 import Tarefas from "@/pages/Tarefas";
 import Hoje from "@/pages/Hoje";
 import Projetos from "@/pages/Projetos";
@@ -140,6 +145,9 @@ const BUILT: Record<string, ReactNode> = {
   "/telegram/remarketing": <Remarketing />,
   "/telegram/gateways": <Gateways />,
   "/telegram/vip": <GruposVip />,
+  "/telegram/rastreamento": <Rastreamento />,
+  "/telegram/webhooks": <Webhooks />,
+  "/telegram/biolink": <BioLink />,
 };
 
 export default function App() {
@@ -154,6 +162,8 @@ export default function App() {
               <Route path="/login" element={<Login />} />
               <Route path="/redefinir-senha" element={<RedefinirSenha />} />
               <Route path="/convite/:token" element={<Convite />} />
+              <Route path="/r/:code" element={<LinkRedirect />} />
+              <Route path="/l/:slug" element={<BioPublic />} />
               <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
                 {ALL_NAV_ITEMS.map((item) => (
                   <Route key={item.path} path={item.path} element={<ModuleGuard path={item.path}>{BUILT[item.path] ?? <EmBreve />}</ModuleGuard>} />

@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -52,8 +51,8 @@ function WhenFields({ d, set }: { d: CampaignDraft; set: (p: Partial<CampaignDra
   );
 }
 
-/** Criar/editar campanha de remarketing. */
-export function CampaignDialog({ open, onOpenChange, campaign, bots, wsId, onSave }: {
+/** Criar/editar campanha de remarketing (aberto na própria página). */
+export function CampaignForm({ open, onOpenChange, campaign, bots, wsId, onSave }: {
   open: boolean; onOpenChange: (o: boolean) => void; campaign: TgCampaign | null; bots: TgBot[]; wsId: string; onSave: (d: CampaignDraft) => Promise<unknown>;
 }) {
   const [d, setD] = useState<CampaignDraft>(empty());
@@ -74,10 +73,13 @@ export function CampaignDialog({ open, onOpenChange, campaign, bots, wsId, onSav
     setBusy(true);
     try { await onSave(d); onOpenChange(false); } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   };
+  if (!open) return null;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader><DialogTitle className="font-heading">{campaign ? "Editar campanha" : "Nova campanha"}</DialogTitle></DialogHeader>
+    <section className="mb-4 rounded-xl border-2 border-primary/30 bg-card p-4 sm:p-5" aria-label={campaign ? "Editar campanha" : "Nova campanha"}>
+      <div className="mb-3 flex items-center gap-2">
+        <h2 className="flex-1 font-heading text-base font-semibold">{campaign ? `Editar ${campaign.name}` : "Nova campanha"}</h2>
+        <Button type="button" size="icon" variant="ghost" className="size-8" aria-label="Fechar" onClick={() => onOpenChange(false)}><X className="size-4" /></Button>
+      </div>
         <form onSubmit={submit} className="space-y-4" noValidate>
           <div className="space-y-1.5"><Label htmlFor="c-name">Nome da campanha</Label>
             <Input id="c-name" value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Black Friday — quem não comprou" className="h-9" /></div>
@@ -93,9 +95,11 @@ export function CampaignDialog({ open, onOpenChange, campaign, bots, wsId, onSav
           </div>
           <WhenFields d={d} set={set} />
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-          <DialogFooter><Button type="submit" disabled={busy}>{busy && <Loader2 className="size-4 animate-spin" />}{d.when === "agora" ? "Enviar agora" : d.when === "agendar" ? "Agendar" : "Salvar rascunho"}</Button></DialogFooter>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy}>{busy && <Loader2 className="size-4 animate-spin" />}{d.when === "agora" ? "Enviar agora" : d.when === "agendar" ? "Agendar" : "Salvar rascunho"}</Button>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
+          </div>
         </form>
-      </DialogContent>
-    </Dialog>
+    </section>
   );
 }

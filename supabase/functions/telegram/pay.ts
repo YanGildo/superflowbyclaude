@@ -1,9 +1,9 @@
-// Webhook do gateway (NXGate): /telegram/pay/<gateway_id>
+// Webhook do gateway (NXGate, SyncPay): /telegram/pay/<gateway_id>
 // Confere a assinatura (se o segredo HMAC estiver salvo), registra o aviso uma vez só e SEMPRE confirma
 // na API do gateway antes de liberar.
 import { db, loadGateway, readSecret } from "./db.ts";
 import { confirmAndDeliver, type Payment } from "./deliver.ts";
-import { readWebhook, validSignature } from "./nxgate.ts";
+import { readWebhook, verifySignature } from "./gateways.ts";
 
 const ok = (msg = "ok") => new Response(msg, { status: 200 });
 
@@ -12,21 +12,24 @@ export async function handlePay(req: Request, gatewayId: string): Promise<Respon
   const gw = await loadGateway(gatewayId);
   if (!gw) return new Response("gateway desconhecido", { status: 404 });
   const hmac = await readSecret(gw.webhook_secret_id);
-  const signed = hmac
-    ? await validSignature(hmac, req.headers.get("x-nxgate-timestamp"), req.headers.get("x-nxgate-signature"), raw)
-    : null;
-  if (hmac && !signed) return new Response("assinatura inválida", { status: 401 });
+  const signed = await verifySignature(gw.provider, hmac, req, raw);
+  if (signed === false) return new Response("assinatura inválida", { status: 401 });
 
   // deno-lint-ignore no-explicit-any
   let body: any; try { body = JSON.parse(raw); } catch { return new Response("json inválido", { status: 400 }); }
-  const w = readWebhook(body);
+  const w = readWebhook(gw.provider, body);
   const delivery = `${w.externalId ?? "?"}:${w.event}`;
-  const { data: ev, error } = await db.from("payment_events").insert({
+  let { data: ev, error } = await db.from("payment_events").insert({
     workspace_id: gw.workspace_id, gateway_id: gw.id, delivery_id: delivery, external_id: w.externalId,
     event: w.event, signature_ok: signed, payload: body,
   }).select("id").maybeSingle();
-  if (error) return ok("repetido"); // mesmo aviso de novo: já tratado
-  if (w.event !== "paid" || !w.externalId) {
+  if (error) {
+    // Mesmo aviso de novo. Se da primeira vez já foi resolvido, ignora; se o banco ainda não tinha confirmado, consulta de novo.
+    const { data: prev } = await db.from("payment_events").select("id,status").eq("gateway_id", gw.id).eq("delivery_id", delivery).maybeSingle();
+    if (!prev || !["nao_confirmado", "recebido"].includes(String(prev.status)) && !String(prev.status).startsWith("erro")) return ok("repetido");
+    ev = { id: prev.id }; error = null;
+  }
+  if (!w.shouldCheck) {
     await db.from("payment_events").update({ status: "ignorado" }).eq("id", ev?.id);
     return ok();
   }

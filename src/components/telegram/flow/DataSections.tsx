@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Pill } from "@/components/telegram/Bits";
-import { OfferDialog, type OfferInput } from "@/components/telegram/OfferDialog";
+import { OfferForm, type OfferInput } from "@/components/telegram/OfferForm";
 import { useCrmMutations } from "@/hooks/useCrm";
 import { useScope } from "@/hooks/useScope";
 import { accessLabel, brl, saveOfferGroups, useBots, useGateways, useOfferGroups, useOffers, usePayments, useVipGroups } from "@/hooks/useTelegram";
@@ -40,9 +40,29 @@ const ROLE_TEXT: Record<TgOffer["role"], { title: string; description: string; a
   bump: { title: "Produtos de order bump", description: "", add: "Criar produto" },
 };
 
+const useFlowOffers = (flowId: string, role: TgOffer["role"]) => (useOffers().data ?? []).filter((o) => o.flow_id === flowId && (o.role ?? "plano") === role);
+
+const withOwner = (row: Record<string, unknown>, editing: TgOffer | null, business: string | null | undefined) =>
+  (editing ? { id: editing.id, ...row } : { ...row, business_id: business });
+
+function PlanRow({ o, role, groups: gs, onEdit }: { o: TgOffer; role: TgOffer["role"]; groups: string[]; onEdit: () => void }) {
+  const noDelivery = !gs.length && !(role === "pack" && o.delivery?.text);
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{o.name} <span className="ml-1 font-heading">{brl(o.price)}</span></p>
+        <p className="text-xs text-muted-foreground">{accessLabel(o.access_days)} · {gs.length ? `${gs.length > 1 ? "combo: " : ""}${gs.join(" + ")}` : o.delivery?.text ? "entrega por mensagem" : "nenhum grupo escolhido"}</p>
+      </div>
+      {noDelivery && <Pill tone="warn">Sem entrega</Pill>}
+      <Pill tone={o.active ? "good" : "muted"}>{o.active ? "À venda" : "Pausado"}</Pill>
+      <Button size="sm" variant="ghost" onClick={onEdit} aria-label={`Editar ${o.name}`}><Pencil className="size-4" /></Button>
+    </div>
+  );
+}
+
 /** Produtos do fluxo (planos ou packs): preço, prazo e o que liberam. */
 export function PlansSection({ flow, role = "plano" }: { flow: TgFlow; role?: TgOffer["role"] }) {
-  const offers = (useOffers().data ?? []).filter((o) => o.flow_id === flow.id && (o.role ?? "plano") === role);
+  const offers = useFlowOffers(flow.id, role);
   const gateways = useGateways().data ?? [];
   const groups = useVipGroups().data ?? [];
   const links = useOfferGroups().data ?? [];
@@ -51,32 +71,24 @@ export function PlansSection({ flow, role = "plano" }: { flow: TgFlow; role?: Tg
   const qc = useQueryClient();
   const [edit, setEdit] = useState<TgOffer | null | "new">(null);
   const editing = edit === "new" ? null : edit;
-  const groupsOf = (id: string) => links.filter((l) => l.offer_id === id).map((l) => l.vip_group_id);
+  const groupsOf = (id?: string) => (id ? links.filter((l) => l.offer_id === id).map((l) => l.vip_group_id) : []);
   const save = async ({ row, groups: ids }: OfferInput) => {
-    const id = await m.save.mutateAsync(editing ? { id: editing.id, ...row } : { ...row, business_id: flow.business_id ?? scope.businessIdForNew });
-    try { await saveOfferGroups(scope.wsId as string, id, ids); } catch (e) { toast.error(`Grupos não salvos: ${(e as Error).message}`); }
+    const id = await m.save.mutateAsync(withOwner(row, editing, flow.business_id ?? scope.businessIdForNew));
+    await saveOfferGroups(scope.wsId as string, id, ids).catch((e: Error) => toast.error(`Grupos não salvos: ${e.message}`));
     await qc.invalidateQueries({ queryKey: ["crm", "offer_vip_groups"] });
   };
+  const remove = editing ? () => m.remove.mutate(editing.id) : undefined;
+  const form = (
+    <OfferForm key={editing?.id ?? "new"} open={edit !== null} onOpenChange={(o) => !o && setEdit(null)} offer={editing} groupIds={groupsOf(editing?.id)}
+      flowId={flow.id} role={role} gateways={gateways} groups={groups} onSave={save} pending={m.save.isPending} onDelete={remove} />
+  );
+  const titles = (id: string) => groupsOf(id).map((g) => groups.find((x) => x.id === g)?.title).filter(Boolean) as string[];
   return (
     <Card title={ROLE_TEXT[role].title} description={ROLE_TEXT[role].description}>
-      {offers.map((o) => {
-        const gs = groupsOf(o.id).map((id) => groups.find((g) => g.id === id)?.title).filter(Boolean);
-        return (
-          <div key={o.id} className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2">
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">{o.name} <span className="ml-1 font-heading">{brl(o.price)}</span></p>
-              <p className="text-xs text-muted-foreground">{accessLabel(o.access_days)} · {gs.length ? gs.join(", ") : o.delivery?.text ? "entrega por mensagem" : "nenhum grupo escolhido"}</p>
-            </div>
-            {!gs.length && !(role === "pack" && o.delivery?.text) && <Pill tone="warn">Sem entrega</Pill>}
-            <Pill tone={o.active ? "good" : "muted"}>{o.active ? "À venda" : "Pausado"}</Pill>
-            <Button size="sm" variant="ghost" onClick={() => setEdit(o)} aria-label={`Editar ${o.name}`}><Pencil className="size-4" /></Button>
-          </div>
-        );
-      })}
-      <Button type="button" size="sm" variant="outline" onClick={() => setEdit("new")}><Plus className="size-4" />{ROLE_TEXT[role].add}</Button>
-      <OfferDialog open={edit !== null} onOpenChange={(o) => !o && setEdit(null)} offer={editing} groupIds={editing ? groupsOf(editing.id) : []}
-        flowId={flow.id} role={role} gateways={gateways} groups={groups} onSave={save} pending={m.save.isPending}
-        onDelete={editing ? () => m.remove.mutate(editing.id) : undefined} />
+      {offers.map((o) => (editing?.id === o.id ? <div key={o.id}>{form}</div>
+        : <PlanRow key={o.id} o={o} role={role} groups={titles(o.id)} onEdit={() => setEdit(o)} />))}
+      {edit === "new" && form}
+      {edit === null && <Button type="button" size="sm" variant="outline" onClick={() => setEdit("new")}><Plus className="size-4" />{ROLE_TEXT[role].add}</Button>}
     </Card>
   );
 }

@@ -2,12 +2,13 @@
 // /start → boas-vindas do fluxo + planos (+ prévia e packs); compra → order bump → PIX; "Já paguei" → consulta o gateway;
 // upsell/downsell → aceitar gera o PIX; bot vira admin num grupo/canal → cadastra; lead bloqueia o bot → marca.
 import { botToken, db, fill, loadBot, loadFlow, loadGateway, logMessage, sameText, webhookSecret, type Bot, type Flow } from "./db.ts";
-import { confirmAndDeliver, gatewayConfig, type Payment } from "./deliver.ts";
-import { isPaid } from "./nxgate.ts";
+import { confirmAndDeliver, type Payment } from "./deliver.ts";
+import { check } from "./gateways.ts";
 import { createPix, sendPix } from "./pix.ts";
 import { clampPct, discounted, offerById, offersOf, sendPlans } from "./plans.ts";
 import { bumpOf, markAnswer, runPreview, scheduleDownsells, scheduleUpsell, stepById, stepsOf } from "./steps.ts";
 import { brl, esc, sendMedia, tg } from "./tg.ts";
+import { attachOrigin, track } from "./tracking.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -44,6 +45,8 @@ async function onStart(bot: Bot, token: string, msg: Any) {
   const param = String(msg.text ?? "").split(/\s+/)[1]?.slice(0, 64) ?? null;
   const lead = await upsertLead(bot, msg.from, msg.chat.id, param);
   await logMessage(bot.workspace_id, lead.id, "in", msg.text ?? "/start");
+  await attachOrigin(bot.workspace_id, lead.id, param).catch((e) => console.error("origem", (e as Error).message));
+  if (lead.isNew) await track("start", { bot, leadId: lead.id });
   await db.from("bot_events").insert({ workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: lead.id, type: "start", meta: param ? { start: param } : {} });
   const flow = await loadFlow(bot);
   const raw = flow?.settings.welcome_text || bot.welcome_text || DEFAULT_WELCOME;
@@ -132,8 +135,7 @@ async function onCheck(c: Ctx, paymentId: string) {
   if (!p.pix_code && p.status === "gerado") {
     // Código ainda não tinha vindo: tenta mostrar agora.
     const gw = await loadGateway(p.gateway_id);
-    const raw: Any = gw ? (await isPaid(await gatewayConfig(gw), p.external_id)).raw : null;
-    const code = typeof raw?.payment_instruction === "string" ? raw.payment_instruction : raw?.payment_instruction?.pixCopyAndPaste;
+    const code = gw ? (await check(gw, p.external_id)).code : null;
     if (code) {
       await db.from("payments").update({ pix_code: code, qr_sent: true }).eq("id", p.id);
       await sendPix(c.bot, c.flow, c.token, c.chatId, { ...p, pix_code: code } as Payment, "Seu pedido", c.cq.from.first_name ?? "");

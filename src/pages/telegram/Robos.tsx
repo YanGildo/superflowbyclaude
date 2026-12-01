@@ -2,9 +2,9 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bot, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, PageHeader } from "@/components/common/PageHeader";
-import { FormDialog } from "@/components/personal/FormDialog";
+import { EditableGrid } from "@/components/common/EditableGrid";
+import { InlineForm } from "@/components/common/InlineForm";
 import { BotCard } from "@/components/telegram/BotCard";
 import { useCrmMutations } from "@/hooks/useCrm";
 import { useBots, useGateways, useSecretStatus } from "@/hooks/useTelegram";
@@ -28,23 +28,22 @@ export default function Robos() {
     { key: "gateway_id", label: "Gateway padrão", type: "ref", refs: gateways.map((g) => ({ id: g.id, name: g.name })), placeholder: "O primeiro ativo", help: "A oferta pode usar outro; se nenhuma escolher, vale este." },
   ];
   const list = bots.data ?? [];
+  const form = (
+    <InlineForm key={editing?.id ?? "new"} open={edit !== null} onOpenChange={(o) => !o && setEdit(null)} title={editing ? `Editar ${editing.name}` : "Novo robô"} fields={fields}
+      initial={editing} pending={m.save.isPending} className="mb-4"
+      onSubmit={async (v) => { await m.save.mutateAsync(editing ? { id: editing.id, ...v } : v); await qc.invalidateQueries({ queryKey: ["crm", "tg-secrets"] }); }}
+      onDelete={editing ? () => m.remove.mutate(editing.id) : undefined} />
+  );
   return (
     <div>
       <PageHeader eyebrow="Telegram" title="Meus robôs"
         description="O bot que conversa com o cliente, mostra os planos do fluxo, gera o PIX e entrega o acesso. O token fica guardado no cofre do banco."
-        actions={<Button onClick={() => setEdit("new")}><Plus className="size-4" />Novo robô</Button>} />
-      {bots.isLoading ? <Skeleton className="h-40 rounded-xl" /> : !list.length ? (
-        <EmptyState icon={Bot} title="Cadastre o seu robô de vendas" description="Crie um bot novo no @BotFather, cadastre aqui e cole o token."
-          action={<Button onClick={() => setEdit("new")}><Plus className="size-4" />Novo robô</Button>} />
-      ) : (
-        <div className="grid gap-3 md:grid-cols-2">
-          {list.map((b) => <BotCard key={b.id} bot={b} hasToken={!!secrets?.bots[b.id]?.token} onEdit={() => setEdit(b)} />)}
-        </div>
-      )}
-      <FormDialog open={edit !== null} onOpenChange={(o) => !o && setEdit(null)} title={editing ? "Editar robô" : "Novo robô"} fields={fields}
-        initial={editing} pending={m.save.isPending}
-        onSubmit={async (v) => { await m.save.mutateAsync(editing ? { id: editing.id, ...v } : v); await qc.invalidateQueries({ queryKey: ["crm", "tg-secrets"] }); }}
-        onDelete={editing ? () => m.remove.mutate(editing.id) : undefined} />
+        actions={edit === null && <Button onClick={() => setEdit("new")}><Plus className="size-4" />Novo robô</Button>} />
+      {edit === "new" && form}
+      <EditableGrid items={list} editingId={editing?.id} form={form} loading={bots.isLoading} creating={edit !== null}
+        empty={<EmptyState icon={Bot} title="Cadastre o seu robô de vendas" description="Crie um bot novo no @BotFather, cadastre aqui e cole o token."
+          action={<Button onClick={() => setEdit("new")}><Plus className="size-4" />Novo robô</Button>} />}
+        render={(b) => <BotCard bot={b} hasToken={!!secrets?.bots[b.id]?.token} onEdit={() => setEdit(b)} />} />
     </div>
   );
 }

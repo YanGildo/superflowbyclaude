@@ -562,6 +562,7 @@ export interface TgBot {
 export interface TgGateway {
   id: string; workspace_id: string; provider: string; name: string; priority: number; active: boolean;
   fee_fixed: number; fee_percent: number; sandbox: boolean; last_error: string | null; created_at: string;
+  last_error_at: string | null; fail_count: number;
 }
 export interface TgOffer {
   id: string; workspace_id: string; business_id: string | null; name: string; description: string | null; price: number;
@@ -591,6 +592,7 @@ export interface PaymentEvent {
 export interface TgSecretStatus {
   bots: Record<string, { token: boolean; webhook: string | null }>;
   gateways: Record<string, { key: boolean; hmac: boolean }>;
+  tracking?: Record<string, { meta: boolean; tiktok: boolean; utmify: boolean }>;
 }
 
 export interface TgMedia { url: string; type: "photo" | "video" | "audio" }
@@ -602,7 +604,7 @@ export interface TgFlowSettings {
 }
 export interface TgFlow {
   id: string; workspace_id: string; business_id: string | null; bot_id: string | null; name: string;
-  settings: TgFlowSettings; is_active: boolean; created_at: string; updated_at: string;
+  settings: TgFlowSettings; is_active: boolean; created_at: string; updated_at: string; tracking_profile_id?: string | null;
 }
 export interface TgLead {
   id: string; workspace_id: string; bot_id: string; telegram_user_id: number; chat_id: number;
@@ -641,4 +643,28 @@ export interface TgCampaignStats { enviados: number; pendentes: number; falhas: 
 export interface TgGroupPost {
   id: string; workspace_id: string; vip_group_id: string; text: string | null; media: TgMedia[]; buttons: { text: string; url: string }[];
   pin: boolean; scheduled_at: string; status: "agendado" | "enviando" | "enviado" | "erro" | "cancelado"; sent_at: string | null; error: string | null; created_at: string;
+}
+export interface TgTrackingProfile {
+  id: string; workspace_id: string; name: string; meta_pixel_id: string | null; meta_test_code: string | null; tiktok_pixel_id: string | null;
+  events: { start?: boolean; pix?: boolean; paid?: boolean }; active: boolean; created_at: string;
+}
+export interface TgTrackingLink {
+  id: string; workspace_id: string; bot_id: string | null; name: string | null; slug: string; utm: Record<string, string>; clicks: number; created_at: string;
+}
+export interface TgLinkStats { cliques: number; leads: number; vendas: number; receita: number }
+export interface TgTrackingEvent {
+  id: number; platform: "meta" | "tiktok" | "utmify"; event: "start" | "pix" | "paid"; status: "enviando" | "ok" | "erro"; response: string | null; created_at: string;
+}
+export interface TgWebhook {
+  id: string; workspace_id: string; name: string; url: string; events: string[]; active: boolean; fail_count: number;
+  last_status: number | null; last_at: string | null; created_at: string;
+}
+export interface TgWebhookDelivery {
+  id: number; webhook_id: string; event: string; status: "pendente" | "enviando" | "ok" | "falhou"; attempts: number;
+  response_code: number | null; response_body: string | null; created_at: string;
+}
+export interface BioLink { label: string; url: string; clicks?: number }
+export interface BioPage {
+  id: string; workspace_id: string; slug: string; title: string; bio: string | null; avatar_url: string | null;
+  theme: { bg: string; accent: string; text: string }; links: BioLink[]; active: boolean; views: number; created_at: string;
 }

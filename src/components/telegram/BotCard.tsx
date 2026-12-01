@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { TgBot } from "@/integrations/supabase/types";
 import { tgAdmin, useTgAdmin } from "@/hooks/useTelegram";
-import { Pill, SecretDialog, Steps } from "@/components/telegram/Bits";
+import { Pill, SecretPanel, Steps } from "@/components/telegram/Bits";
 
 type Status = { connected: boolean; pending: number; last_error: string | null; last_error_at: string | null };
 
@@ -55,7 +55,7 @@ export function BotCard({ bot, hasToken, onEdit }: { bot: TgBot; hasToken: boole
         )}
         <Button size="sm" variant="ghost" onClick={onEdit}><Pencil className="size-4" />Editar</Button>
       </div>
-      <SecretDialog open={tokenOpen} onOpenChange={setTokenOpen} title={`Token do ${bot.name}`}
+      <SecretPanel open={tokenOpen} onOpenChange={setTokenOpen} title={`Token do ${bot.name}`}
         description={<Steps items={[
           <>No Telegram, abra o <b>@BotFather</b> e mande <code>/newbot</code> (use um bot novo, só para vendas).</>,
           "Escolha o nome e o @ do bot. O BotFather responde com o token.",

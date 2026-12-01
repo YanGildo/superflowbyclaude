@@ -9,7 +9,7 @@ import { RefSelect, SimpleSelect } from "@/components/common/RefSelect";
 import { cn } from "@/lib/utils";
 import { fromForm, toForm, type Field, type FormValues } from "@/lib/formFields";
 
-function FieldInput({ f, value, set }: { f: Field; value: string; set: (v: string) => void }) {
+export function FieldInput({ f, value, set }: { f: Field; value: string; set: (v: string) => void }) {
   const id = `ff-${f.key}`;
   if (f.type === "textarea") return <Textarea id={id} value={value} onChange={(e) => set(e.target.value)} rows={f.rows ?? 3} placeholder={f.placeholder} />;
   if (f.type === "select") return <SimpleSelect id={id} value={value} onChange={set} options={f.options ?? []} />;

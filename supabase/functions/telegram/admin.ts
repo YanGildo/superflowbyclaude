@@ -1,9 +1,9 @@
 // Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
 // save_bot_token · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
 import { asUser, botToken, db, loadBot, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot } from "./db.ts";
-import { gatewayConfig } from "./deliver.ts";
-import { isPaid } from "./nxgate.ts";
+import { test as testGatewayKey } from "./gateways.ts";
 import { tg } from "./tg.ts";
+import { testWebhook } from "./webhooks.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -74,7 +74,12 @@ async function saveGatewayKeys(auth: string, b: Any) {
   const gw = await loadGateway(b.gateway_id);
   if (!gw) throw new Error("Gateway não encontrado.");
   const user = asUser(auth);
-  for (const [kind, value] of [["gateway_key", b.api_key], ["gateway_webhook", b.hmac]] as const) {
+  // SyncPay usa client_id + client_secret: guardamos os dois juntos no cofre.
+  const key = gw.provider === "syncpay"
+    ? (b.client_id || b.client_secret ? JSON.stringify({ client_id: String(b.client_id ?? "").trim(), client_secret: String(b.client_secret ?? "").trim() }) : null)
+    : b.api_key;
+  if (gw.provider === "syncpay" && key && (!b.client_id?.trim() || !b.client_secret?.trim())) throw new Error("Cole o Client ID e o Client Secret juntos.");
+  for (const [kind, value] of [["gateway_key", key], ["gateway_webhook", b.hmac]] as const) {
     if (!value || !String(value).trim()) continue;
     const { error } = await user.rpc("tg_store_secret", { _kind: kind, _id: gw.id, _value: String(value).trim() });
     if (error) throw new Error(error.message);
@@ -82,19 +87,34 @@ async function saveGatewayKeys(auth: string, b: Any) {
   return { webhook_url: `${SUPABASE_URL}/functions/v1/telegram/pay/${gw.id}` };
 }
 
-/** Testa a chave: consulta uma cobrança inexistente. Chave errada = erro de autenticação. */
+/** Testa a chave salva (NXGate: consulta uma cobrança inexistente; SyncPay: pede um token). */
 async function testGateway(b: Any) {
   const gw = await loadGateway(b.gateway_id);
   if (!gw) throw new Error("Gateway não encontrado.");
-  try {
-    await isPaid(await gatewayConfig(gw), "00000000-0000-0000-0000-000000000000");
-    return { ok: true, message: "A NXGate respondeu com a chave salva." };
-  } catch (e) {
-    const m = (e as Error).message;
-    // "não encontrada" significa que a chave foi aceita; qualquer outra coisa mostramos como veio.
-    const accepted = /n[aã]o encontrad|not found/i.test(m);
-    return { ok: accepted, message: accepted ? "Chave aceita pela NXGate." : m };
+  return await testGatewayKey(gw);
+}
+
+/** Chaves de rastreamento (Meta, TikTok, UTMify) vão para o cofre. Em branco = não troca. */
+async function saveTrackingKeys(auth: string, b: Any) {
+  const user = asUser(auth);
+  let saved = 0;
+  for (const [kind, value] of [["meta_token", b.meta_token], ["tiktok_token", b.tiktok_token], ["utmify_token", b.utmify_token]] as const) {
+    if (!value || !String(value).trim()) continue;
+    const { error } = await user.rpc("tg_store_secret", { _kind: kind, _id: b.profile_id, _value: String(value).trim() });
+    if (error) throw new Error(error.message);
+    saved++;
   }
+  return { saved };
+}
+
+/** Espaço dono do cadastro (robô, gateway, perfil de rastreamento ou webhook). */
+async function ownerOf(b: Any): Promise<string | null> {
+  if (b.bot_id) return (await loadBot(b.bot_id))?.workspace_id ?? null;
+  if (b.gateway_id) return (await loadGateway(b.gateway_id))?.workspace_id ?? null;
+  const [table, id] = b.profile_id ? ["tracking_profiles", b.profile_id] : b.webhook_id ? ["outgoing_webhooks", b.webhook_id] : [null, null];
+  if (!table) return null;
+  const { data } = await db.from(table).select("workspace_id").eq("id", id).maybeSingle();
+  return (data?.workspace_id as string) ?? null;
 }
 
 /** Mensagem enviada pelo painel para um lead (Clientes › conversa). Precisa poder editar o Telegram. */
@@ -126,9 +146,12 @@ export async function handleAdmin(req: Request): Promise<Response> {
   const b: Any = await req.json().catch(() => ({}));
   try {
     if (b.action === "send_message") return json(await sendToLead(auth, b));
-    const target = b.bot_id ? await loadBot(b.bot_id) : b.gateway_id ? await loadGateway(b.gateway_id) : null;
-    if (!target) throw new Error("Cadastro não encontrado.");
-    await canManage(auth, target.workspace_id);
+    const ws = await ownerOf(b);
+    if (!ws) throw new Error("Cadastro não encontrado.");
+    await canManage(auth, ws);
+    if (b.action === "save_tracking_keys") return json(await saveTrackingKeys(auth, b));
+    if (b.action === "test_webhook") return json(await testWebhook(b.webhook_id));
+    const target = (b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id))!;
     if (b.action === "save_bot_token") return json(await saveBotToken(auth, b));
     if (b.action === "reset_webhook") { await setWebhook(target as Bot, await botToken(target as Bot)); return json({ ok: true }); }
     if (b.action === "bot_status") return json(await botStatus(target as Bot));

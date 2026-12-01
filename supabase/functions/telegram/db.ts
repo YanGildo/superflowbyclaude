@@ -27,7 +27,7 @@ export type Bot = {
 };
 export type Gateway = {
   id: string; workspace_id: string; provider: string; name: string; active: boolean;
-  secret_id: string | null; webhook_secret_id: string | null; sandbox: boolean;
+  secret_id: string | null; webhook_secret_id: string | null; sandbox: boolean; priority?: number; fail_count?: number;
 };
 
 export async function loadBot(id: string): Promise<Bot | null> {

@@ -1,19 +1,12 @@
-// Gera o PIX (NXGate) e manda para o lead com o QR, o copia e cola e o botão "Já paguei".
-import { db, fill, loadGateway, logMessage, SUPABASE_URL, type Bot, type Flow } from "./db.ts";
-import { gatewayConfig, type Payment } from "./deliver.ts";
-import { createCharge } from "./nxgate.ts";
+// Gera o PIX (no primeiro gateway que funcionar) e manda para o lead com o QR, o copia e cola e o botão "Já paguei".
+import { db, fill, logMessage, SUPABASE_URL, type Bot, type Flow } from "./db.ts";
+import type { Payment } from "./deliver.ts";
+import { candidates, chargeWithFallback } from "./gateways.ts";
+import { track } from "./tracking.ts";
 import type { Offer } from "./plans.ts";
 import { brl, esc, sendQr, tg } from "./tg.ts";
 
 const DEFAULT_PIX = "💸 <b>{plano}</b> — {valor}\n\nCopie o código abaixo e pague no app do seu banco (PIX copia e cola):";
-
-async function pickGateway(bot: Bot, offer: Offer) {
-  const id = offer.gateway_id ?? bot.gateway_id;
-  if (id) return await loadGateway(id);
-  const { data } = await db.from("gateways").select("*").eq("workspace_id", bot.workspace_id).eq("active", true)
-    .eq("provider", "nxgate").order("priority").limit(1).maybeSingle();
-  return data;
-}
 
 export async function sendPix(bot: Bot, flow: Flow | null, token: string, chatId: number, p: Payment, label: string, firstName: string) {
   const buttons = { inline_keyboard: [[{ text: "✅ Já paguei", callback_data: `check:${p.id}` }]] };
@@ -42,21 +35,23 @@ export async function createPix(bot: Bot, flow: Flow | null, token: string, chat
     .eq("amount", total).eq("status", "gerado").gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (recent) { await sendPix(bot, flow, token, chatId, recent as Payment, label, from.first_name ?? ""); return "Reenviei o seu PIX."; }
 
-  const gw = await pickGateway(bot, o.offer);
-  if (!gw) return "Pagamento indisponível no momento.";
+  const list = await candidates(bot.workspace_id, [o.offer.gateway_id, bot.gateway_id]);
+  if (!list.length) return "Pagamento indisponível no momento.";
   const id = crypto.randomUUID();
-  const charge = await createCharge(await gatewayConfig(gw), {
+  // Se o primeiro gateway falhar, tenta o próximo ligado (ordem de prioridade da tela Gateways).
+  const { gateway: gw, charge, tried } = await chargeWithFallback(list, {
     amount: total, description: label.slice(0, 255), magicId: id,
-    webhook: `${SUPABASE_URL}/functions/v1/telegram/pay/${gw.id}`,
+    webhookFor: (g) => `${SUPABASE_URL}/functions/v1/telegram/pay/${g.id}`,
     payerName: [from.first_name, from.last_name].filter(Boolean).join(" ") || undefined,
   });
   const { data: p, error } = await db.from("payments").insert({
     id, workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: leadId, offer_id: o.offer.id, gateway_id: gw.id, kind: o.kind,
     extra_offer_ids: extras.map((x) => x.id), step_id: o.stepId ?? null, campaign_id: o.campaignId ?? null,
-    external_id: charge.externalId, amount: total, pix_code: charge.code, raw: charge.raw, qr_sent: !!charge.code,
+    external_id: charge.externalId, amount: total, pix_code: charge.code, raw: tried.length ? { gateway: charge.raw, fallback_de: tried } : charge.raw, qr_sent: !!charge.code,
   }).select("*").single();
   if (error) throw new Error(error.message);
   // O evento "pix_gerado" é registrado pelo gatilho payments_on_create do banco.
   await sendPix(bot, flow, token, chatId, p as Payment, label, from.first_name ?? "");
+  await track("pix", { bot, leadId, payment: p as Payment, label });
   return "PIX gerado!";
 }

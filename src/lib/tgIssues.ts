@@ -74,7 +74,15 @@ function payIssues({ gateways, secrets, events, offers }: IssueInput): Issue[] {
   const ready = gateways.filter((g) => g.active && secrets?.gateways[g.id]?.key);
   if (offers.some((o) => o.active) && !ready.length) out.push({
     id: "sem-gateway", severity: "venda", title: "Nenhuma gateway pronta para gerar PIX",
-    impact: "O lead escolhe o plano e o PIX não é gerado.", how: "Em Gateways, cadastre a NXGate e cole a chave de API.", items: gateways.map((g) => g.name), to: "/telegram/gateways",
+    impact: "O lead escolhe o plano e o PIX não é gerado.", how: "Em Gateways, cadastre a NXGate ou a SyncPay e cole as chaves.", items: gateways.map((g) => g.name), to: "/telegram/gateways",
+  });
+  const failing = ready.filter((g) => g.fail_count > 0);
+  if (failing.length) out.push({
+    id: "gateway-falhando", severity: ready.length > failing.length ? "aviso" : "venda",
+    title: `${plural(failing.length, "gateway falhando", "gateways falhando")} ao gerar PIX`,
+    impact: ready.length > failing.length ? "Os PIX estão saindo pelo próximo gateway da lista." : "Nenhum gateway está conseguindo gerar PIX.",
+    how: "Em Gateways, veja o erro, confira as chaves e toque em Testar chave. O aviso some na próxima cobrança que der certo.",
+    items: failing.map((g) => `${g.name}: ${g.last_error ?? ""}`), to: "/telegram/gateways",
   });
   const week = Date.now() - 7 * 86400_000;
   const failed = events.filter((e) => new Date(e.created_at).getTime() > week && (e.status.startsWith("erro") || e.status === "nao_confirmado" || e.signature_ok === false));

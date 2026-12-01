@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { OfferDialog, type OfferInput } from "@/components/telegram/OfferDialog";
+import { OfferForm, type OfferInput } from "@/components/telegram/OfferForm";
 import { useCrmMutations } from "@/hooks/useCrm";
 import { useScope } from "@/hooks/useScope";
 import { brl, saveOfferGroups, useGateways, useOffers, useVipGroups } from "@/hooks/useTelegram";
@@ -48,10 +48,10 @@ function ProductPicker({ flow, role, value, onChange }: { flow: TgFlow; role: Tg
           <option value="">Escolha o produto…</option>
           {offers.map((o) => <option key={o.id} value={o.id}>{o.name} · {brl(o.price)}</option>)}
         </select>
-        <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}><Plus className="size-4" />Criar produto</Button>
+        {!open && <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}><Plus className="size-4" />Criar produto</Button>}
       </div>
       <p className="text-[11px] text-muted-foreground">O produto tem preço, prazo e os grupos que libera (igual a um plano, mas não aparece no /start).</p>
-      <OfferDialog open={open} onOpenChange={setOpen} offer={null} groupIds={[]} flowId={flow.id} role={role} gateways={gateways} groups={groups} onSave={save} pending={m.save.isPending} />
+      <OfferForm open={open} onOpenChange={setOpen} offer={null} groupIds={[]} flowId={flow.id} role={role} gateways={gateways} groups={groups} onSave={save} pending={m.save.isPending} />
     </div>
   );
 }
@@ -93,7 +93,7 @@ function KindFields({ kind, d, set }: { kind: TgStepKind; d: Draft; set: (p: Dra
   const props = { d, set, opt };
   const sells = kind === "downsell" || kind === "upsell";
   return (
-    <div className="flex flex-wrap items-end gap-4">
+    <div className="flex flex-col gap-4">
       {sells && <NumberField id={`delay-${d.id}`} label={TEXT[kind].delay} value={d.delay_min ?? 0} min={0} max={10080} w="w-28" onChange={(n) => set({ delay_min: n })} />}
       {sells && <NumberField id={`disc-${d.id}`} label="Desconto (%)" value={Number(d.discount ?? 0)} min={0} max={90} onChange={(n) => set({ discount: n })} />}
       {kind === "downsell" && <label className="flex items-center gap-2 text-sm"><Switch checked={!!d.options?.only_pix} onCheckedChange={(c) => opt({ only_pix: c })} />Só para quem gerou PIX e não pagou</label>}

@@ -1,7 +1,8 @@
 // Confirmação + liberação. Regra de ouro: só libera depois que o gateway diz "pago" na consulta.
-import { botToken, db, fill, loadBot, loadFlow, loadGateway, logMessage, readSecret, type Flow, type Gateway } from "./db.ts";
-import { isPaid, type NxConfig } from "./nxgate.ts";
+import { botToken, db, fill, loadBot, loadFlow, loadGateway, logMessage, type Flow } from "./db.ts";
+import { check } from "./gateways.ts";
 import { scheduleUpsell } from "./steps.ts";
+import { track } from "./tracking.ts";
 import { brl, esc, sendMedia, tg } from "./tg.ts";
 
 export type Payment = {
@@ -9,13 +10,6 @@ export type Payment = {
   gateway_id: string; external_id: string; amount: number; status: string; pix_code: string | null; created_at: string;
   kind?: string; step_id?: string | null; campaign_id?: string | null;
 };
-
-export async function gatewayConfig(g: Gateway): Promise<NxConfig> {
-  if (g.provider !== "nxgate") throw new Error(`Gateway ${g.provider} ainda não suportado.`);
-  const apiKey = await readSecret(g.secret_id);
-  if (!apiKey) throw new Error("Gateway sem chave de API salva.");
-  return { apiKey, sandbox: g.sandbox };
-}
 
 type Group = { subscription_id: string; chat_id: number; title: string; kind: string };
 type Delivery = { text?: string; media?: { url: string; type: string }[] };
@@ -74,9 +68,9 @@ export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw
   if (p.status !== "pago") {
     const gw = await loadGateway(p.gateway_id);
     if (!gw) throw new Error("Gateway do pagamento não existe mais.");
-    const check = await isPaid(await gatewayConfig(gw), p.external_id);
-    if (!check.paid) return "aguardando";
-    opts.raw = { webhook: opts.raw ?? null, consulta: check.raw };
+    const r = await check(gw, p.external_id);
+    if (!r.paid) return "aguardando";
+    opts.raw = { webhook: opts.raw ?? null, consulta: r.raw };
   }
   const { data, error } = await db.rpc("tg_grant_access", { _payment: p.id, _raw: opts.raw ?? null });
   if (error) throw new Error(error.message);
@@ -85,6 +79,7 @@ export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw
   const bot = p.bot_id ? await loadBot(p.bot_id) : null;
   if (bot) await sendInvites(await botToken(bot), p, g, await loadFlow(bot));
   if (!g.already) await scheduleUpsell(p).catch((e) => console.error("upsell", (e as Error).message));
+  if (!g.already && bot) await track("paid", { bot, leadId: p.lead_id, payment: p });
   if (!g.already && p.campaign_id && p.lead_id) await db.from("remarketing_sends").update({ status: "convertido" }).eq("campaign_id", p.campaign_id).eq("lead_id", p.lead_id);
   return g.already ? "ja_liberado" : "liberado";
 }

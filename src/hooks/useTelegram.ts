@@ -1,7 +1,7 @@
 // Vendas pelo Telegram: listas do banco e ações do painel (que rodam no servidor, na função "telegram").
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase, supabaseUrl } from "@/integrations/supabase/client";
 import type {
   OfferVipGroup, PaymentEvent, TgBot, TgGateway, TgOffer, TgPayment, TgSecretStatus, TgSubscription, VipGroup,
 } from "@/integrations/supabase/types";
@@ -52,9 +52,14 @@ export function useSecretStatus() {
 export type AdminBody =
   | { action: "save_bot_token"; bot_id: string; token: string }
   | { action: "reset_webhook" | "bot_status" | "refresh_groups"; bot_id: string }
-  | { action: "save_gateway_keys"; gateway_id: string; api_key?: string; hmac?: string }
+  | { action: "save_gateway_keys"; gateway_id: string; api_key?: string; hmac?: string; client_id?: string; client_secret?: string }
+  | { action: "save_tracking_keys"; profile_id: string; meta_token?: string; tiktok_token?: string; utmify_token?: string }
+  | { action: "test_webhook"; webhook_id: string }
   | { action: "test_gateway"; gateway_id: string }
   | { action: "send_message"; lead_id: string; text: string };
+
+/** Endereço de aviso (webhook) do gateway no servidor. */
+export const gatewayWebhookUrl = (id: string) => `${supabaseUrl}/functions/v1/telegram/pay/${id}`;
 
 /** Chama a parte do servidor que fala com o Telegram e com o gateway (as chaves ficam lá). */
 export async function tgAdmin<T = Record<string, unknown>>(body: AdminBody): Promise<T> {

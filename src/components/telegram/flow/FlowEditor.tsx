@@ -1,21 +1,58 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Check, Loader2, Pencil } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { SectionTabs } from "@/components/personal/Bits";
 import { useCrmMutations } from "@/hooks/useCrm";
+import { useOffers } from "@/hooks/useTelegram";
+import { useFlowSteps } from "@/hooks/useTgPanel";
 import type { TgFlow, TgFlowSettings } from "@/integrations/supabase/types";
 import { BotsSection, ConversionsSection, PlansSection } from "./DataSections";
 import { PaymentSection, RenewSection, WelcomeSection, type SectionProps } from "./SettingsSections";
 import { StepsSection } from "./StepSections";
 
-const SECTIONS = [
-  { id: "robos", label: "Robôs" }, { id: "boas-vindas", label: "Boas-vindas" }, { id: "planos", label: "Planos" },
-  { id: "upsell", label: "Upsell" }, { id: "downsell", label: "Downsell" }, { id: "bump", label: "Order bump" },
-  { id: "packs", label: "Packs" }, { id: "previas", label: "Prévias" },
-  { id: "pagamentos", label: "Pagamentos" }, { id: "assinatura", label: "Assinatura" }, { id: "conversoes", label: "Conversões" },
+const GROUPS: { title: string; items: { id: string; label: string }[] }[] = [
+  { title: "Começo", items: [{ id: "robos", label: "Robôs" }, { id: "boas-vindas", label: "Boas-vindas" }, { id: "previas", label: "Prévias" }] },
+  { title: "Vendas", items: [{ id: "planos", label: "Planos" }, { id: "bump", label: "Order bump" }, { id: "upsell", label: "Upsell" }, { id: "downsell", label: "Downsell" }, { id: "packs", label: "Packs" }] },
+  { title: "Mensagens", items: [{ id: "pagamentos", label: "Pagamentos" }, { id: "assinatura", label: "Assinatura" }] },
+  { title: "Resultado", items: [{ id: "conversoes", label: "Conversões" }] },
 ];
+const STEP_OF: Record<string, string> = { previas: "preview", bump: "bump", upsell: "upsell", downsell: "downsell" };
+
+/** Quantos itens tem cada seção (aparece ao lado do nome no menu). */
+function useCounts(flow: TgFlow): Record<string, number> {
+  const offers = (useOffers().data ?? []).filter((o) => o.flow_id === flow.id);
+  const steps = (useFlowSteps().data ?? []).filter((x) => x.flow_id === flow.id && x.enabled !== false);
+  const out: Record<string, number> = { planos: offers.filter((o) => (o.role ?? "plano") === "plano").length, packs: offers.filter((o) => o.role === "pack").length };
+  for (const [tab, kind] of Object.entries(STEP_OF)) out[tab] = steps.filter((x) => x.kind === kind).length;
+  return out;
+}
+
+/** Menu das seções do fluxo, em coluna à esquerda (vira uma lista rolável no celular). */
+function FlowNav({ flow, tab, go }: { flow: TgFlow; tab: string; go: (t: string) => void }) {
+  const counts = useCounts(flow);
+  return (
+    <nav aria-label="Seções do fluxo" className="lg:sticky lg:top-4 lg:self-start">
+      <div className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:gap-4 lg:overflow-visible lg:pb-0">
+        {GROUPS.map((g) => (
+          <div key={g.title} className="flex shrink-0 gap-1 lg:flex-col">
+            <p className="hidden px-3 text-[11px] font-medium text-muted-foreground lg:block">{g.title}</p>
+            {g.items.map((it) => (
+              <button key={it.id} type="button" onClick={() => go(it.id)} aria-current={tab === it.id ? "page" : undefined}
+                className={cn("flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-left text-sm transition-colors",
+                  tab === it.id ? "bg-primary text-primary-foreground" : "hover:bg-muted")}>
+                <span className="flex-1">{it.label}</span>
+                {counts[it.id] ? <span className={cn("rounded-full px-1.5 text-[11px]", tab === it.id ? "bg-primary-foreground/20" : "bg-muted text-muted-foreground")}>{counts[it.id]}</span> : null}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 const SETTINGS_TABS = new Set(["boas-vindas", "pagamentos", "assinatura"]);
 
 function Title({ flow }: { flow: TgFlow }) {
@@ -50,7 +87,7 @@ function Section({ tab, flow, props }: { tab: string; flow: TgFlow; props: Secti
   return <WelcomeSection {...props} />;
 }
 
-/** Editor do fluxo, por seções (como na SharkBot), com o visual do Superflow. */
+/** Editor do fluxo: menu das seções à esquerda e o conteúdo em coluna à direita (como na SharkBot), com o visual do Superflow. */
 export function FlowEditor({ flow, wsId, tab, setTab, onBack }: { flow: TgFlow; wsId: string; tab: string; setTab: (t: string) => void; onBack: () => void }) {
   const [draft, setDraft] = useState<TgFlowSettings>(flow.settings ?? {});
   const [dirty, setDirty] = useState(false);
@@ -70,9 +107,13 @@ export function FlowEditor({ flow, wsId, tab, setTab, onBack }: { flow: TgFlow; 
         <div className="min-w-0 flex-1"><Title flow={flow} /></div>
         {SETTINGS_TABS.has(tab) && <SaveButton dirty={dirty} busy={m.patch.isPending} onSave={save} />}
       </div>
-      <SectionTabs label="Seções do fluxo" tab={tab} go={setTab} tabs={SECTIONS} />
-      <Section tab={tab} flow={flow} props={props} />
-      {dirty && !SETTINGS_TABS.has(tab) && <p className="mt-3 text-sm text-warning">Você tem alterações não salvas em outra seção. Volte nela e toque em Salvar alterações.</p>}
+      <div className="grid gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
+        <FlowNav flow={flow} tab={tab} go={setTab} />
+        <div className="min-w-0 max-w-3xl">
+          <Section tab={tab} flow={flow} props={props} />
+          {dirty && !SETTINGS_TABS.has(tab) && <p className="mt-3 text-sm text-warning">Você tem alterações não salvas em outra seção. Volte nela e toque em Salvar alterações.</p>}
+        </div>
+      </div>
     </div>
   );
 }

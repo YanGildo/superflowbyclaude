@@ -156,10 +156,10 @@ export const INTEGRATIONS: Integration[] = [
     where: [{ label: "Central do dia", to: "/hoje" }],
   },
   {
-    id: "telegram", name: "Telegram · vendas com PIX (NXGate)", status: "configurar",
-    what: "Robô de vendas: /start mostra as ofertas, gera o PIX (copia e cola + QR) na NXGate, confere o pagamento direto na NXGate e manda um convite de uso único (1 pessoa, 24 h) para cada grupo/canal da oferta. A venda entra no Financeiro. Token e chaves ficam no cofre do banco (Vault).",
-    today: "Pronto: Dashboard com atividade ao vivo, Pendências, Financeiro (todas as gateways), Clientes com conversa, Fluxos (boas-vindas com mídia, planos, mensagens do PIX, avisos de renovação com desconto e remoção automática de quem venceu). Faltam o token do bot, as chaves da NXGate e o bot como admin nos grupos. Também pronto: upsell, downsell, order bump, prévias que somem e packs avulsos (Fluxos). Próximas fases: remarketing, Meus grupos (disparos), SyncPay e outros gateways, trackeamento, webhooks, análises.",
-    where: [{ label: "Dashboard", to: "/telegram" }, { label: "Pendências", to: "/telegram/pendencias" }, { label: "Fluxos", to: "/telegram/fluxos" }, { label: "Meus robôs", to: "/telegram/robos" }, { label: "Gateways", to: "/telegram/gateways" }],
+    id: "telegram", name: "Telegram · vendas com PIX (NXGate, SyncPay)", status: "configurar",
+    what: "Robô de vendas: /start mostra as ofertas, gera o PIX (copia e cola + QR) no gateway (NXGate ou SyncPay; se um falhar, usa o próximo), confere o pagamento direto no gateway e manda um convite de uso único (1 pessoa, 24 h) para cada grupo/canal da oferta. A venda entra no Financeiro. Token e chaves ficam no cofre do banco (Vault).",
+    today: "Pronto: Dashboard com atividade ao vivo, Pendências, Financeiro (todas as gateways), Clientes com conversa, Fluxos (boas-vindas com mídia, planos, mensagens do PIX, avisos de renovação com desconto e remoção automática de quem venceu). Faltam o token do bot, as chaves da NXGate e o bot como admin nos grupos. Também pronto: upsell, downsell, order bump, prévias que somem e packs avulsos (Fluxos); Remarketing; Meus grupos (posts agendados, fixar, boas-vindas); Gateways com troca automática (NXGate + SyncPay em beta); Trackeamento (links rastreados, Meta API de Conversões, TikTok Events API e UTMify, todos pelo servidor); Webhooks de saída assinados; Bio link. Faltam as chaves que você cola nas telas. Próximas fases: análises, perfil (2FA e sessões), widget de vendas, ferramentas de mídia.",
+    where: [{ label: "Dashboard", to: "/telegram" }, { label: "Pendências", to: "/telegram/pendencias" }, { label: "Fluxos", to: "/telegram/fluxos" }, { label: "Meus robôs", to: "/telegram/robos" }, { label: "Gateways", to: "/telegram/gateways" }, { label: "Trackeamento", to: "/telegram/rastreamento" }, { label: "Webhooks", to: "/telegram/webhooks" }, { label: "Bio link", to: "/telegram/biolink" }],
     steps: [
       "Telegram → @BotFather → /newbot (bot novo, só para vendas) → copie o token",
       "Superflow → Robôs → Novo robô → Conectar token (o sistema liga o webhook sozinho)",
@@ -167,6 +167,9 @@ export const INTEGRATIONS: Integration[] = [
       "No grupo/canal VIP: adicionar o bot como administrador com \"Convidar usuários via link\" e \"Banir usuários\"",
       "Fluxos → Criar fluxo → Robôs (ligar o robô) → Boas-vindas → Planos (preço, prazo, grupos) → Assinatura (avisos e desconto)",
       "No Telegram, mande /start ao bot e faça um teste de R$ 1",
+      "(Opcional) SyncPay: Gateways → Novo gateway → SyncPay → colar Client ID e Client Secret → Testar (se der erro de IP, pedir à SyncPay para liberar). Use as setas para escolher a ordem",
+      "(Opcional) Trackeamento → Pixels e UTMify → Novo perfil → IDs dos pixels → Colar tokens (Meta API de Conversões, TikTok Events API, UTMify) → marcar os fluxos",
+      "(Opcional) Trackeamento → Links rastreados → um link por anúncio; use o link /r/... nos anúncios",
     ],
   },
 ];
@@ -213,7 +216,7 @@ export const PENDING: PendingItem[] = [
   },
   {
     id: "telegram-vendas", title: "Ligar as vendas pelo Telegram", why: "O sistema já está pronto; falta conectar o bot e a NXGate (as chaves vão direto para o cofre do banco).",
-    steps: ["@BotFather → /newbot → Superflow › Robôs › Conectar token", "NXGate › API → chave + segredo HMAC → Superflow › Gateways › Colar chaves", "Bot como admin nos grupos/canais VIP (convidar + banir)", "Fluxos → criar o fluxo, ligar o robô e cadastrar os planos", "Fazer um PIX de teste de R$ 1"],
+    steps: ["@BotFather → /newbot → Superflow › Robôs › Conectar token", "NXGate › API → chave + segredo HMAC → Superflow › Gateways › Colar chaves", "Bot como admin nos grupos/canais VIP (convidar + banir)", "Fluxos → criar o fluxo, ligar o robô e cadastrar os planos", "Fazer um PIX de teste de R$ 1", "Opcional: SyncPay (Client ID + Secret) como segundo gateway", "Opcional: tokens da Meta, TikTok e UTMify em Trackeamento"],
   },
   {
     id: "dominio", title: "Domínio próprio", why: "Ex.: app.rgmarketing.com.br no lugar do endereço da Vercel.", optional: true,

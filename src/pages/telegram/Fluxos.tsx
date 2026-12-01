@@ -4,7 +4,7 @@ import { Plus, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, PageHeader } from "@/components/common/PageHeader";
-import { FormDialog } from "@/components/personal/FormDialog";
+import { InlineForm } from "@/components/common/InlineForm";
 import { Pill } from "@/components/telegram/Bits";
 import { FlowEditor } from "@/components/telegram/flow/FlowEditor";
 import { useCrmMutations } from "@/hooks/useCrm";
@@ -31,9 +31,13 @@ export default function Fluxos() {
   return (
     <div>
       <PageHeader eyebrow="Telegram" title="Fluxos" description="O que o robô fala e vende: boas-vindas, planos, mensagens do PIX e renovação. Um fluxo pode rodar em vários robôs."
-        actions={<Button onClick={() => setCreating(true)}><Plus className="size-4" />Criar fluxo</Button>} />
+        actions={!creating && <Button onClick={() => setCreating(true)}><Plus className="size-4" />Criar fluxo</Button>} />
+      <InlineForm open={creating} onOpenChange={setCreating} title="Novo fluxo" className="mb-4" submitLabel="Criar e abrir"
+        description="Dê um nome. Em seguida o editor abre para você ligar o robô e cadastrar os planos."
+        fields={[{ key: "name", label: "Nome do fluxo", required: true, placeholder: "Acervo VIP" }]} initial={null} pending={m.save.isPending}
+        onSubmit={async (v) => { const id = await m.save.mutateAsync({ ...v, settings: {}, business_id: scope.businessIdForNew }); setParams({ f: id, tab: "robos" }); }} />
       {fq.isLoading ? <Skeleton className="h-40 rounded-xl" /> : !list.length ? (
-        <EmptyState icon={Workflow} title="Crie seu primeiro fluxo" description="Depois coloque um robô nele e cadastre os planos." action={<Button onClick={() => setCreating(true)}><Plus className="size-4" />Criar fluxo</Button>} />
+        !creating && <EmptyState icon={Workflow} title="Crie seu primeiro fluxo" description="Depois coloque um robô nele e cadastre os planos." action={<Button onClick={() => setCreating(true)}><Plus className="size-4" />Criar fluxo</Button>} />
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {list.map((f) => {
@@ -59,9 +63,6 @@ export default function Fluxos() {
           })}
         </div>
       )}
-      <FormDialog open={creating} onOpenChange={setCreating} title="Novo fluxo" fields={[{ key: "name", label: "Nome do fluxo", required: true, placeholder: "Acervo VIP" }]}
-        initial={null} pending={m.save.isPending}
-        onSubmit={async (v) => { const id = await m.save.mutateAsync({ ...v, settings: {}, business_id: scope.businessIdForNew }); setParams({ f: id, tab: "robos" }); }} />
     </div>
   );
 }
