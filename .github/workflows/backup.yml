@@ -1,0 +1,63 @@
+# Backup semanal do banco do Superflow (Supabase).
+# Toda segunda às 4h (Brasília) o GitHub faz uma cópia do banco, CRIPTOGRAFA com a sua senha de backup
+# e guarda por 90 dias em Actions › Backup do banco › (execução) › Artifacts.
+# O repositório é público: sem a senha BACKUP_PASSPHRASE ninguém consegue abrir o arquivo.
+#
+# Precisa de 2 segredos em Settings › Secrets and variables › Actions:
+#   SUPABASE_DB_URL     → Supabase › Connect › "Session pooler" (URI com a senha do banco)
+#   BACKUP_PASSPHRASE   → uma senha longa só sua (guarde num lugar seguro; sem ela o backup não abre)
+#
+# Para abrir um backup:  gpg --decrypt superflow-AAAA-MM-DD.sql.gz.gpg | gunzip > backup.sql
+name: Backup do banco
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Conferir os segredos
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DB" ] || [ -z "$PASS" ]; then
+            echo "::error::Falta cadastrar SUPABASE_DB_URL e/ou BACKUP_PASSPHRASE em Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Instalar o pg_dump 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Copiar e criptografar
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          FILE="superflow-$(date -u +%F).sql.gz.gpg"
+          /usr/lib/postgresql/17/bin/pg_dump "$DB" --no-owner --no-privileges --schema=public --schema=auth --schema=storage \
+            | gzip -9 \
+            | gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "$PASS" -o "$FILE"
+          ls -lh "$FILE"
+          echo "FILE=$FILE" >> "$GITHUB_ENV"
+
+      - name: Guardar o backup (90 dias)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+          retention-days: 90
+          if-no-files-found: error
