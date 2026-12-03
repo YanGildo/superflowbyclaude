@@ -3,6 +3,7 @@ import { botToken, db, fill, loadBot, loadFlow, loadGateway, logMessage, type Fl
 import { check } from "./gateways.ts";
 import { scheduleUpsell } from "./steps.ts";
 import { track } from "./tracking.ts";
+import { alert } from "./alerts.ts";
 import { brl, esc, sendMedia, tg } from "./tg.ts";
 
 export type Payment = {
@@ -63,6 +64,8 @@ async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | nul
     }
   }
   if (failed.length && p.bot_id) {
+    const b = await loadBot(p.bot_id);
+    if (b) await alert(b, "Venda paga, mas não consegui gerar o convite (o robô precisa ser admin com permissão de convidar)", failed.join(", "));
     await db.from("bots").update({ last_error: `Convite não gerado para: ${failed.join(", ")} (o bot precisa ser admin com permissão de convidar)` }).eq("id", p.bot_id);
   }
   if (buttons.length && p.bot_id) {

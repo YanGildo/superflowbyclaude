@@ -15,12 +15,14 @@ import { DefaultDeliveryCard, PixOptionsCard, RenewMediaCard, SocialProofCard, W
 import { PaymentSection, RenewSection, WelcomeSection, type SectionProps } from "./SettingsSections";
 import { StepsSection } from "./StepSections";
 import { TopSection } from "./TopSection";
+import { AlertsCard, ButtonsSection, IntlSection } from "./StyleIntl";
 
 const GROUPS: { title: string; items: { id: string; label: string }[] }[] = [
   { title: "Começo", items: [{ id: "robos", label: "Robôs" }, { id: "boas-vindas", label: "Boas-vindas" }, { id: "previas", label: "Prévias" }] },
-  { title: "Vendas", items: [{ id: "planos", label: "Planos" }, { id: "bump", label: "Order bump" }, { id: "upsell", label: "Upsell" }, { id: "downsell", label: "Downsell" }, { id: "packs", label: "Packs" }] },
+  { title: "Vendas", items: [{ id: "planos", label: "Planos" }, { id: "bump", label: "Order bump" }, { id: "upsell", label: "Upsell" }, { id: "downsell", label: "Downsell" }, { id: "packs", label: "Packs" }, { id: "internacional", label: "Fora do Brasil" }] },
   { title: "Mensagens", items: [{ id: "pagamentos", label: "Pagamentos" }, { id: "assinatura", label: "Assinatura" }] },
   { title: "Resultado", items: [{ id: "conversoes", label: "Conversões" }, { id: "top", label: "Top assinantes" }] },
+  { title: "Ajustes", items: [{ id: "botoes", label: "Cor dos botões" }] },
 ];
 const STEP_OF: Record<string, string> = { previas: "preview", bump: "bump", upsell: "upsell", downsell: "downsell" };
 
@@ -57,7 +59,7 @@ function FlowNav({ flow, tab, go }: { flow: TgFlow; tab: string; go: (t: string)
   );
 }
 
-const SETTINGS_TABS = new Set(["robos", "boas-vindas", "planos", "pagamentos", "assinatura"]);
+const SETTINGS_TABS = new Set(["robos", "boas-vindas", "planos", "pagamentos", "assinatura", "internacional", "botoes"]);
 /** Seções com prévia do Telegram ao lado (conteúdo mais largo). */
 const WIDE = new Set(["boas-vindas", "pagamentos"]);
 /** Etapa de venda mostrada na faixa de números no topo de cada seção. */
@@ -103,17 +105,29 @@ function WithPreview({ form, preview }: { form: ReactNode; preview: ReactNode })
 }
 const withPreview = (form: ReactNode, preview: ReactNode) => <WithPreview form={form} preview={preview} />;
 
-function Section({ tab, flow, props, go }: { tab: string; flow: TgFlow; props: SectionProps; go: (t: string) => void }) {
-  if (tab === "robos") return <div className="space-y-4"><FlowSummary flow={flow} /><BotsSection flow={flow} /><NotifyCard {...props} /></div>;
-  if (tab === "upsell" || tab === "downsell" || tab === "bump") return <StepsSection flow={flow} kind={tab} wsId={props.wsId} />;
-  if (tab === "previas") return <StepsSection flow={flow} kind="preview" wsId={props.wsId} />;
-  if (tab === "packs") return <PlansSection flow={flow} role="pack" />;
-  if (tab === "planos") return <div className="space-y-4"><PlansSection flow={flow} /><DefaultDeliveryCard {...props} /><PricingCard {...props} /></div>;
-  if (tab === "pagamentos") return withPreview(<div className="space-y-4"><PaymentSection {...props} /><PixOptionsCard {...props} /><SocialProofCard {...props} /></div>, <PaymentPreview {...props} />);
-  if (tab === "assinatura") return <div className="space-y-4"><RenewSection {...props} /><RenewMediaCard {...props} /></div>;
-  if (tab === "top") return <TopSection flow={flow} />;
-  if (tab === "conversoes") return <ConversionsSection flow={flow} go={go} />;
-  return withPreview(<div className="space-y-4"><WelcomeSection {...props} /><WelcomeButtonsCard {...props} /><WelcomeDeleteCard {...props} /></div>, <WelcomePreview {...props} flow={flow} />);
+type SectionArgs = { flow: TgFlow; props: SectionProps; go: (t: string) => void };
+const stack = (...nodes: ReactNode[]) => <div className="space-y-4">{nodes}</div>;
+
+/** O que cada seção mostra (a chave é o id do menu). */
+const SECTIONS: Record<string, (a: SectionArgs) => ReactNode> = {
+  robos: ({ flow, props }) => stack(<FlowSummary key="s" flow={flow} />, <BotsSection key="b" flow={flow} />, <NotifyCard key="n" {...props} />, <AlertsCard key="a" {...props} />),
+  upsell: ({ flow, props }) => <StepsSection flow={flow} kind="upsell" wsId={props.wsId} />,
+  downsell: ({ flow, props }) => <StepsSection flow={flow} kind="downsell" wsId={props.wsId} />,
+  bump: ({ flow, props }) => <StepsSection flow={flow} kind="bump" wsId={props.wsId} />,
+  previas: ({ flow, props }) => <StepsSection flow={flow} kind="preview" wsId={props.wsId} />,
+  packs: ({ flow }) => <PlansSection flow={flow} role="pack" />,
+  planos: ({ flow, props }) => stack(<PlansSection key="p" flow={flow} />, <DefaultDeliveryCard key="d" {...props} />, <PricingCard key="v" {...props} />),
+  pagamentos: ({ props }) => withPreview(stack(<PaymentSection key="p" {...props} />, <PixOptionsCard key="o" {...props} />, <SocialProofCard key="s" {...props} />), <PaymentPreview {...props} />),
+  assinatura: ({ props }) => stack(<RenewSection key="r" {...props} />, <RenewMediaCard key="m" {...props} />),
+  top: ({ flow }) => <TopSection flow={flow} />,
+  internacional: ({ props }) => <IntlSection {...props} />,
+  botoes: ({ flow, props }) => <ButtonsSection {...props} flow={flow} />,
+  conversoes: ({ flow, go }) => <ConversionsSection flow={flow} go={go} />,
+  "boas-vindas": ({ flow, props }) => withPreview(stack(<WelcomeSection key="w" {...props} />, <WelcomeButtonsCard key="b" {...props} />, <WelcomeDeleteCard key="d" {...props} />), <WelcomePreview {...props} flow={flow} />),
+};
+
+function Section({ tab, ...a }: SectionArgs & { tab: string }) {
+  return <>{(SECTIONS[tab] ?? SECTIONS["boas-vindas"])(a)}</>;
 }
 
 /** Editor do fluxo: menu das seções à esquerda e o conteúdo em coluna à direita (como na SharkBot), com o visual do Superflow. */

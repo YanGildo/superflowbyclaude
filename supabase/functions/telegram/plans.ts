@@ -1,5 +1,5 @@
 // Planos do fluxo e a mensagem com os botões de compra (usada no /start, renovação e downsell).
-import { db, type Bot, type Flow } from "./db.ts";
+import { colorOf, db, paint, type Bot, type Flow } from "./db.ts";
 import { brl, esc, tg } from "./tg.ts";
 
 export type Offer = {
@@ -48,11 +48,10 @@ export async function sendPlans(bot: Bot, flow: Flow | null, token: string, chat
   const r = await tg<{ message_id: number }>(token, "sendMessage", {
     chat_id: chatId, text, parse_mode: "HTML",
     reply_markup: { inline_keyboard: [
-      ...offers.map((o, i) => [{ text: `${o.name} · ${brl(discounted(o.price, pct))}`, callback_data: cb(i, o) }]),
+      ...offers.map((o, i) => [paint({ text: `${o.name} · ${brl(discounted(o.price, pct))}`, callback_data: cb(i, o) }, flow?.settings.button_colors?.plan?.[o.id] ?? colorOf(flow, "plans"))]),
       ...(opts.extra ?? []),
     ] },
   });
   opts.sent?.(r.message_id);
-  void flow;
   return text;
 }

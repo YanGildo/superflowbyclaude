@@ -1,6 +1,6 @@
 // Etapas de conversão: downsell (X min após o /start, para quem não comprou), upsell (depois da compra),
 // order bump (adicional antes do PIX), prévias que somem.
-import { botToken, db, fill, loadBot, loadFlow, logMessage, type Bot, type Flow, type Media } from "./db.ts";
+import { botToken, colorOf, db, fill, loadBot, loadFlow, logMessage, paint, type Bot, type Flow, type Media } from "./db.ts";
 import { clampPct, discounted, offerById, offersOf, sendPlans } from "./plans.ts";
 import { brl, esc, sendMedia, tg } from "./tg.ts";
 
@@ -67,15 +67,15 @@ async function sendDownsell(bot: Bot, flow: Flow | null, token: string, lead: An
 }
 
 /** Upsell: oferta única com aceitar/recusar. */
-async function sendUpsell(botId: string, token: string, lead: Any, s: Step) {
+async function sendUpsell(botId: string, flow: Flow | null, token: string, lead: Any, s: Step) {
   const offer = await offerById(s.offer_id);
   if (!offer) return null;
   const ids: number[] = [];
   if (s.media?.length) ids.push(...await sendMedia(token, lead.chat_id, s.media).catch((e) => { console.error("mídia", e.message); return [] as number[]; }));
   const price = discounted(offer.price, clampPct(s.discount));
   const text = fill(s.message || "Quer turbinar seu acesso? <b>{produto}</b> por apenas {valor}:", { nome: esc(lead.first_name ?? ""), produto: esc(offer.name), valor: brl(price) });
-  const kb = [[{ text: s.options.accept_text || `✅ Quero (${brl(price)})`, callback_data: `up:${s.id}:y` }]];
-  if (!s.options.hide_decline) kb.push([{ text: s.options.decline_text || "Não, obrigado", callback_data: `up:${s.id}:n` }]);
+  const kb: Record<string, unknown>[][] = [[paint({ text: s.options.accept_text || `✅ Quero (${brl(price)})`, callback_data: `up:${s.id}:y` }, flow ? colorOf(flow, "accept") : null)]];
+  if (!s.options.hide_decline) kb.push([paint({ text: s.options.decline_text || "Não, obrigado", callback_data: `up:${s.id}:n` }, flow ? colorOf(flow, "decline") : null)]);
   const r = await tg<{ message_id: number }>(token, "sendMessage", { chat_id: lead.chat_id, text, parse_mode: "HTML", reply_markup: { inline_keyboard: kb } });
   await deleteLater(botId, lead.chat_id, [...ids, r.message_id], s);
   return text;
@@ -106,7 +106,7 @@ export async function runQueue() {
       else if (s.kind === "downsell" && (await boughtSince(lead.id, row.created_at) || (s.options.only_pix && !(await hasPix(lead.id))))) status = "pulado";
       else {
         const token = await botToken(bot);
-        const text = s.kind === "downsell" ? await sendDownsell(bot, await loadFlow(bot), token, lead, s) : await sendUpsell(bot.id, token, lead, s);
+        const text = s.kind === "downsell" ? await sendDownsell(bot, await loadFlow(bot), token, lead, s) : await sendUpsell(bot.id, await loadFlow(bot), token, lead, s);
         if (text) { await logMessage(lead.workspace_id, lead.id, "out", text, s.kind); sent++; } else status = "pulado";
       }
     } catch (e) {

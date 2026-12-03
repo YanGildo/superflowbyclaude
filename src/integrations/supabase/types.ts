@@ -618,7 +618,16 @@ export interface TgFlowSettings {
   pix_layout?: "padrao" | "compacto"; pix_show_qr?: boolean; pix_code_separate?: boolean; pix_confirm?: boolean; pix_media?: TgMedia[];
   social_proof?: { enabled?: boolean; messages?: string[] };
   renew_media?: TgMedia[]; expire_action?: "expulsar" | "manter";
+  /** Cor dos botões no Telegram (primary = azul, success = verde, danger = vermelho). */
+  button_colors?: Partial<Record<TgColorKey, TgButtonStyle>> & { plan?: Record<string, TgButtonStyle> };
+  /** Oferta para quem está fora do Brasil. */
+  intl?: { enabled?: boolean; auto?: boolean; button_text?: string; text?: string; media?: TgMedia[]; plans?: TgIntlPlan[] };
+  /** Grupo/canal que recebe os avisos de erro do robô. */
+  alert_group_id?: string | null;
 }
+export type TgButtonStyle = "primary" | "success" | "danger";
+export type TgColorKey = "plans" | "cta" | "pay" | "confirm" | "accept" | "decline" | "links" | "intl";
+export interface TgIntlPlan { name: string; price: number; currency: string; url: string }
 export interface TgStageStats { gerados: number; pagos: number; receita: number }
 export interface TgFlowStats {
   leads: number; vips: number; receita_total: number; starts: number; gerados: number; pagos: number; receita: number;
@@ -651,7 +660,7 @@ export interface TgFlowStep {
   message: string | null; media: TgMedia[]; offer_id: string | null; discount: number;
   options: { only_pix?: boolean; accept_text?: string; decline_text?: string; hide_decline?: boolean; seconds?: number; button_text?: string;
     /** Order bump: etapa (inicial = planos, pack = packs) e se o inicial vale também para packs. */
-    stage?: "inicial" | "pack"; all_stages?: boolean;
+    stage?: "inicial" | "pack" | "upsell" | "downsell"; all_stages?: boolean;
     /** Upsell/downsell: apagar a oferta do chat depois de X horas. */
     delete_hours?: number };
   created_at: string;

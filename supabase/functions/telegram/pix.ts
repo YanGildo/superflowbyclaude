@@ -1,5 +1,5 @@
 // Gera o PIX (no primeiro gateway que funcionar) e manda para o lead com o QR, o copia e cola e o botão "Já paguei".
-import { db, fill, logMessage, SUPABASE_URL, type Bot, type Flow } from "./db.ts";
+import { colorOf, db, fill, logMessage, paint, SUPABASE_URL, type Bot, type Flow } from "./db.ts";
 import type { Payment } from "./deliver.ts";
 import { candidates, chargeWithFallback } from "./gateways.ts";
 import { track } from "./tracking.ts";
@@ -21,7 +21,7 @@ async function socialProof(flow: Flow | null, token: string, chatId: number, lab
 
 export async function sendPix(bot: Bot, flow: Flow | null, token: string, chatId: number, p: Payment, label: string, firstName: string) {
   const s = flow?.settings ?? {};
-  const buttons = { inline_keyboard: [[{ text: "✅ Já paguei", callback_data: `check:${p.id}` }]] };
+  const buttons = { inline_keyboard: [[paint({ text: "✅ Já paguei", callback_data: `check:${p.id}` }, colorOf(flow, "pay"))]] };
   if (s.pix_media?.length) await sendMedia(token, chatId, s.pix_media).catch((e) => console.error("mídia pix", e.message));
   const head = fill(s.pix_text || DEFAULT_PIX, { nome: esc(firstName), plano: esc(label), valor: brl(p.amount) });
   const tail = "Assim que o pagamento cair, eu libero seu acesso aqui. Se demorar, toque em <b>Já paguei</b>.";

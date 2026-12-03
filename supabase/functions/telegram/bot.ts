@@ -1,7 +1,7 @@
 // Webhook do Telegram: /telegram/tg/<bot_id>
 // /start → boas-vindas do fluxo + planos (+ prévia e packs); compra → order bump → PIX; "Já paguei" → consulta o gateway;
 // upsell/downsell → aceitar gera o PIX; bot vira admin num grupo/canal → cadastra; lead bloqueia o bot → marca.
-import { botToken, db, fill, loadBot, loadFlow, loadGateway, logMessage, sameText, webhookSecret, type Bot, type Flow } from "./db.ts";
+import { botToken, colorOf, db, fill, loadBot, loadFlow, loadGateway, logMessage, paint, sameText, webhookSecret, type Bot, type Flow } from "./db.ts";
 import { confirmAndDeliver, type Payment } from "./deliver.ts";
 import { check } from "./gateways.ts";
 import { createPix, sendPix } from "./pix.ts";
@@ -9,6 +9,8 @@ import { clampPct, discounted, offerById, offersOf, sendPlans } from "./plans.ts
 import { bumpOf, markAnswer, runPreview, scheduleDownsells, scheduleUpsell, stepById, stepsOf } from "./steps.ts";
 import { brl, esc, sendMedia, tg } from "./tg.ts";
 import { attachOrigin, track } from "./tracking.ts";
+import { alert } from "./alerts.ts";
+import { intlButton, intlOn, sendIntl } from "./intl.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -37,9 +39,11 @@ async function welcomeExtras(bot: Bot, flow: Flow | null) {
   const preview = (await stepsOf(flow?.id, "preview"))[0];
   if (preview) rows.push([{ text: preview.options.button_text || "👀 Ver prévia", callback_data: `prev:${preview.id}` }]);
   if ((await offersOf(bot, ["pack"])).length) rows.push([{ text: "📦 Packs avulsos", callback_data: "packs" }]);
-  for (const l of (flow?.settings.welcome_links ?? []).filter((x) => x?.text && /^https?:\/\//.test(x.url)).slice(0, 3)) rows.push([{ text: l.text, url: l.url }]);
+  const lc = colorOf(flow, "links");
+  for (const l of (flow?.settings.welcome_links ?? []).filter((x) => x?.text && /^https?:\/\//.test(x.url)).slice(0, 3)) rows.push([paint({ text: l.text, url: l.url }, lc)]);
   const support = (flow?.settings.support ?? "").trim().replace(/^@/, "");
-  if (/^[A-Za-z0-9_]{4,32}$/.test(support)) rows.push([{ text: "💬 Suporte", url: `https://t.me/${support}` }]);
+  if (/^[A-Za-z0-9_]{4,32}$/.test(support)) rows.push([paint({ text: "💬 Suporte", url: `https://t.me/${support}` }, lc)]);
+  if (intlOn(flow)) rows.push([intlButton(flow)]);
   return rows;
 }
 
@@ -50,7 +54,7 @@ async function sendWelcome(bot: Bot, flow: Flow | null, token: string, chatId: n
   const cta = (s.welcome_cta?.text ?? "").trim();
   if (cta) {
     const url = /^https:\/\//.test(s.welcome_cta?.url ?? "") ? s.welcome_cta?.url : undefined;
-    const btn = url ? { text: cta.slice(0, 60), url } : { text: cta.slice(0, 60), callback_data: "plans" };
+    const btn = paint(url ? { text: cta.slice(0, 60), url } : { text: cta.slice(0, 60), callback_data: "plans" }, colorOf(flow, "cta"));
     const r = await tg<Any>(token, "sendMessage", { chat_id: chatId, text: intro, parse_mode: "HTML", reply_markup: { inline_keyboard: [[btn], ...extra] } });
     keep(r.message_id);
     return intro;
@@ -85,6 +89,9 @@ async function onStart(bot: Bot, token: string, msg: Any) {
   if (hours > 0 && ids.length) {
     await db.from("tg_scheduled_deletes").insert({ bot_id: bot.id, chat_id: msg.chat.id, message_ids: ids, due_at: new Date(Date.now() + hours * 3_600_000).toISOString() });
   }
+  // Telegram em outro idioma + oferta internacional automática: manda logo depois das boas-vindas.
+  const lang = String(msg.from?.language_code ?? "");
+  if (flow?.settings.intl?.auto && lang && !lang.startsWith("pt")) await sendIntl(bot, flow, token, msg.chat.id, lead.id).catch((e) => console.error("intl", e.message));
   await scheduleDownsells(bot, lead.id);
 }
 
@@ -100,8 +107,22 @@ async function click(c: Ctx, offerId: string, etapa: string) {
 async function askConfirm(c: Ctx, offer: { id: string; name: string; price: number }) {
   const text = `Você escolheu <b>${esc(offer.name)}</b> por ${brl(offer.price)}. Posso gerar o PIX?`;
   await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: [
-    [{ text: "✅ Sim, gerar o PIX", callback_data: `buy:${offer.id}:ok` }], [{ text: "↩️ Ver outros planos", callback_data: "plans" }],
+    [paint({ text: "✅ Sim, gerar o PIX", callback_data: `buy:${offer.id}:ok` }, colorOf(c.flow, "confirm"))], [{ text: "↩️ Ver outros planos", callback_data: "plans" }],
   ] } });
+  return "";
+}
+
+type Bump = NonNullable<Awaited<ReturnType<typeof bumpOf>>>;
+
+/** Pergunta do order bump antes do PIX ("quer levar também X?"). yes/no = callbacks de cada resposta. */
+async function askBump(c: Ctx, bump: Bump, yes: string, no: string) {
+  if (bump.step.media?.length) await sendMedia(c.token, c.chatId, bump.step.media).catch(() => {});
+  const text = fill(bump.step.message || "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?", { nome: esc(c.cq.from.first_name ?? ""), produto: esc(bump.offer.name), valor: brl(bump.offer.price) });
+  await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: [
+    [paint({ text: bump.step.options.accept_text || `✅ Sim, quero adicionar (+${brl(bump.offer.price)})`, callback_data: yes }, colorOf(c.flow, "accept"))],
+    [paint({ text: bump.step.options.decline_text || "Não, obrigado", callback_data: no }, colorOf(c.flow, "decline"))],
+  ] } });
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, "bump");
   return "";
 }
 
@@ -113,16 +134,7 @@ async function onBuy(c: Ctx, offerId: string, confirmed: boolean) {
   if (!confirmed) await click(c, offer.id, stage);
   if (!confirmed && c.flow?.settings.pix_confirm) return await askConfirm(c, offer);
   const bump = await bumpOf(c.flow?.id, stage);
-  if (bump) {
-    if (bump.step.media?.length) await sendMedia(c.token, c.chatId, bump.step.media).catch(() => {});
-    const text = fill(bump.step.message || "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?", { nome: esc(c.cq.from.first_name ?? ""), produto: esc(bump.offer.name), valor: brl(bump.offer.price) });
-    await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: [
-      [{ text: bump.step.options.accept_text || `✅ Sim, quero adicionar (+${brl(bump.offer.price)})`, callback_data: `bmp:${offer.id}:y` }],
-      [{ text: bump.step.options.decline_text || "Não, obrigado", callback_data: `bmp:${offer.id}:n` }],
-    ] } });
-    await logMessage(c.bot.workspace_id, c.leadId, "out", text, "bump");
-    return "";
-  }
+  if (bump) return await askBump(c, bump, `bmp:${offer.id}:y`, `bmp:${offer.id}:n`);
   return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: Number(offer.price), kind: stage });
 }
 
@@ -141,13 +153,19 @@ async function onRenew(c: Ctx, offerId: string) {
   return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(c.flow?.settings.renew_discount)), kind: "renovacao" });
 }
 
-async function onDownsell(c: Ctx, stepId: string, idx: number) {
+/** Aceitou o downsell. answer = resposta do order bump ("y"/"n"); vazio = ainda não perguntou. */
+async function onDownsell(c: Ctx, stepId: string, idx: number, answer = "") {
   const s = await stepById(stepId);
   const offer = (await offersOf(c.bot))[idx];
   if (!s || !offer) return "Essa oferta não está mais disponível.";
-  await markAnswer(stepId, c.leadId, "aceito");
-  await click(c, offer.id, "downsell");
-  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "downsell", stepId });
+  if (!answer) {
+    await markAnswer(stepId, c.leadId, "aceito");
+    await click(c, offer.id, "downsell");
+    const bump = await bumpOf(c.flow?.id, "downsell");
+    if (bump) return await askBump(c, bump, `bd:${stepId}:${idx}:y`, `bd:${stepId}:${idx}:n`);
+  }
+  const bump = answer === "y" ? await bumpOf(c.flow?.id, "downsell") : null;
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "downsell", stepId, extras: bump ? [bump.offer] : [] });
 }
 
 async function onUpsell(c: Ctx, stepId: string, yes: boolean) {
@@ -162,7 +180,18 @@ async function onUpsell(c: Ctx, stepId: string, yes: boolean) {
   const offer = await offerById(s.offer_id);
   if (!offer) return "Essa oferta não está mais disponível.";
   await click(c, offer.id, "upsell");
+  const bump = await bumpOf(c.flow?.id, "upsell");
+  if (bump) return await askBump(c, bump, `bu:${stepId}:y`, `bu:${stepId}:n`);
   return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "upsell", stepId });
+}
+
+/** Respondeu o order bump depois de aceitar o upsell. */
+async function onUpsellBump(c: Ctx, stepId: string, yes: boolean) {
+  const s = await stepById(stepId);
+  const offer = s ? await offerById(s.offer_id) : null;
+  if (!s || !offer) return "Essa oferta não está mais disponível.";
+  const bump = yes ? await bumpOf(c.flow?.id, "upsell") : null;
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "upsell", stepId, extras: bump ? [bump.offer] : [] });
 }
 
 /** Botão de plano de uma campanha de remarketing (com o desconto da campanha). */
@@ -219,7 +248,10 @@ async function onChatMember(bot: Bot, u: Any) {
   else await db.from("vip_groups").update({ bot_is_admin: false, can_invite: false, can_ban: false, updated_at: row.updated_at }).eq("bot_id", bot.id).eq("chat_id", chat.id);
 }
 
-async function route(c: Ctx, kind: string, a: string, b: string) {
+async function route(c: Ctx, kind: string, a: string, b: string, d = "") {
+  if (kind === "bd" && a) return await onDownsell(c, a, Number(b), d || "n");
+  if (kind === "bu" && a) return await onUpsellBump(c, a, b === "y");
+  if (kind === "intl") return await sendIntl(c.bot, c.flow, c.token, c.chatId, c.leadId);
   if (kind === "buy" && a) return await onBuy(c, a, b === "ok");
   if (kind === "bmp" && a) return await onBump(c, a, b === "y");
   if (kind === "renew" && a) return await onRenew(c, a);
@@ -237,14 +269,15 @@ async function route(c: Ctx, kind: string, a: string, b: string) {
 }
 
 async function onCallback(bot: Bot, token: string, cq: Any) {
-  const [kind, a, b] = String(cq.data ?? "").split(":");
+  const [kind, a, b, d] = String(cq.data ?? "").split(":");
   let answer = "";
   try {
     const chatId = cq.message?.chat?.id ?? cq.from.id;
     const lead = await upsertLead(bot, cq.from, chatId, null);
-    answer = await route({ bot, token, cq, chatId, leadId: lead.id, flow: await loadFlow(bot) }, kind, a, b);
+    answer = await route({ bot, token, cq, chatId, leadId: lead.id, flow: await loadFlow(bot) }, kind, a, b, d);
   } catch (e) {
     console.error("callback", (e as Error).message);
+    await alert(bot, kind === "check" ? "Falha ao conferir um pagamento" : "Falha ao atender um clique (o lead viu \"Não consegui concluir\")", (e as Error).message);
     await db.from("bots").update({ last_error: (e as Error).message.slice(0, 300) }).eq("id", bot.id);
     answer = "Não consegui concluir agora. Tente de novo em instantes.";
   }
@@ -287,6 +320,7 @@ export async function handleTelegram(req: Request, botId: string): Promise<Respo
     else if (u.chat_member) await onMemberJoined(bot, token, u.chat_member);
   } catch (e) {
     console.error("telegram", (e as Error).message);
+    await alert(bot, "Erro ao responder no robô", (e as Error).message);
     await db.from("bots").update({ last_error: (e as Error).message.slice(0, 300) }).eq("id", bot.id);
   }
   return new Response("ok"); // 200 sempre, senão o Telegram fica reenviando

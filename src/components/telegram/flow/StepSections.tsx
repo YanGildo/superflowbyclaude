@@ -20,8 +20,8 @@ const TEXT: Record<TgStepKind, { title: string; help: string; delay: string; var
     delay: "Enviar quantos minutos depois do /start", vars: ["nome", "saudacao"], placeholder: "Vi que você ainda não entrou 👀 Liberei {nome} um desconto especial:", max: 20 },
   upsell: { title: "Upsell", help: "Depois que a pessoa paga, o robô oferece um produto a mais. Se recusar, vai para a próxima sequência; se pagar, também.",
     delay: "Enviar quantos minutos depois da compra", vars: ["nome", "produto", "valor", "saudacao"], placeholder: "👑 Torne seu acesso vitalício: <b>{produto}</b> por apenas {valor}", max: 20 },
-  bump: { title: "Order bump", help: "Logo depois de escolher o plano e antes de gerar o PIX, o robô pergunta se a pessoa quer adicionar um produto. Se aceitar, vem tudo num PIX só. Dá para ter um para os planos e outro para os packs.",
-    delay: "", vars: ["nome", "produto", "valor"], placeholder: "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?", max: 2 },
+  bump: { title: "Order bump", help: "Logo depois de escolher o plano e antes de gerar o PIX, o robô pergunta se a pessoa quer adicionar um produto. Se aceitar, vem tudo num PIX só. Dá para ter um para cada etapa: planos, packs, upsell e downsell.",
+    delay: "", vars: ["nome", "produto", "valor"], placeholder: "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?", max: 4 },
   preview: { title: "Prévias que somem", help: "No /start aparece um botão de prévia (1 uso por pessoa). As mídias chegam protegidas (sem salvar/encaminhar), somem depois de alguns segundos e no lugar entram os planos.",
     delay: "", vars: ["nome"], placeholder: "A prévia acabou 👀 Quer ver tudo? Escolha seu plano:", max: 1 },
 };
@@ -93,11 +93,11 @@ function BumpFields({ d, opt }: FieldProps) {
   return (
     <div className="flex flex-wrap items-center gap-4 text-sm">
       <label className="flex items-center gap-2">Aparece ao comprar
-        <select value={stage} onChange={(e) => opt({ stage: e.target.value as "inicial" | "pack" })} className="h-9 rounded-md border bg-background px-2">
-          <option value="inicial">um plano</option><option value="pack">um pack</option>
+        <select value={stage} onChange={(e) => opt({ stage: e.target.value as NonNullable<TgFlowStep["options"]["stage"]> })} className="h-9 rounded-md border bg-background px-2">
+          <option value="inicial">um plano</option><option value="pack">um pack</option><option value="upsell">o upsell (depois de aceitar)</option><option value="downsell">o downsell (depois de aceitar)</option>
         </select>
       </label>
-      {stage === "inicial" && <label className="flex items-center gap-2"><Switch checked={!!d.options?.all_stages} onCheckedChange={(c) => opt({ all_stages: c })} />Usar este também nos packs (se não tiver um próprio)</label>}
+      {stage === "inicial" && <label className="flex items-center gap-2"><Switch checked={!!d.options?.all_stages} onCheckedChange={(c) => opt({ all_stages: c })} />Usar este também nos packs, upsell e downsell que não tiverem um próprio</label>}
     </div>
   );
 }
@@ -126,8 +126,9 @@ function KindFields({ kind, d, set }: { kind: TgStepKind; d: Draft; set: (p: Dra
   );
 }
 
+const BUMP_STAGE: Record<string, string> = { inicial: "planos", pack: "packs", upsell: "upsell", downsell: "downsell" };
 const titleOf = (kind: TgStepKind, d: Draft, index: number) =>
-  kind === "bump" ? `Order bump · ${d.options?.stage === "pack" ? "packs" : "planos"}` : TEXT[kind].max > 1 ? `Sequência ${index + 1}` : TEXT[kind].title;
+  kind === "bump" ? `Order bump · ${BUMP_STAGE[d.options?.stage ?? "inicial"]}` : TEXT[kind].max > 1 ? `Sequência ${index + 1}` : TEXT[kind].title;
 
 function StepCard({ flow, step, kind, index, wsId }: { flow: TgFlow; step: TgFlowStep; kind: TgStepKind; index: number; wsId: string }) {
   const [d, setD] = useState<Draft>(step);

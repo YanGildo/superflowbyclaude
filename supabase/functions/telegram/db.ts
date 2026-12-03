@@ -86,7 +86,18 @@ export type FlowSettings = {
   social_proof?: { enabled?: boolean; messages?: string[] };
   /** Assinatura: mídias no aviso de renovação; ao vencer: "expulsar" (tira do grupo) ou "manter" (só marca como vencido). */
   renew_media?: Media[]; expire_action?: "expulsar" | "manter";
+  /** Cor dos botões (Telegram: primary = azul, success = verde, danger = vermelho). plan = cor de cada plano (id → cor). */
+  button_colors?: Partial<Record<ColorKey, Style>> & { plan?: Record<string, Style> };
+  /** Oferta para quem está fora do Brasil: botão no /start (e automático para Telegram em outro idioma), texto e planos com link de pagamento. */
+  intl?: { enabled?: boolean; auto?: boolean; button_text?: string; text?: string; media?: Media[]; plans?: { name: string; price: number; currency: string; url: string }[] };
+  /** Grupo/canal (vip_groups.id) que recebe os avisos de erro do robô. */
+  alert_group_id?: string | null;
 };
+export type Style = "primary" | "success" | "danger";
+export type ColorKey = "plans" | "cta" | "pay" | "confirm" | "accept" | "decline" | "links" | "intl";
+/** Põe a cor no botão (se tiver). */
+export const paint = <T extends Record<string, unknown>>(b: T, s?: Style | null) => (s ? { ...b, style: s } : b);
+export const colorOf = (flow: { settings: FlowSettings } | null | undefined, key: ColorKey) => flow?.settings.button_colors?.[key] ?? null;
 export type Flow = { id: string; name: string; settings: FlowSettings };
 
 export async function loadFlow(bot: Bot & { default_flow_id?: string | null }): Promise<Flow | null> {
