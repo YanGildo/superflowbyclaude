@@ -28,7 +28,9 @@ export interface PixOrder {
 /** Cria a cobrança (ou reaproveita um PIX igual gerado há menos de 20 min) e manda para o lead. */
 export async function createPix(bot: Bot, flow: Flow | null, token: string, chatId: number, leadId: string, from: { first_name?: string; last_name?: string }, o: PixOrder) {
   const extras = o.extras ?? [];
-  const total = Math.round((o.amount + extras.reduce((s, x) => s + Number(x.price), 0)) * 100) / 100;
+  // Preço único por cliente: soma de 1 a 9 centavos fixos por lead (cada PIX fica com um valor só daquele cliente).
+  const cents = flow?.settings.price_variation ? (parseInt(leadId.replace(/-/g, "").slice(-6), 16) % 9) + 1 : 0;
+  const total = Math.round((o.amount + extras.reduce((s, x) => s + Number(x.price), 0)) * 100 + cents) / 100;
   const label = [o.offer.name, ...extras.map((x) => x.name)].join(" + ");
   const since = new Date(Date.now() - 20 * 60_000).toISOString();
   const { data: recent } = await db.from("payments").select("*").eq("lead_id", leadId).eq("offer_id", o.offer.id).eq("kind", o.kind)

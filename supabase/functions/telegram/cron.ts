@@ -5,6 +5,19 @@ import { clampPct, sendPlans } from "./plans.ts";
 import { runCampaigns, runGroupPosts } from "./remarketing.ts";
 import { runQueue } from "./steps.ts";
 import { runWebhooks } from "./webhooks.ts";
+
+/** Apaga do chat as mensagens que passaram do prazo (boas-vindas com "apagar depois de um tempo"). */
+async function runDeletes() {
+  const { data } = await db.from("tg_scheduled_deletes").select("id,bot_id,chat_id,message_ids").eq("done", false).lte("due_at", new Date().toISOString()).limit(100);
+  let n = 0;
+  for (const r of (data ?? []) as Any[]) {
+    const bot = await loadBot(r.bot_id);
+    const token = bot ? await botToken(bot).catch(() => "") : "";
+    if (token) await tg(token, "deleteMessages", { chat_id: r.chat_id, message_ids: r.message_ids }).then(() => n++, (e) => console.error("apagar", (e as Error).message));
+    await db.from("tg_scheduled_deletes").update({ done: true }).eq("id", r.id);
+  }
+  return n;
+}
 import { esc, tg } from "./tg.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -127,6 +140,6 @@ export async function handleCron(req: Request): Promise<Response> {
   ctxCache.clear();
   // A fila (downsell/upsell) roda a cada minuto; o resto a cada 10 minutos.
   const tenth = new Date().getUTCMinutes() % 10 === 0 || req.headers.get("x-cron-all") === "1";
-  const out = { etapas: await runQueue(), remarketing: await runCampaigns(), posts: await runGroupPosts(), webhooks: await runWebhooks(), ...(tenth ? { avisos: await notices(), removidos: await expire(), pix_expirados: await stalePix() } : {}) };
+  const out = { etapas: await runQueue(), remarketing: await runCampaigns(), posts: await runGroupPosts(), webhooks: await runWebhooks(), apagadas: await runDeletes(), ...(tenth ? { avisos: await notices(), removidos: await expire(), pix_expirados: await stalePix() } : {}) };
   return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } });
 }

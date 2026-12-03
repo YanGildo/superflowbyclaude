@@ -38,6 +38,8 @@ async function welcomeExtras(bot: Bot, flow: Flow | null) {
   if (preview) rows.push([{ text: preview.options.button_text || "👀 Ver prévia", callback_data: `prev:${preview.id}` }]);
   if ((await offersOf(bot, ["pack"])).length) rows.push([{ text: "📦 Packs avulsos", callback_data: "packs" }]);
   for (const l of (flow?.settings.welcome_links ?? []).filter((x) => x?.text && /^https?:\/\//.test(x.url)).slice(0, 3)) rows.push([{ text: l.text, url: l.url }]);
+  const support = (flow?.settings.support ?? "").trim().replace(/^@/, "");
+  if (/^[A-Za-z0-9_]{4,32}$/.test(support)) rows.push([{ text: "💬 Suporte", url: `https://t.me/${support}` }]);
   return rows;
 }
 
@@ -51,11 +53,17 @@ async function onStart(bot: Bot, token: string, msg: Any) {
   const flow = await loadFlow(bot);
   const raw = flow?.settings.welcome_text || bot.welcome_text || DEFAULT_WELCOME;
   const intro = fill(raw, { nome: esc(msg.from.first_name ?? ""), "bot.nome": esc(bot.name), "bot.username": bot.username ?? "" });
+  const ids: number[] = [];
   if (flow?.settings.welcome_media?.length) {
-    await sendMedia(token, msg.chat.id, flow.settings.welcome_media).catch((e) => console.error("mídia", e.message));
+    ids.push(...await sendMedia(token, msg.chat.id, flow.settings.welcome_media).catch((e) => { console.error("mídia", e.message); return [] as number[]; }));
   }
-  const sent = await sendPlans(bot, flow, token, msg.chat.id, intro, { extra: await welcomeExtras(bot, flow) });
+  const sent = await sendPlans(bot, flow, token, msg.chat.id, intro, { extra: await welcomeExtras(bot, flow), sent: (id) => ids.push(id) });
   await logMessage(bot.workspace_id, lead.id, "out", sent);
+  // Apagar as boas-vindas depois de um tempo (máx. 48 h: o Telegram não deixa apagar depois disso).
+  const hours = Math.min(47.9, Math.max(0, Number(flow?.settings.welcome_delete_hours ?? 0)));
+  if (hours > 0 && ids.length) {
+    await db.from("tg_scheduled_deletes").insert({ bot_id: bot.id, chat_id: msg.chat.id, message_ids: ids, due_at: new Date(Date.now() + hours * 3_600_000).toISOString() });
+  }
   await scheduleDownsells(bot, lead.id);
 }
 

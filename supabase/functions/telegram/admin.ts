@@ -160,9 +160,12 @@ async function sendToLead(auth: string, b: Any) {
 
 export async function handleAdmin(req: Request): Promise<Response> {
   const auth = req.headers.get("authorization") ?? "";
-  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", ...CORS } });
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", ...corsFor(req) } });
   const { data: who } = await asUser(auth).auth.getUser();
   if (!who?.user) return json({ error: "Faça login de novo." }, 401);
+  // Limite: 60 ações por minuto por pessoa.
+  const { data: okRate } = await db.rpc("rate_ok", { _key: `admin:${who.user.id}`, _max: 60, _secs: 60 });
+  if (okRate === false) return json({ error: "Muitas ações seguidas. Espere um minuto e tente de novo." }, 429);
   const b: Any = await req.json().catch(() => ({}));
   try {
     if (b.action === "send_message") return json(await sendToLead(auth, b));
@@ -184,12 +187,32 @@ export async function handleAdmin(req: Request): Promise<Response> {
     if (b.action === "test_gateway") return json(await testGateway(b));
     throw new Error("Ação desconhecida.");
   } catch (e) {
-    return json({ error: (e as Error).message }, 400);
+    return json({ error: publicMessage(e) }, 400);
   }
 }
 
-export const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+/** Só o site do Superflow (e as prévias da Vercel) pode chamar o painel pelo navegador. Outros endereços: ALLOWED_ORIGINS (separados por vírgula). */
+const EXTRA = (Deno.env.get("ALLOWED_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+export function allowedOrigin(origin: string | null) {
+  if (!origin) return null;
+  if (EXTRA.includes(origin)) return origin;
+  if (/^https:\/\/superflowbyclaude(-[a-z0-9-]+)?\.vercel\.app$/.test(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return null;
+}
+export function corsFor(req: Request): Record<string, string> {
+  const o = allowedOrigin(req.headers.get("origin"));
+  return {
+    ...(o ? { "Access-Control-Allow-Origin": o } : {}), Vary: "Origin",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+  };
+}
+
+/** Erros do banco/servidor não vão crus para a tela (podem mostrar nomes internos). */
+const INTERNAL = /violates|relation |column |syntax error|duplicate key|permission denied for|function .* does not exist|null value in|invalid input syntax|JWT|PGRST/i;
+export function publicMessage(e: unknown) {
+  const m = (e as Error)?.message ?? "Erro";
+  if (INTERNAL.test(m)) { console.error("interno", m); return "Não consegui concluir agora. Tente de novo em instantes."; }
+  return m;
+}

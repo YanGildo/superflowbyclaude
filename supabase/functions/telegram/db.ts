@@ -68,6 +68,12 @@ export type FlowSettings = {
   pix_text?: string; paid_text?: string;
   renew_days?: number[]; renew_text?: string; expire_text?: string; renew_discount?: number; kick_on_expire?: boolean;
   support?: string;
+  /** Apagar as boas-vindas do chat depois de X horas (0 = não apaga; máx. 48). */
+  welcome_delete_hours?: number;
+  /** Grupo/canal (vip_groups.id) que recebe o aviso de cada venda. */
+  notify_group_id?: string | null;
+  /** Preço único por cliente (soma alguns centavos fixos por lead), contra golpe de comprovante. */
+  price_variation?: boolean;
 };
 export type Flow = { id: string; name: string; settings: FlowSettings };
 

@@ -4,18 +4,25 @@
 //   POST /telegram/admin             ações do painel (só logado + admin do espaço)
 //   POST /telegram/cron              agendador: renovação, expulsão, PIX expirado (senha do cofre)
 // Tokens e chaves ficam no cofre (Vault). Nada disso vai para o navegador.
-import { CORS, handleAdmin } from "./admin.ts";
+import { corsFor, handleAdmin } from "./admin.ts";
+import { db } from "./db.ts";
 import { handleTelegram } from "./bot.ts";
 import { handlePay } from "./pay.ts";
 import { handleCron } from "./cron.ts";
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsFor(req) });
   if (req.method !== "POST") return new Response("ok");
   const parts = new URL(req.url).pathname.split("/").filter(Boolean);
   const i = parts.indexOf("telegram");
   const [route, id] = parts.slice(i + 1);
   const uuid = /^[0-9a-f-]{36}$/i.test(id ?? "");
+  // Limite de avisos de pagamento por IP (120/min): segura robôs tentando adivinhar ou sobrecarregar.
+  if (route === "pay") {
+    const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "sem-ip";
+    const { data: ok } = await db.rpc("rate_ok", { _key: `pay:${ip}`, _max: 120, _secs: 60 });
+    if (ok === false) return new Response("muitos pedidos", { status: 429 });
+  }
   try {
     if (route === "tg" && uuid) return await handleTelegram(req, id);
     if (route === "pay" && uuid) return await handlePay(req, id);

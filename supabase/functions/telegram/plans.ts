@@ -29,11 +29,12 @@ export const clampPct = (n: unknown) => Math.min(90, Math.max(0, Number(n ?? 0) 
 type Btn = { text: string; callback_data?: string; url?: string };
 /** Lista de planos com botões. `cb(i, offer)` monta o callback de cada botão. */
 export async function sendPlans(bot: Bot, flow: Flow | null, token: string, chatId: number, intro: string, opts: {
-  pct?: number; cb?: (i: number, o: Offer) => string; extra?: Btn[][]; offers?: Offer[];
+  pct?: number; cb?: (i: number, o: Offer) => string; extra?: Btn[][]; offers?: Offer[]; sent?: (messageId: number) => void;
 } = {}) {
   const offers = opts.offers ?? await offersOf(bot);
   if (!offers.length) {
-    await tg(token, "sendMessage", { chat_id: chatId, text: `${intro}\n\n(Nenhum plano disponível no momento.)`, parse_mode: "HTML" });
+    const r = await tg<{ message_id: number }>(token, "sendMessage", { chat_id: chatId, text: `${intro}\n\n(Nenhum plano disponível no momento.)`, parse_mode: "HTML" });
+    opts.sent?.(r.message_id);
     return intro;
   }
   const pct = clampPct(opts.pct);
@@ -44,13 +45,14 @@ export async function sendPlans(bot: Bot, flow: Flow | null, token: string, chat
     return `• <b>${esc(o.name)}</b> — ${was}${brl(now)} (${period(o.access_days)})${o.description ? `\n  ${esc(o.description)}` : ""}`;
   });
   const text = `${intro}\n\n${lines.join("\n")}`;
-  await tg(token, "sendMessage", {
+  const r = await tg<{ message_id: number }>(token, "sendMessage", {
     chat_id: chatId, text, parse_mode: "HTML",
     reply_markup: { inline_keyboard: [
       ...offers.map((o, i) => [{ text: `${o.name} · ${brl(discounted(o.price, pct))}`, callback_data: cb(i, o) }]),
       ...(opts.extra ?? []),
     ] },
   });
+  opts.sent?.(r.message_id);
   void flow;
   return text;
 }
