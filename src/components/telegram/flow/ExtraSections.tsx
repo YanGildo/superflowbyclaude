@@ -64,29 +64,54 @@ export function WelcomeDeleteCard({ s, set }: SectionProps) {
 const planButtons = (flow: TgFlow, offers: ReturnType<typeof useOffers>["data"]) =>
   (offers ?? []).filter((o) => o.flow_id === flow.id && (o.role ?? "plano") === "plano" && o.active).map((o) => `${o.name} — ${brl(o.price)}`);
 
-/** Prévia ao vivo do /start. */
+const extraButtons = (s: SectionProps["s"]) => [...(s.welcome_links ?? []).filter((l) => l.text).map((l) => `🔗 ${l.text}`), ...(s.support ? ["💬 Suporte"] : [])];
+const Muted = ({ children }: { children: string }) => <span className="text-white/50">{children}</span>;
+const Txt = ({ v, empty }: { v?: string; empty: string }) => (v ? <TgText text={fillSample(v)} /> : <Muted>{empty}</Muted>);
+
+/** Prévia ao vivo do /start (normal, com CTA ou com os planos numa 2ª mensagem). */
 export function WelcomePreview({ s, flow }: SectionProps & { flow: TgFlow }) {
   const offers = useOffers().data;
-  const btns = [...planButtons(flow, offers), ...(s.welcome_links ?? []).filter((l) => l.text).map((l) => `🔗 ${l.text}`), ...(s.support ? ["💬 Suporte"] : [])];
+  const found = planButtons(flow, offers);
+  const plans = found.length ? found : ["(seus planos aparecem aqui)"];
+  const extra = extraButtons(s);
+  const cta = s.welcome_cta?.text;
+  const split = s.welcome_split && !cta;
   return (
     <TelegramPreview>
       <div className="self-end rounded-2xl rounded-br-md bg-[#2b5278] px-3 py-1.5 text-[13px] text-white">/start</div>
       <MediaBubble media={s.welcome_media ?? []} />
-      <Bubble>{s.welcome_text ? <TgText text={fillSample(s.welcome_text)} /> : <span className="text-white/50">Escreva a mensagem de boas-vindas…</span>}</Bubble>
-      <Buttons rows={btns.length ? btns : ["(seus planos aparecem aqui)"]} />
+      <Bubble><Txt v={s.welcome_text} empty="Escreva a mensagem de boas-vindas…" /></Bubble>
+      {cta ? <Buttons rows={[cta, ...extra]} /> : !split && <Buttons rows={[...plans, ...extra]} />}
+      {(split || cta) && <>
+        {cta && <div className="self-center py-1 text-[10px] text-white/40">depois de tocar no botão</div>}
+        <Bubble><Txt v={s.welcome_split_text} empty="👇 Escolha seu plano:" /></Bubble>
+        <Buttons rows={[...plans, ...extra]} />
+      </>}
     </TelegramPreview>
   );
 }
 
-/** Prévia ao vivo do PIX e do pagamento aprovado. */
+const CODE = "00020126...5204000053039865802BR";
+
+/** Prévia ao vivo do PIX (padrão ou compacto) e do pagamento aprovado. */
 export function PaymentPreview({ s }: SectionProps) {
+  const qr = s.pix_show_qr !== false;
+  const compact = s.pix_layout === "compacto" && qr;
+  const proof = s.social_proof?.enabled ? (s.social_proof.messages ?? []).find((m) => m.trim()) : undefined;
   return (
     <TelegramPreview>
-      <div className="grid aspect-square w-32 place-items-center rounded-xl bg-white text-[10px] text-black">QR Code</div>
-      <Bubble>{s.pix_text ? <TgText text={fillSample(s.pix_text)} /> : <span className="text-white/50">Texto do PIX…</span>}</Bubble>
-      <Bubble className="font-mono text-[11px]">00020126...5204000053039865802BR</Bubble>
-      <Buttons rows={["✅ Já paguei"]} />
-      <Bubble className="mt-3">{s.paid_text ? <TgText text={fillSample(s.paid_text)} /> : <span className="text-white/50">Texto do pagamento aprovado…</span>}</Bubble>
+      <MediaBubble media={s.pix_media ?? []} />
+      {qr && <div className="grid aspect-square w-32 place-items-center rounded-xl bg-white text-[10px] text-black">QR Code</div>}
+      {compact ? (<>
+        <Bubble><Txt v={s.pix_text} empty="Texto do PIX…" />{"\n\n"}<span className="font-mono text-[11px]">{CODE}</span></Bubble>
+        <Buttons rows={["✅ Já paguei"]} />
+      </>) : (<>
+        <Bubble><Txt v={s.pix_text} empty="Texto do PIX…" />{!s.pix_code_separate && <>{"\n\n"}<span className="font-mono text-[11px]">{CODE}</span></>}</Bubble>
+        {s.pix_code_separate && <Bubble className="font-mono text-[11px]">{CODE}</Bubble>}
+        <Buttons rows={["✅ Já paguei"]} />
+      </>)}
+      {proof && <Bubble><TgText text={fillSample(proof)} /></Bubble>}
+      <Bubble className="mt-3"><Txt v={s.paid_text} empty="Texto do pagamento aprovado…" /></Bubble>
       <Buttons rows={["🔓 Entrar no VIP Mensal"]} />
     </TelegramPreview>
   );

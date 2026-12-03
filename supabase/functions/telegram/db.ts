@@ -74,6 +74,18 @@ export type FlowSettings = {
   notify_group_id?: string | null;
   /** Preço único por cliente (soma alguns centavos fixos por lead), contra golpe de comprovante. */
   price_variation?: boolean;
+  /** Botões dos planos numa 2ª mensagem (depois do texto de boas-vindas). */
+  welcome_split?: boolean; welcome_split_text?: string;
+  /** Botão de chamada: em vez dos planos, mostra 1 botão; ao tocar, abre os planos (ou um link). */
+  welcome_cta?: { text?: string; url?: string };
+  /** Entrega padrão: usada quando o plano não libera grupo nem tem entrega própria. */
+  default_delivery?: { text?: string; media?: Media[] };
+  /** Pagamento: layout compacto (QR + código numa mensagem só), sem QR, código separado, confirmar plano antes do PIX, mídias do PIX. */
+  pix_layout?: "padrao" | "compacto"; pix_show_qr?: boolean; pix_code_separate?: boolean; pix_confirm?: boolean; pix_media?: Media[];
+  /** Prova social: depois do PIX, manda uma destas mensagens (sorteada). */
+  social_proof?: { enabled?: boolean; messages?: string[] };
+  /** Assinatura: mídias no aviso de renovação; ao vencer: "expulsar" (tira do grupo) ou "manter" (só marca como vencido). */
+  renew_media?: Media[]; expire_action?: "expulsar" | "manter";
 };
 export type Flow = { id: string; name: string; settings: FlowSettings };
 

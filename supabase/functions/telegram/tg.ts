@@ -17,11 +17,12 @@ export async function tg<T = any>(token: string, method: string, payload: Record
 }
 
 /** Manda a imagem do QR Code do PIX (gerada aqui, sem serviço externo). */
-export async function sendQr(token: string, chatId: number, code: string, caption: string) {
+export async function sendQr(token: string, chatId: number, code: string, caption: string, extra: Record<string, unknown> = {}) {
   const png: Uint8Array = await QRCode.toBuffer(code, { type: "png", width: 480, margin: 2 });
   const form = new FormData();
   form.append("chat_id", String(chatId));
   form.append("caption", caption);
+  for (const [k, v] of Object.entries(extra)) form.append(k, typeof v === "string" ? v : JSON.stringify(v));
   form.append("photo", new Blob([new Uint8Array(png)], { type: "image/png" }), "pix.png");
   const r = await fetch(`${API}/bot${token}/sendPhoto`, { method: "POST", body: form });
   const b = await r.json().catch(() => ({}));

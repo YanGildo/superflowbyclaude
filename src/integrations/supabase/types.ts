@@ -609,6 +609,15 @@ export interface TgFlowSettings {
   notify_group_id?: string | null;
   /** Preço único por cliente (anti-golpe de comprovante). */
   price_variation?: boolean;
+  /** Botões dos planos numa 2ª mensagem. */
+  welcome_split?: boolean; welcome_split_text?: string;
+  /** Botão de chamada no lugar dos planos (abre os planos ou um link). */
+  welcome_cta?: { text?: string; url?: string };
+  /** Entrega padrão (quando o plano não libera grupo nem tem entrega própria). */
+  default_delivery?: { text?: string; media?: TgMedia[] };
+  pix_layout?: "padrao" | "compacto"; pix_show_qr?: boolean; pix_code_separate?: boolean; pix_confirm?: boolean; pix_media?: TgMedia[];
+  social_proof?: { enabled?: boolean; messages?: string[] };
+  renew_media?: TgMedia[]; expire_action?: "expulsar" | "manter";
 }
 export interface TgStageStats { gerados: number; pagos: number; receita: number }
 export interface TgFlowStats {
@@ -640,7 +649,11 @@ export type TgStepKind = "upsell" | "downsell" | "bump" | "preview";
 export interface TgFlowStep {
   id: string; workspace_id: string; flow_id: string; kind: TgStepKind; position: number; enabled: boolean; delay_min: number;
   message: string | null; media: TgMedia[]; offer_id: string | null; discount: number;
-  options: { only_pix?: boolean; accept_text?: string; decline_text?: string; hide_decline?: boolean; seconds?: number; button_text?: string };
+  options: { only_pix?: boolean; accept_text?: string; decline_text?: string; hide_decline?: boolean; seconds?: number; button_text?: string;
+    /** Order bump: etapa (inicial = planos, pack = packs) e se o inicial vale também para packs. */
+    stage?: "inicial" | "pack"; all_stages?: boolean;
+    /** Upsell/downsell: apagar a oferta do chat depois de X horas. */
+    delete_hours?: number };
   created_at: string;
 }
 

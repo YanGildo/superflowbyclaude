@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
-import { ImagePlus, Link2, Loader2, Music, Trash2, Video } from "lucide-react";
+import { ImagePlus, Link2, Loader2, Maximize2, Minimize2, Music, Play, Trash2, Video } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +45,8 @@ export function MessageField({ id, label, value, onChange, vars, placeholder, ro
             <button key={f.tag} type="button" title={f.title} aria-label={f.title} onClick={() => edit(`<${f.tag}>`, `</${f.tag}>`)}
               className={`grid h-7 min-w-7 place-items-center rounded px-1.5 text-xs hover:bg-background ${f.cls ?? ""}`}>{f.label}</button>
           ))}
+          <button type="button" title="Link (texto que abre um site)" aria-label="Link" onClick={() => edit('<a href="https://">', "</a>")}
+            className="grid h-7 min-w-7 place-items-center rounded px-1.5 text-xs hover:bg-background"><Link2 className="size-3.5" /></button>
           <span className="ml-auto self-center pr-1 text-[11px] text-muted-foreground">{value.length}/4000</span>
         </div>
         <Textarea id={id} ref={ref} rows={rows} value={value} onChange={(e) => onChange(e.target.value.slice(0, 4000))} placeholder={placeholder} className="rounded-none border-0 focus-visible:ring-0" />
@@ -59,22 +62,34 @@ export function MessageField({ id, label, value, onChange, vars, placeholder, ro
 const typeOf = (f: File): TgMedia["type"] => (f.type.startsWith("video") ? "video" : f.type.startsWith("audio") ? "audio" : "photo");
 const ICON = { photo: ImagePlus, video: Video, audio: Music };
 
-/** Miniatura da mídia (foto, primeiro quadro do vídeo ou ícone do áudio) com tipo e remover. */
-function MediaTile({ m, onType, onRemove }: { m: TgMedia; onType: (t: TgMedia["type"]) => void; onRemove: () => void }) {
+const TYPE_LABEL = { photo: "Imagem", video: "Vídeo", audio: "Áudio" };
+
+function MediaView({ m, big }: { m: TgMedia; big: boolean }) {
   const I = ICON[m.type];
+  if (m.type === "photo") return <img src={m.url} alt="" className={cn("w-full", big ? "max-h-[70vh] object-contain" : "h-full object-cover")} />;
+  if (m.type === "video") return <video src={m.url} muted={!big} controls={big} playsInline preload="metadata" className={cn("w-full", big ? "max-h-[70vh] bg-black object-contain" : "h-full object-cover")} />;
+  return big ? <audio src={m.url} controls className="w-full p-3" /> : <div className="grid h-full place-items-center"><I className="size-10 text-muted-foreground" /></div>;
+}
+
+/** Miniatura grande da mídia; tocar abre em tamanho real ali mesmo (vídeo e áudio tocam). */
+function MediaTile({ m, onType, onRemove }: { m: TgMedia; onType: (t: TgMedia["type"]) => void; onRemove: () => void }) {
+  const [big, setBig] = useState(false);
   return (
-    <figure className="group relative overflow-hidden rounded-lg border bg-muted/40">
-      <div className="aspect-[4/5]">
-        {m.type === "photo" && <img src={m.url} alt="" className="h-full w-full object-cover" />}
-        {m.type === "video" && <video src={m.url} muted playsInline preload="metadata" className="h-full w-full object-cover" />}
-        {m.type === "audio" && <div className="grid h-full place-items-center"><I className="size-8 text-muted-foreground" /></div>}
+    <figure className={cn("group relative overflow-hidden rounded-lg border bg-muted/40", big && "col-span-full")}>
+      <button type="button" onClick={() => setBig(!big)} aria-label={big ? "Diminuir mídia" : "Ver mídia em tamanho grande"} className={cn("block w-full", !big && "aspect-video")}>
+        <MediaView m={m} big={big} />
+        {!big && m.type === "video" && <span className="absolute inset-0 grid place-items-center"><span className="grid size-11 place-items-center rounded-full bg-black/60 text-white"><Play className="size-5" /></span></span>}
+      </button>
+      <span className="absolute left-1.5 top-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{TYPE_LABEL[m.type]}</span>
+      <div className="absolute right-1.5 top-1.5 flex gap-1">
+        <Button type="button" size="icon" variant="secondary" className="size-7" aria-label={big ? "Diminuir" : "Ampliar"} onClick={() => setBig(!big)}>{big ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}</Button>
+        <Button type="button" size="icon" variant="secondary" className="size-7" aria-label="Remover mídia" onClick={onRemove}><Trash2 className="size-3.5" /></Button>
       </div>
-      <span className="absolute left-1.5 top-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{m.type === "photo" ? "Imagem" : m.type === "video" ? "Vídeo" : "Áudio"}</span>
-      <Button type="button" size="icon" variant="secondary" className="absolute right-1.5 top-1.5 size-7" aria-label="Remover mídia" onClick={onRemove}><Trash2 className="size-3.5" /></Button>
-      <figcaption className="border-t bg-card p-1">
-        <select aria-label="Tipo da mídia" value={m.type} onChange={(e) => onType(e.target.value as TgMedia["type"])} className="h-7 w-full rounded border bg-background px-1 text-xs">
+      <figcaption className="flex items-center gap-2 border-t bg-card p-1.5">
+        <select aria-label="Tipo da mídia" value={m.type} onChange={(e) => onType(e.target.value as TgMedia["type"])} className="h-7 rounded border bg-background px-1 text-xs">
           <option value="photo">Imagem</option><option value="video">Vídeo</option><option value="audio">Áudio</option>
         </select>
+        <a href={m.url} target="_blank" rel="noreferrer" className="ml-auto truncate text-[11px] text-muted-foreground hover:underline">abrir original</a>
       </figcaption>
     </figure>
   );
@@ -102,7 +117,7 @@ export function MediaList({ wsId, value, onChange }: { wsId: string; value: TgMe
     <div className="space-y-2">
       <Label>Mídias ({value.length}/3)</Label>
       {value.length > 0 && (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
           {value.map((m, i) => <MediaTile key={m.url + i} m={m} onType={(t) => onChange(value.map((x, j) => (j === i ? { ...x, type: t } : x)))} onRemove={() => onChange(value.filter((_, j) => j !== i))} />)}
         </div>
       )}

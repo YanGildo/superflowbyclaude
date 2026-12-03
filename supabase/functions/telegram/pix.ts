@@ -4,21 +4,51 @@ import type { Payment } from "./deliver.ts";
 import { candidates, chargeWithFallback } from "./gateways.ts";
 import { track } from "./tracking.ts";
 import type { Offer } from "./plans.ts";
-import { brl, esc, sendQr, tg } from "./tg.ts";
+import { brl, esc, sendMedia, sendQr, tg } from "./tg.ts";
 
 const DEFAULT_PIX = "💸 <b>{plano}</b> — {valor}\n\nCopie o código abaixo e pague no app do seu banco (PIX copia e cola):";
 
+const NAMES = ["Lucas", "Ana", "Pedro", "Julia", "Rafael", "Bruna", "Gabriel", "Camila", "Mateus", "Larissa", "Felipe", "Beatriz"];
+
+/** Prova social: uma das mensagens cadastradas, sorteada ({nome} vira um nome qualquer). */
+async function socialProof(flow: Flow | null, token: string, chatId: number, label: string) {
+  const sp = flow?.settings.social_proof;
+  const list = (sp?.messages ?? []).map((m) => m.trim()).filter(Boolean);
+  if (!sp?.enabled || !list.length) return;
+  const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+  await tg(token, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: fill(pick(list), { nome: pick(NAMES), plano: esc(label) }) }).catch(() => {});
+}
+
 export async function sendPix(bot: Bot, flow: Flow | null, token: string, chatId: number, p: Payment, label: string, firstName: string) {
+  const s = flow?.settings ?? {};
   const buttons = { inline_keyboard: [[{ text: "✅ Já paguei", callback_data: `check:${p.id}` }]] };
-  if (p.pix_code) {
-    await sendQr(token, chatId, p.pix_code, `PIX de ${brl(p.amount)} — ${label}`).catch((e) => console.error("qr", e.message));
+  if (s.pix_media?.length) await sendMedia(token, chatId, s.pix_media).catch((e) => console.error("mídia pix", e.message));
+  const head = fill(s.pix_text || DEFAULT_PIX, { nome: esc(firstName), plano: esc(label), valor: brl(p.amount) });
+  const tail = "Assim que o pagamento cair, eu libero seu acesso aqui. Se demorar, toque em <b>Já paguei</b>.";
+  const showQr = s.pix_show_qr !== false;
+  let text: string;
+  if (!p.pix_code) {
+    text = `💸 Seu PIX de ${brl(p.amount)} está sendo gerado. Toque em <b>Já paguei</b> depois de pagar, ou em alguns segundos para ver o código.`;
+    await tg(token, "sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: buttons, text });
+  } else if (s.pix_layout === "compacto" && showQr) {
+    // Compacto: QR + texto + código + botão numa mensagem só.
+    text = `${head}\n\n<code>${esc(p.pix_code)}</code>`;
+    const ok = await sendQr(token, chatId, p.pix_code, text.slice(0, 1024), { parse_mode: "HTML", reply_markup: buttons }).then(() => true, () => false);
+    if (!ok) await tg(token, "sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: buttons, text: `${text}\n\n${tail}` });
+  } else {
+    if (showQr) await sendQr(token, chatId, p.pix_code, `PIX de ${brl(p.amount)} — ${label}`).catch((e) => console.error("qr", e.message));
+    if (s.pix_code_separate) {
+      // Código numa mensagem separada: mais fácil de copiar no celular.
+      text = `${head}\n\n${tail}`;
+      await tg(token, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text });
+      await tg(token, "sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: buttons, text: `<code>${esc(p.pix_code)}</code>` });
+    } else {
+      text = `${head}\n\n<code>${esc(p.pix_code)}</code>\n\n${tail}`;
+      await tg(token, "sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: buttons, text });
+    }
   }
-  const head = fill(flow?.settings.pix_text || DEFAULT_PIX, { nome: esc(firstName), plano: esc(label), valor: brl(p.amount) });
-  const text = p.pix_code
-    ? `${head}\n\n<code>${esc(p.pix_code)}</code>\n\nAssim que o pagamento cair, eu libero seu acesso aqui. Se demorar, toque em <b>Já paguei</b>.`
-    : `💸 Seu PIX de ${brl(p.amount)} está sendo gerado. Toque em <b>Já paguei</b> depois de pagar, ou em alguns segundos para ver o código.`;
-  await tg(token, "sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: buttons, text });
   await logMessage(bot.workspace_id, p.lead_id, "out", text, "pix");
+  await socialProof(flow, token, chatId, label);
 }
 
 export interface PixOrder {

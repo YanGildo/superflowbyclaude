@@ -2,15 +2,15 @@ import { Fragment, type ReactNode } from "react";
 import { Bot } from "lucide-react";
 import type { TgMedia } from "@/integrations/supabase/types";
 
-const TAGS: Record<string, string> = { b: "font-semibold", i: "italic", u: "underline", s: "line-through", code: "rounded bg-black/30 px-1 font-mono text-[12px]", "tg-spoiler": "rounded bg-white/25 text-transparent" };
+const TAGS: Record<string, string> = { b: "font-semibold", i: "italic", u: "underline", s: "line-through", code: "rounded bg-black/30 px-1 font-mono text-[12px]", "tg-spoiler": "rounded bg-white/25 text-transparent", a: "text-sky-400 underline" };
 
 /** Mostra o texto com a formatação do Telegram (<b>, <i>, <u>, <s>, <code>, <tg-spoiler>) sem usar HTML cru. */
 export function TgText({ text }: { text: string }) {
-  const parts = text.split(/(<\/?(?:b|i|u|s|code|tg-spoiler)>)/g);
+  const parts = text.split(/(<\/?(?:b|i|u|s|code|tg-spoiler)>|<a href="[^"]*">|<\/a>)/g);
   const stack: string[] = [];
   const out: ReactNode[] = [];
   parts.forEach((p, i) => {
-    const m = /^<(\/?)(b|i|u|s|code|tg-spoiler)>$/.exec(p);
+    const m = /^<(\/?)(b|i|u|s|code|tg-spoiler|a)(?: href="[^"]*")?>$/.exec(p);
     if (m) { if (m[1]) stack.splice(stack.lastIndexOf(m[2]), 1); else stack.push(m[2]); return; }
     if (!p) return;
     const cls = stack.map((t) => TAGS[t]).join(" ");

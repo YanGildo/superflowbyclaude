@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowLeft, Check, Loader2, Pencil } from "lucide-react";
+import { ArrowLeft, Check, EyeOff, Loader2, Pencil, Smartphone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import type { TgFlow, TgFlowSettings } from "@/integrations/supabase/types";
 import { BotsSection, PlansSection } from "./DataSections";
 import { NotifyCard, PaymentPreview, PricingCard, WelcomeDeleteCard, WelcomePreview } from "./ExtraSections";
 import { ConversionsSection, FlowSummary, StageStrip } from "./Overview";
+import { DefaultDeliveryCard, PixOptionsCard, RenewMediaCard, SocialProofCard, WelcomeButtonsCard } from "./MoreSections";
 import { PaymentSection, RenewSection, WelcomeSection, type SectionProps } from "./SettingsSections";
 import { StepsSection } from "./StepSections";
 
@@ -81,20 +82,36 @@ function SaveButton({ dirty, busy, onSave }: { dirty: boolean; busy: boolean; on
   );
 }
 
-function withPreview(form: ReactNode, preview: ReactNode) {
-  return <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">{form}{preview}</div>;
+const PREVIEW_KEY = "sf-tg-preview";
+const readPref = () => { try { return localStorage.getItem(PREVIEW_KEY) !== "0"; } catch { return true; } };
+
+/** Formulário + prévia do Telegram ao lado (dá para esconder; a escolha fica salva neste navegador). */
+function WithPreview({ form, preview }: { form: ReactNode; preview: ReactNode }) {
+  const [show, setShow] = useState(readPref);
+  const toggle = () => { setShow(!show); try { localStorage.setItem(PREVIEW_KEY, show ? "0" : "1"); } catch { /* sem armazenamento */ } };
+  return (
+    <div>
+      <div className="mb-3 flex justify-end">
+        <Button type="button" size="sm" variant="outline" onClick={toggle} aria-pressed={show}>
+          {show ? <EyeOff className="size-4" /> : <Smartphone className="size-4" />}{show ? "Esconder prévia" : "Ver prévia no Telegram"}
+        </Button>
+      </div>
+      <div className={cn("grid gap-6", show && "xl:grid-cols-[minmax(0,1fr)_300px]")}>{form}{show && preview}</div>
+    </div>
+  );
 }
+const withPreview = (form: ReactNode, preview: ReactNode) => <WithPreview form={form} preview={preview} />;
 
 function Section({ tab, flow, props, go }: { tab: string; flow: TgFlow; props: SectionProps; go: (t: string) => void }) {
   if (tab === "robos") return <div className="space-y-4"><FlowSummary flow={flow} /><BotsSection flow={flow} /><NotifyCard {...props} /></div>;
   if (tab === "upsell" || tab === "downsell" || tab === "bump") return <StepsSection flow={flow} kind={tab} wsId={props.wsId} />;
   if (tab === "previas") return <StepsSection flow={flow} kind="preview" wsId={props.wsId} />;
   if (tab === "packs") return <PlansSection flow={flow} role="pack" />;
-  if (tab === "planos") return <div className="space-y-4"><PlansSection flow={flow} /><PricingCard {...props} /></div>;
-  if (tab === "pagamentos") return withPreview(<PaymentSection {...props} />, <PaymentPreview {...props} />);
-  if (tab === "assinatura") return <RenewSection {...props} />;
+  if (tab === "planos") return <div className="space-y-4"><PlansSection flow={flow} /><DefaultDeliveryCard {...props} /><PricingCard {...props} /></div>;
+  if (tab === "pagamentos") return withPreview(<div className="space-y-4"><PaymentSection {...props} /><PixOptionsCard {...props} /><SocialProofCard {...props} /></div>, <PaymentPreview {...props} />);
+  if (tab === "assinatura") return <div className="space-y-4"><RenewSection {...props} /><RenewMediaCard {...props} /></div>;
   if (tab === "conversoes") return <ConversionsSection flow={flow} go={go} />;
-  return withPreview(<div className="space-y-4"><WelcomeSection {...props} /><WelcomeDeleteCard {...props} /></div>, <WelcomePreview {...props} flow={flow} />);
+  return withPreview(<div className="space-y-4"><WelcomeSection {...props} /><WelcomeButtonsCard {...props} /><WelcomeDeleteCard {...props} /></div>, <WelcomePreview {...props} flow={flow} />);
 }
 
 /** Editor do fluxo: menu das seções à esquerda e o conteúdo em coluna à direita (como na SharkBot), com o visual do Superflow. */

@@ -20,8 +20,8 @@ const TEXT: Record<TgStepKind, { title: string; help: string; delay: string; var
     delay: "Enviar quantos minutos depois do /start", vars: ["nome", "saudacao"], placeholder: "Vi que você ainda não entrou 👀 Liberei {nome} um desconto especial:", max: 20 },
   upsell: { title: "Upsell", help: "Depois que a pessoa paga, o robô oferece um produto a mais. Se recusar, vai para a próxima sequência; se pagar, também.",
     delay: "Enviar quantos minutos depois da compra", vars: ["nome", "produto", "valor", "saudacao"], placeholder: "👑 Torne seu acesso vitalício: <b>{produto}</b> por apenas {valor}", max: 20 },
-  bump: { title: "Order bump", help: "Logo depois de escolher o plano e antes de gerar o PIX, o robô pergunta se a pessoa quer adicionar um produto. Se aceitar, vem tudo num PIX só.",
-    delay: "", vars: ["nome", "produto", "valor"], placeholder: "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?", max: 1 },
+  bump: { title: "Order bump", help: "Logo depois de escolher o plano e antes de gerar o PIX, o robô pergunta se a pessoa quer adicionar um produto. Se aceitar, vem tudo num PIX só. Dá para ter um para os planos e outro para os packs.",
+    delay: "", vars: ["nome", "produto", "valor"], placeholder: "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?", max: 2 },
   preview: { title: "Prévias que somem", help: "No /start aparece um botão de prévia (1 uso por pessoa). As mídias chegam protegidas (sem salvar/encaminhar), somem depois de alguns segundos e no lugar entram os planos.",
     delay: "", vars: ["nome"], placeholder: "A prévia acabou 👀 Quer ver tudo? Escolha seu plano:", max: 1 },
 };
@@ -88,20 +88,46 @@ function OfferButtons({ d, opt, upsell }: FieldProps & { upsell: boolean }) {
   );
 }
 
+function BumpFields({ d, opt }: FieldProps) {
+  const stage = d.options?.stage ?? "inicial";
+  return (
+    <div className="flex flex-wrap items-center gap-4 text-sm">
+      <label className="flex items-center gap-2">Aparece ao comprar
+        <select value={stage} onChange={(e) => opt({ stage: e.target.value as "inicial" | "pack" })} className="h-9 rounded-md border bg-background px-2">
+          <option value="inicial">um plano</option><option value="pack">um pack</option>
+        </select>
+      </label>
+      {stage === "inicial" && <label className="flex items-center gap-2"><Switch checked={!!d.options?.all_stages} onCheckedChange={(c) => opt({ all_stages: c })} />Usar este também nos packs (se não tiver um próprio)</label>}
+    </div>
+  );
+}
+
+function SellFields({ kind, d, set, opt }: FieldProps & { kind: TgStepKind }) {
+  return (
+    <>
+      <NumberField id={`delay-${d.id}`} label={TEXT[kind].delay} value={d.delay_min ?? 0} min={0} max={10080} w="w-28" onChange={(n) => set({ delay_min: n })} />
+      <NumberField id={`disc-${d.id}`} label="Desconto (%)" value={Number(d.discount ?? 0)} min={0} max={90} onChange={(n) => set({ discount: n })} />
+      <NumberField id={`del-${d.id}`} label="Apagar a oferta do chat depois de (horas, 0 = não apaga)" value={Number(d.options?.delete_hours ?? 0)} min={0} max={47} onChange={(n) => opt({ delete_hours: n })} />
+      {kind === "downsell" && <label className="flex items-center gap-2 text-sm"><Switch checked={!!d.options?.only_pix} onCheckedChange={(c) => opt({ only_pix: c })} />Só para quem gerou PIX e não pagou</label>}
+    </>
+  );
+}
+
 function KindFields({ kind, d, set }: { kind: TgStepKind; d: Draft; set: (p: Draft) => void }) {
   const opt = (p: Partial<TgFlowStep["options"]>) => set({ options: { ...(d.options ?? {}), ...p } });
   const props = { d, set, opt };
-  const sells = kind === "downsell" || kind === "upsell";
   return (
     <div className="flex flex-col gap-4">
-      {sells && <NumberField id={`delay-${d.id}`} label={TEXT[kind].delay} value={d.delay_min ?? 0} min={0} max={10080} w="w-28" onChange={(n) => set({ delay_min: n })} />}
-      {sells && <NumberField id={`disc-${d.id}`} label="Desconto (%)" value={Number(d.discount ?? 0)} min={0} max={90} onChange={(n) => set({ discount: n })} />}
-      {kind === "downsell" && <label className="flex items-center gap-2 text-sm"><Switch checked={!!d.options?.only_pix} onCheckedChange={(c) => opt({ only_pix: c })} />Só para quem gerou PIX e não pagou</label>}
+      {(kind === "downsell" || kind === "upsell") && <SellFields {...props} kind={kind} />}
+      {kind === "bump" && <BumpFields {...props} />}
       {kind === "preview" && <PreviewFields {...props} />}
       {(kind === "upsell" || kind === "bump") && <OfferButtons {...props} upsell={kind === "upsell"} />}
     </div>
   );
 }
+
+const titleOf = (kind: TgStepKind, d: Draft, index: number) =>
+  kind === "bump" ? `Order bump · ${d.options?.stage === "pack" ? "packs" : "planos"}` : TEXT[kind].max > 1 ? `Sequência ${index + 1}` : TEXT[kind].title;
 
 function StepCard({ flow, step, kind, index, wsId }: { flow: TgFlow; step: TgFlowStep; kind: TgStepKind; index: number; wsId: string }) {
   const [d, setD] = useState<Draft>(step);
@@ -115,11 +141,11 @@ function StepCard({ flow, step, kind, index, wsId }: { flow: TgFlow; step: TgFlo
     await m.patch.mutateAsync({ id: id as string, values });
     setDirty(false); toast.success("Salvo");
   };
-  const many = TEXT[kind].max > 1;
+  const title = titleOf(kind, d, index);
   return (
     <section className="rounded-xl border bg-card p-4">
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <h3 className="font-heading text-base font-semibold">{many ? `Sequência ${index + 1}` : TEXT[kind].title}</h3>
+        <h3 className="font-heading text-base font-semibold">{title}</h3>
         <label className="flex items-center gap-2 text-sm"><Switch checked={d.enabled !== false} onCheckedChange={(c) => set({ enabled: c })} />{d.enabled !== false ? "Ligado" : "Desligado"}</label>
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="ghost" aria-label="Apagar" onClick={() => m.remove.mutate(step.id)}><Trash2 className="size-4" /></Button>

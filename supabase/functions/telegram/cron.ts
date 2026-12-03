@@ -5,7 +5,7 @@ import { clampPct, sendPlans } from "./plans.ts";
 import { runCampaigns, runGroupPosts } from "./remarketing.ts";
 import { runQueue } from "./steps.ts";
 import { runWebhooks } from "./webhooks.ts";
-import { esc, tg } from "./tg.ts";
+import { esc, sendMedia, tg } from "./tg.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -80,6 +80,7 @@ async function notices() {
     const vars = { nome: esc(lead.first_name ?? ""), plano: esc(await offerName(s.offer_id)), dias: String(left), data_expiracao: dmy(s.ends_at) };
     const tpl = left === 0 ? DEFAULT_TODAY : ctx.flow?.settings.renew_text || DEFAULT_RENEW;
     try {
+      if (ctx.flow?.settings.renew_media?.length) await sendMedia(ctx.token, lead.chat_id, ctx.flow.settings.renew_media).catch(() => {});
       const text = await sendPlans(ctx.bot, ctx.flow, ctx.token, lead.chat_id, fill(tpl, vars), { pct: clampPct(ctx.flow?.settings.renew_discount), cb: (_i, o) => `renew:${o.id}` });
       await logMessage(lead.workspace_id, lead.id, "out", text, "renovacao");
       sent++;
@@ -100,7 +101,7 @@ async function expire() {
   for (const s of (data ?? []) as Sub[]) {
     const ctx = await ctxOf(await botOfPayment(s.payment_id));
     const lead = await leadOf(s.lead_id);
-    const kick = ctx?.flow?.settings.kick_on_expire !== false;
+    const kick = ctx?.flow?.settings.kick_on_expire !== false && ctx?.flow?.settings.expire_action !== "manter";
     let status = "expirada";
     if (ctx && lead && kick) {
       const { data: g } = await db.from("vip_groups").select("chat_id").eq("id", s.vip_group_id).maybeSingle();

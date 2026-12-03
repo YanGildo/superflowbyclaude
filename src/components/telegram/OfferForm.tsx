@@ -30,7 +30,9 @@ export function OfferForm({ open, onOpenChange, offer, groupIds, flowId, gateway
     { key: "description", label: "Descrição (aparece no bot)", type: "textarea", rows: 2 },
     { key: "gateway_id", label: "Gateway", type: "ref", refs: gateways.map((g) => ({ id: g.id, name: g.name })), placeholder: "Padrão do robô", half: true },
     { key: "active", label: "Situação", type: "select", options: [{ value: "true", label: "À venda" }, { value: "false", label: "Pausada" }], initial: "true" },
-    ...(role === "pack" ? [{ key: "delivery_text", label: "Conteúdo entregue depois do pagamento", type: "textarea" as const, rows: 3, placeholder: "Link do drive, do canal ou o texto do pack", help: "Vai protegido (não dá para encaminhar). Os grupos abaixo são opcionais." }] : []),
+    role === "pack"
+      ? { key: "delivery_text", label: "Conteúdo entregue depois do pagamento", type: "textarea" as const, rows: 3, placeholder: "Link do drive, do canal ou o texto do pack", help: "Vai protegido (não dá para encaminhar). Os grupos abaixo são opcionais." }
+      : { key: "delivery_text", label: "Entrega deste plano (opcional)", type: "textarea" as const, rows: 2, placeholder: "Ex.: link do drive ou uma mensagem extra", help: "Vai junto com os convites, protegida. Sem grupo e sem texto aqui, vale a Entrega padrão do fluxo." },
   ];
   const initial = offer ? { ...offer, duration: offer.access_days == null ? "vitalicio" : String(offer.access_days), active: String(offer.active), delivery_text: offer.delivery?.text ?? "" } : {};
   return (
@@ -41,7 +43,7 @@ export function OfferForm({ open, onOpenChange, offer, groupIds, flowId, gateway
         const days = v.duration === "vitalicio" ? null : Number(v.duration ?? 30);
         const { duration: _d, delivery_text: dt, ...rest } = v;
         setError(null);
-        await onSave({ row: { ...rest, flow_id: flowId, role, ...(role === "pack" ? { delivery: dt ? { text: String(dt) } : {} } : {}), price, access_days: days, billing: billingOf(days), active: v.active !== "false" }, groups: picked });
+        await onSave({ row: { ...rest, flow_id: flowId, role, delivery: dt ? { ...(offer?.delivery ?? {}), text: String(dt) } : {}, price, access_days: days, billing: billingOf(days), active: v.active !== "false" }, groups: picked });
       }}
       onDelete={onDelete}>
       <fieldset className="space-y-2">

@@ -52,6 +52,16 @@ async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | nul
     if (d.media?.length) await sendMedia(token, g.chat_id, d.media, { protect_content: true }).catch((e) => console.error("pack", e.message));
     if (d.text) { await tg(token, "sendMessage", { chat_id: g.chat_id, text: d.text, protect_content: true }).catch((e) => console.error("pack", e.message)); await logMessage(p.workspace_id, p.lead_id, "out", d.text, "pack"); }
   }
+  // Entrega padrão do fluxo: quando o plano não libera grupo nem tem entrega própria.
+  const def = flow?.settings.default_delivery;
+  if (!g.groups.length && !(g.deliveries ?? []).length && (def?.text || def?.media?.length)) {
+    if (def.media?.length) await sendMedia(token, g.chat_id, def.media, { protect_content: true }).catch((e) => console.error("entrega padrão", e.message));
+    if (def.text) {
+      const txt = fill(def.text, { plano: esc(g.offer ?? ""), nome: esc(lead?.first_name ?? "") });
+      await tg(token, "sendMessage", { chat_id: g.chat_id, text: txt, parse_mode: "HTML", protect_content: true }).catch((e) => console.error("entrega padrão", e.message));
+      await logMessage(p.workspace_id, p.lead_id, "out", txt, "entrega");
+    }
+  }
   if (failed.length && p.bot_id) {
     await db.from("bots").update({ last_error: `Convite não gerado para: ${failed.join(", ")} (o bot precisa ser admin com permissão de convidar)` }).eq("id", p.bot_id);
   }

@@ -43,6 +43,27 @@ async function welcomeExtras(bot: Bot, flow: Flow | null) {
   return rows;
 }
 
+/** Boas-vindas: normal (texto + planos), com botão de chamada (CTA) ou com os planos numa 2ª mensagem. */
+async function sendWelcome(bot: Bot, flow: Flow | null, token: string, chatId: number, intro: string, keep: (id: number) => void) {
+  const s = flow?.settings ?? {};
+  const extra = await welcomeExtras(bot, flow);
+  const cta = (s.welcome_cta?.text ?? "").trim();
+  if (cta) {
+    const url = /^https:\/\//.test(s.welcome_cta?.url ?? "") ? s.welcome_cta?.url : undefined;
+    const btn = url ? { text: cta.slice(0, 60), url } : { text: cta.slice(0, 60), callback_data: "plans" };
+    const r = await tg<Any>(token, "sendMessage", { chat_id: chatId, text: intro, parse_mode: "HTML", reply_markup: { inline_keyboard: [[btn], ...extra] } });
+    keep(r.message_id);
+    return intro;
+  }
+  if (s.welcome_split) {
+    const r = await tg<Any>(token, "sendMessage", { chat_id: chatId, text: intro, parse_mode: "HTML" });
+    keep(r.message_id);
+    const second = fill(s.welcome_split_text || "👇 Escolha seu plano:", {});
+    return `${intro}\n\n${await sendPlans(bot, flow, token, chatId, second, { extra, sent: keep })}`;
+  }
+  return await sendPlans(bot, flow, token, chatId, intro, { extra, sent: keep });
+}
+
 async function onStart(bot: Bot, token: string, msg: Any) {
   const param = String(msg.text ?? "").split(/\s+/)[1]?.slice(0, 64) ?? null;
   const lead = await upsertLead(bot, msg.from, msg.chat.id, param);
@@ -57,7 +78,7 @@ async function onStart(bot: Bot, token: string, msg: Any) {
   if (flow?.settings.welcome_media?.length) {
     ids.push(...await sendMedia(token, msg.chat.id, flow.settings.welcome_media).catch((e) => { console.error("mídia", e.message); return [] as number[]; }));
   }
-  const sent = await sendPlans(bot, flow, token, msg.chat.id, intro, { extra: await welcomeExtras(bot, flow), sent: (id) => ids.push(id) });
+  const sent = await sendWelcome(bot, flow, token, msg.chat.id, intro, (id) => ids.push(id));
   await logMessage(bot.workspace_id, lead.id, "out", sent);
   // Apagar as boas-vindas depois de um tempo (máx. 48 h: o Telegram não deixa apagar depois disso).
   const hours = Math.min(47.9, Math.max(0, Number(flow?.settings.welcome_delete_hours ?? 0)));
@@ -69,11 +90,29 @@ async function onStart(bot: Bot, token: string, msg: Any) {
 
 type Ctx = { bot: Bot; token: string; cq: Any; chatId: number; leadId: string; flow: Flow | null };
 
-/** Escolheu um plano ou pack. Plano + order bump ativo → pergunta o bump antes de gerar o PIX. */
-async function onBuy(c: Ctx, offerId: string) {
+/** Registra o toque num plano/oferta (mesmo que a pessoa desista antes do PIX). */
+async function click(c: Ctx, offerId: string, etapa: string) {
+  await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "clique", offer_id: offerId, meta: { etapa } })
+    .then(() => undefined, (e: Error) => console.error("clique", e.message));
+}
+
+/** "Confirmar o plano antes do PIX" (opção em Pagamentos). */
+async function askConfirm(c: Ctx, offer: { id: string; name: string; price: number }) {
+  const text = `Você escolheu <b>${esc(offer.name)}</b> por ${brl(offer.price)}. Posso gerar o PIX?`;
+  await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: [
+    [{ text: "✅ Sim, gerar o PIX", callback_data: `buy:${offer.id}:ok` }], [{ text: "↩️ Ver outros planos", callback_data: "plans" }],
+  ] } });
+  return "";
+}
+
+/** Escolheu um plano ou pack. Com order bump da etapa → pergunta o bump antes de gerar o PIX. */
+async function onBuy(c: Ctx, offerId: string, confirmed: boolean) {
   const offer = (await offersOf(c.bot, ["plano", "pack"])).find((o) => o.id === offerId);
   if (!offer) return "Esse plano não está mais disponível.";
-  const bump = offer.role === "plano" ? await bumpOf(c.flow?.id) : null;
+  const stage = offer.role === "pack" ? "pack" : "inicial";
+  if (!confirmed) await click(c, offer.id, stage);
+  if (!confirmed && c.flow?.settings.pix_confirm) return await askConfirm(c, offer);
+  const bump = await bumpOf(c.flow?.id, stage);
   if (bump) {
     if (bump.step.media?.length) await sendMedia(c.token, c.chatId, bump.step.media).catch(() => {});
     const text = fill(bump.step.message || "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?", { nome: esc(c.cq.from.first_name ?? ""), produto: esc(bump.offer.name), valor: brl(bump.offer.price) });
@@ -84,19 +123,21 @@ async function onBuy(c: Ctx, offerId: string) {
     await logMessage(c.bot.workspace_id, c.leadId, "out", text, "bump");
     return "";
   }
-  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: Number(offer.price), kind: offer.role === "pack" ? "pack" : "inicial" });
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: Number(offer.price), kind: stage });
 }
 
 async function onBump(c: Ctx, offerId: string, yes: boolean) {
-  const offer = (await offersOf(c.bot)).find((o) => o.id === offerId);
+  const offer = (await offersOf(c.bot, ["plano", "pack"])).find((o) => o.id === offerId);
   if (!offer) return "Esse plano não está mais disponível.";
-  const bump = yes ? await bumpOf(c.flow?.id) : null;
-  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: Number(offer.price), kind: "inicial", extras: bump ? [bump.offer] : [] });
+  const stage = offer.role === "pack" ? "pack" : "inicial";
+  const bump = yes ? await bumpOf(c.flow?.id, stage) : null;
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: Number(offer.price), kind: stage, extras: bump ? [bump.offer] : [] });
 }
 
 async function onRenew(c: Ctx, offerId: string) {
   const offer = (await offersOf(c.bot)).find((o) => o.id === offerId);
   if (!offer) return "Esse plano não está mais disponível.";
+  await click(c, offer.id, "renovacao");
   return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(c.flow?.settings.renew_discount)), kind: "renovacao" });
 }
 
@@ -105,6 +146,7 @@ async function onDownsell(c: Ctx, stepId: string, idx: number) {
   const offer = (await offersOf(c.bot))[idx];
   if (!s || !offer) return "Essa oferta não está mais disponível.";
   await markAnswer(stepId, c.leadId, "aceito");
+  await click(c, offer.id, "downsell");
   return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "downsell", stepId });
 }
 
@@ -119,6 +161,7 @@ async function onUpsell(c: Ctx, stepId: string, yes: boolean) {
   }
   const offer = await offerById(s.offer_id);
   if (!offer) return "Essa oferta não está mais disponível.";
+  await click(c, offer.id, "upsell");
   return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "upsell", stepId });
 }
 
@@ -127,6 +170,7 @@ async function onRemarketing(c: Ctx, campaignId: string, idx: number) {
   const { data: camp } = await db.from("remarketing_campaigns").select("id,message,bot_id").eq("id", campaignId).maybeSingle();
   const offer = (await offersOf(c.bot))[idx];
   if (!camp || camp.bot_id !== c.bot.id || !offer) return "Essa oferta não está mais disponível.";
+  await click(c, offer.id, "remarketing");
   return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(camp.message?.discount)), kind: "remarketing", campaignId });
 }
 
@@ -176,12 +220,13 @@ async function onChatMember(bot: Bot, u: Any) {
 }
 
 async function route(c: Ctx, kind: string, a: string, b: string) {
-  if (kind === "buy" && a) return await onBuy(c, a);
+  if (kind === "buy" && a) return await onBuy(c, a, b === "ok");
   if (kind === "bmp" && a) return await onBump(c, a, b === "y");
   if (kind === "renew" && a) return await onRenew(c, a);
   if (kind === "dwn" && a) return await onDownsell(c, a, Number(b));
   if (kind === "up" && a) return await onUpsell(c, a, b === "y");
   if (kind === "packs") return await onPacks(c);
+  if (kind === "plans") { await sendPlans(c.bot, c.flow, c.token, c.chatId, fill(c.flow?.settings.welcome_split_text || "👇 Escolha seu plano:", {}), { extra: await welcomeExtras(c.bot, c.flow) }); return ""; }
   if (kind === "rmk" && a) return await onRemarketing(c, a, Number(b));
   if (kind === "check" && a) return await onCheck(c, a);
   if (kind === "prev" && a) {

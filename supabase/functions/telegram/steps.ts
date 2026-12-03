@@ -50,23 +50,34 @@ async function leadOf(id: string) {
   return data as Any;
 }
 
+/** "Apagar depois de um tempo" da etapa (máx. 47 h: o Telegram não deixa apagar depois de 48 h). */
+async function deleteLater(botId: string, chatId: number, ids: number[], s: Step) {
+  const h = Math.min(47.9, Math.max(0, Number(s.options?.delete_hours ?? 0)));
+  if (h > 0 && ids.length) await db.from("tg_scheduled_deletes").insert({ bot_id: botId, chat_id: chatId, message_ids: ids, due_at: new Date(Date.now() + h * 3_600_000).toISOString() });
+}
+
 /** Downsell: planos do fluxo com o desconto da etapa. */
 async function sendDownsell(bot: Bot, flow: Flow | null, token: string, lead: Any, s: Step) {
-  if (s.media?.length) await sendMedia(token, lead.chat_id, s.media).catch((e) => console.error("mídia", e.message));
+  const ids: number[] = [];
+  if (s.media?.length) ids.push(...await sendMedia(token, lead.chat_id, s.media).catch((e) => { console.error("mídia", e.message); return [] as number[]; }));
   const intro = fill(s.message || "Ainda dá tempo! Liberei um desconto especial para você:", { nome: esc(lead.first_name ?? "") });
-  return await sendPlans(bot, flow, token, lead.chat_id, intro, { pct: clampPct(s.discount), cb: (i) => `dwn:${s.id}:${i}` });
+  const text = await sendPlans(bot, flow, token, lead.chat_id, intro, { pct: clampPct(s.discount), cb: (i) => `dwn:${s.id}:${i}`, sent: (id) => ids.push(id) });
+  await deleteLater(bot.id, lead.chat_id, ids, s);
+  return text;
 }
 
 /** Upsell: oferta única com aceitar/recusar. */
-async function sendUpsell(token: string, lead: Any, s: Step) {
+async function sendUpsell(botId: string, token: string, lead: Any, s: Step) {
   const offer = await offerById(s.offer_id);
   if (!offer) return null;
-  if (s.media?.length) await sendMedia(token, lead.chat_id, s.media).catch((e) => console.error("mídia", e.message));
+  const ids: number[] = [];
+  if (s.media?.length) ids.push(...await sendMedia(token, lead.chat_id, s.media).catch((e) => { console.error("mídia", e.message); return [] as number[]; }));
   const price = discounted(offer.price, clampPct(s.discount));
   const text = fill(s.message || "Quer turbinar seu acesso? <b>{produto}</b> por apenas {valor}:", { nome: esc(lead.first_name ?? ""), produto: esc(offer.name), valor: brl(price) });
   const kb = [[{ text: s.options.accept_text || `✅ Quero (${brl(price)})`, callback_data: `up:${s.id}:y` }]];
   if (!s.options.hide_decline) kb.push([{ text: s.options.decline_text || "Não, obrigado", callback_data: `up:${s.id}:n` }]);
-  await tg(token, "sendMessage", { chat_id: lead.chat_id, text, parse_mode: "HTML", reply_markup: { inline_keyboard: kb } });
+  const r = await tg<{ message_id: number }>(token, "sendMessage", { chat_id: lead.chat_id, text, parse_mode: "HTML", reply_markup: { inline_keyboard: kb } });
+  await deleteLater(botId, lead.chat_id, [...ids, r.message_id], s);
   return text;
 }
 
@@ -95,7 +106,7 @@ export async function runQueue() {
       else if (s.kind === "downsell" && (await boughtSince(lead.id, row.created_at) || (s.options.only_pix && !(await hasPix(lead.id))))) status = "pulado";
       else {
         const token = await botToken(bot);
-        const text = s.kind === "downsell" ? await sendDownsell(bot, await loadFlow(bot), token, lead, s) : await sendUpsell(token, lead, s);
+        const text = s.kind === "downsell" ? await sendDownsell(bot, await loadFlow(bot), token, lead, s) : await sendUpsell(bot.id, token, lead, s);
         if (text) { await logMessage(lead.workspace_id, lead.id, "out", text, s.kind); sent++; } else status = "pulado";
       }
     } catch (e) {
@@ -114,9 +125,11 @@ export async function markAnswer(stepId: string, leadId: string, status: "aceito
   return data as { id: number; payment_id: string | null } | null;
 }
 
-/** Order bump do fluxo (o primeiro ativo, com produto). */
-export async function bumpOf(flowId: string | null | undefined) {
-  const s = (await stepsOf(flowId, "bump")).find((x) => x.offer_id);
+/** Order bump da etapa (inicial ou pack). Sem bump próprio, o de packs pode reaproveitar o inicial ("vale para packs"). */
+export async function bumpOf(flowId: string | null | undefined, stage = "inicial") {
+  const all = (await stepsOf(flowId, "bump")).filter((x) => x.offer_id);
+  const stageOf = (x: Step) => (x.options?.stage as string) || "inicial";
+  const s = all.find((x) => stageOf(x) === stage) ?? (stage !== "inicial" ? all.find((x) => stageOf(x) === "inicial" && x.options?.all_stages) : undefined);
   if (!s) return null;
   const offer = await offerById(s.offer_id);
   return offer ? { step: s, offer } : null;
