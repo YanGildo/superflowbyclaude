@@ -59,6 +59,11 @@ export const authApi = {
   async signOut() {
     await supabase.auth.signOut();
   },
+  /** Encerra a sessão em todos os aparelhos e navegadores (inclusive este). */
+  async signOutEverywhere() {
+    const { error } = await supabase.auth.signOut({ scope: "global" });
+    return errorText(error);
+  },
 };
 
 export function useAuth() {

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { BarChart3, Crown, DollarSign, Eye, Rocket, Trophy, Users, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { brl } from "@/hooks/useTelegram";
-import { PERIODS, sinceOf, useFlowStats, type Period } from "@/hooks/useTgPanel";
+import { brl, useOffers  } from "@/hooks/useTelegram";
+import { PERIODS, sinceOf, useFlowStats, useOfferClicks, type Period } from "@/hooks/useTgPanel";
 import type { TgFlow, TgFlowStats, TgStageStats } from "@/integrations/supabase/types";
 
 const pct = (a: number, b: number) => (b ? Math.round((1000 * a) / b) / 10 : 0);
@@ -135,16 +135,43 @@ function BumpCard({ bump, go }: { bump: TgFlowStats["bump"]; go: (t: string) => 
   );
 }
 
+/** Por plano: quantos tocaram no botão, quantos compraram e quanto rendeu. */
+function PlanFunnel({ flow, st, since }: { flow: TgFlow; st: TgFlowStats; since?: string }) {
+  const clicks = useOfferClicks(since).data ?? {};
+  const offers = (useOffers().data ?? []).filter((o) => o.flow_id === flow.id);
+  const rows = offers.map((o) => ({ o, c: clicks[o.id] ?? 0, v: st.por_plano?.[o.id] })).filter((r) => r.c || r.v?.vendas);
+  if (!rows.length) return null;
+  return (
+    <section className="rounded-xl border bg-card p-4">
+      <h3 className="mb-1 font-heading text-base font-semibold">Por plano</h3>
+      <p className="mb-3 text-xs text-muted-foreground">Toques no botão do plano (mesmo sem gerar PIX) e vendas pagas. Os toques começaram a ser contados em 03/12/2026.</p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-left text-[11px] text-muted-foreground"><tr><th className="py-1 font-medium">Plano</th><th className="font-medium">Toques</th><th className="font-medium">Vendas</th><th className="font-medium">Toque → venda</th><th className="text-right font-medium">Receita</th></tr></thead>
+          <tbody className="divide-y">
+            {rows.map(({ o, c, v }) => (
+              <tr key={o.id}><td className="py-1.5">{o.name}</td><td className="tabular-nums">{c}</td><td className="tabular-nums text-success">{v?.vendas ?? 0}</td>
+                <td className="tabular-nums text-primary">{c ? `${pct(v?.vendas ?? 0, c)}%` : "—"}</td><td className="text-right tabular-nums text-success">{money(v?.receita ?? 0)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 /** Conversões do fluxo por período: resumo, mais vendido e um cartão por etapa. */
 export function ConversionsSection({ flow, go }: { flow: TgFlow; go: (t: string) => void }) {
   const [p, setP] = useState<Period>("tudo");
-  const st = useFlowStats(p === "tudo" ? undefined : sinceOf(p).toISOString()).data?.[flow.id] ?? EMPTY;
+  const since = p === "tudo" ? undefined : sinceOf(p).toISOString();
+  const st = useFlowStats(since).data?.[flow.id] ?? EMPTY;
   const stages = STAGES.filter((x) => st.por_etapa?.[x.id]);
   return (
     <div className="space-y-4">
       <PeriodTabs p={p} setP={setP} />
       <Totals st={st} />
       <Best st={st} go={go} />
+      <PlanFunnel flow={flow} st={st} since={since} />
       <div className="grid gap-3 sm:grid-cols-2">
         {stages.map((x) => <StageCard key={x.id} label={x.label} s={st.por_etapa[x.id]} onOpen={x.tab !== "conversoes" ? () => go(x.tab) : undefined} />)}
         <BumpCard bump={st.bump} go={go} />

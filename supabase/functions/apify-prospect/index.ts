@@ -7,7 +7,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 const ACTOR = "compass~crawler-google-places";
 const API = "https://api.apify.com/v2";
 const cors = {
-  "Access-Control-Allow-Origin": "*",
+  Vary: "Origin",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
@@ -61,7 +61,16 @@ function toProspect(it: any, ws: string, searchId: string) {
   };
 }
 
-Deno.serve(async (req) => {
+
+/** Só o site do Superflow (e prévias da Vercel / localhost) recebe permissão de chamar pelo navegador. Outros: ALLOWED_ORIGINS. */
+const EXTRA_ORIGINS = (Deno.env.get("ALLOWED_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+function allowedOrigin(origin: string | null) {
+  if (!origin) return null;
+  if (EXTRA_ORIGINS.includes(origin) || /^https:\/\/superflowbyclaude(-[a-z0-9-]+)?\.vercel\.app$/.test(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return null;
+}
+
+async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const token = Deno.env.get("APIFY_TOKEN");
@@ -119,4 +128,11 @@ Deno.serve(async (req) => {
   } catch (e) {
     return json({ ok: false, error: e instanceof Error ? e.message : String(e) }, 200);
   }
+}
+
+Deno.serve(async (req) => {
+  const res = await handle(req);
+  const o = allowedOrigin(req.headers.get("origin"));
+  if (o) res.headers.set("Access-Control-Allow-Origin", o);
+  return res;
 });

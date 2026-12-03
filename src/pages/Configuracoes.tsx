@@ -19,6 +19,7 @@ import { useWorkspace } from "@/lib/workspace";
 import { CategoriesManager } from "@/components/finance/CategoriesManager";
 import { AppearanceTab } from "@/components/settings/AppearanceTab";
 import { AssistantTab } from "@/components/settings/AssistantTab";
+import { SecurityCard } from "@/components/settings/SecurityCard";
 
 const KINDS: { value: BusinessKind; label: string }[] = [
   { value: "pessoal", label: "Pessoal" },
@@ -175,7 +176,7 @@ export default function Configuracoes() {
         <TabsContent value="negocios" className="mt-4"><BusinessesTab /></TabsContent>
         <TabsContent value="categorias" className="mt-4"><CategoriesManager /></TabsContent>
         <TabsContent value="assistente" className="mt-4"><AssistantTab /></TabsContent>
-        <TabsContent value="perfil" className="mt-4"><ProfileTab /></TabsContent>
+        <TabsContent value="perfil" className="mt-4 space-y-4"><ProfileTab /><SecurityCard /></TabsContent>
         <TabsContent value="aparencia" className="mt-4"><AppearanceTab /></TabsContent>
       </Tabs>
     </div>

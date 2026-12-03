@@ -126,3 +126,37 @@ export function useFlowStats(since?: string) {
     },
   });
 }
+
+/** Toques em planos/ofertas (mesmo sem gerar PIX), por produto. since = início do período. */
+export function useOfferClicks(since?: string) {
+  const scope = useScope();
+  return useQuery({
+    queryKey: ["crm", "tg-clicks", scope.wsId, since ?? "tudo"],
+    enabled: scope.ready,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      let q = supabase.from("bot_events").select("offer_id").eq("workspace_id", scope.wsId).eq("type", "clique");
+      if (since) q = q.gte("at", since);
+      const { data, error } = await q.limit(20000);
+      if (error) throw error;
+      const out: Record<string, number> = {};
+      for (const r of (data ?? []) as { offer_id: string | null }[]) if (r.offer_id) out[r.offer_id] = (out[r.offer_id] ?? 0) + 1;
+      return out;
+    },
+  });
+}
+
+/** Quem mais gastou nos robôs do fluxo. */
+export function useTopBuyers(botIds: string[]) {
+  const scope = useScope();
+  return useQuery({
+    queryKey: ["crm", "tg-top", scope.wsId, botIds.join(",")],
+    enabled: scope.ready && botIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("bot_leads").select("id,first_name,last_name,username,total_spent,first_seen_at,last_seen_at,is_blocked")
+        .in("bot_id", botIds).gt("total_spent", 0).order("total_spent", { ascending: false }).limit(50);
+      if (error) throw error;
+      return (data ?? []) as Pick<TgLead, "id" | "first_name" | "last_name" | "username" | "total_spent" | "first_seen_at" | "last_seen_at" | "is_blocked">[];
+    },
+  });
+}

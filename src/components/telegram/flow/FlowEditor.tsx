@@ -14,12 +14,13 @@ import { ConversionsSection, FlowSummary, StageStrip } from "./Overview";
 import { DefaultDeliveryCard, PixOptionsCard, RenewMediaCard, SocialProofCard, WelcomeButtonsCard } from "./MoreSections";
 import { PaymentSection, RenewSection, WelcomeSection, type SectionProps } from "./SettingsSections";
 import { StepsSection } from "./StepSections";
+import { TopSection } from "./TopSection";
 
 const GROUPS: { title: string; items: { id: string; label: string }[] }[] = [
   { title: "Começo", items: [{ id: "robos", label: "Robôs" }, { id: "boas-vindas", label: "Boas-vindas" }, { id: "previas", label: "Prévias" }] },
   { title: "Vendas", items: [{ id: "planos", label: "Planos" }, { id: "bump", label: "Order bump" }, { id: "upsell", label: "Upsell" }, { id: "downsell", label: "Downsell" }, { id: "packs", label: "Packs" }] },
   { title: "Mensagens", items: [{ id: "pagamentos", label: "Pagamentos" }, { id: "assinatura", label: "Assinatura" }] },
-  { title: "Resultado", items: [{ id: "conversoes", label: "Conversões" }] },
+  { title: "Resultado", items: [{ id: "conversoes", label: "Conversões" }, { id: "top", label: "Top assinantes" }] },
 ];
 const STEP_OF: Record<string, string> = { previas: "preview", bump: "bump", upsell: "upsell", downsell: "downsell" };
 
@@ -110,6 +111,7 @@ function Section({ tab, flow, props, go }: { tab: string; flow: TgFlow; props: S
   if (tab === "planos") return <div className="space-y-4"><PlansSection flow={flow} /><DefaultDeliveryCard {...props} /><PricingCard {...props} /></div>;
   if (tab === "pagamentos") return withPreview(<div className="space-y-4"><PaymentSection {...props} /><PixOptionsCard {...props} /><SocialProofCard {...props} /></div>, <PaymentPreview {...props} />);
   if (tab === "assinatura") return <div className="space-y-4"><RenewSection {...props} /><RenewMediaCard {...props} /></div>;
+  if (tab === "top") return <TopSection flow={flow} />;
   if (tab === "conversoes") return <ConversionsSection flow={flow} go={go} />;
   return withPreview(<div className="space-y-4"><WelcomeSection {...props} /><WelcomeButtonsCard {...props} /><WelcomeDeleteCard {...props} /></div>, <WelcomePreview {...props} flow={flow} />);
 }

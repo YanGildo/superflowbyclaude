@@ -5,7 +5,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { enrichOne, pool, type EnrichOptions, type ProspectIn } from "./enrich.ts";
 
 const cors = {
-  "Access-Control-Allow-Origin": "*",
+  Vary: "Origin",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
@@ -15,7 +15,16 @@ const MAX_PER_CALL = 25;
 const DEFAULTS: EnrichOptions = { emails: true, deep: true, socials: true, tech: true, verify: false };
 const COLUMNS = "id, website, email, emails, rating, reviews_count, instagram, facebook, tech";
 
-Deno.serve(async (req) => {
+
+/** Só o site do Superflow (e prévias da Vercel / localhost) recebe permissão de chamar pelo navegador. Outros: ALLOWED_ORIGINS. */
+const EXTRA_ORIGINS = (Deno.env.get("ALLOWED_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+function allowedOrigin(origin: string | null) {
+  if (!origin) return null;
+  if (EXTRA_ORIGINS.includes(origin) || /^https:\/\/superflowbyclaude(-[a-z0-9-]+)?\.vercel\.app$/.test(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return null;
+}
+
+async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const { ids, options } = await req.json() as { ids?: string[]; options?: Partial<EnrichOptions> };
@@ -41,4 +50,11 @@ Deno.serve(async (req) => {
   } catch (e) {
     return json({ ok: false, error: e instanceof Error ? e.message : String(e) });
   }
+}
+
+Deno.serve(async (req) => {
+  const res = await handle(req);
+  const o = allowedOrigin(req.headers.get("origin"));
+  if (o) res.headers.set("Access-Control-Allow-Origin", o);
+  return res;
 });

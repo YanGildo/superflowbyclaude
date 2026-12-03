@@ -91,6 +91,7 @@ export function WelcomePreview({ s, flow }: SectionProps & { flow: TgFlow }) {
   );
 }
 
+const PIX_DEFAULT = "💸 <b>{plano}</b> — {valor}\n\nCopie o código abaixo e pague no app do seu banco (PIX copia e cola):";
 const CODE = "00020126...5204000053039865802BR";
 
 /** Prévia ao vivo do PIX (padrão ou compacto) e do pagamento aprovado. */
@@ -103,15 +104,15 @@ export function PaymentPreview({ s }: SectionProps) {
       <MediaBubble media={s.pix_media ?? []} />
       {qr && <div className="grid aspect-square w-32 place-items-center rounded-xl bg-white text-[10px] text-black">QR Code</div>}
       {compact ? (<>
-        <Bubble><Txt v={s.pix_text} empty="Texto do PIX…" />{"\n\n"}<span className="font-mono text-[11px]">{CODE}</span></Bubble>
+        <Bubble><Txt v={s.pix_text || PIX_DEFAULT} empty="" />{"\n\n"}<span className="font-mono text-[11px]">{CODE}</span></Bubble>
         <Buttons rows={["✅ Já paguei"]} />
       </>) : (<>
-        <Bubble><Txt v={s.pix_text} empty="Texto do PIX…" />{!s.pix_code_separate && <>{"\n\n"}<span className="font-mono text-[11px]">{CODE}</span></>}</Bubble>
+        <Bubble><Txt v={s.pix_text || PIX_DEFAULT} empty="" />{!s.pix_code_separate && <>{"\n\n"}<span className="font-mono text-[11px]">{CODE}</span></>}</Bubble>
         {s.pix_code_separate && <Bubble className="font-mono text-[11px]">{CODE}</Bubble>}
         <Buttons rows={["✅ Já paguei"]} />
       </>)}
       {proof && <Bubble><TgText text={fillSample(proof)} /></Bubble>}
-      <Bubble className="mt-3"><Txt v={s.paid_text} empty="Texto do pagamento aprovado…" /></Bubble>
+      <Bubble className="mt-3"><Txt v={s.paid_text || "✅ <b>Pagamento confirmado!</b> {plano}"} empty="" /></Bubble>
       <Buttons rows={["🔓 Entrar no VIP Mensal"]} />
     </TelegramPreview>
   );
