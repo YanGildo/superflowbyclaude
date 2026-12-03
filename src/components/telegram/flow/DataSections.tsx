@@ -8,7 +8,8 @@ import { Pill } from "@/components/telegram/Bits";
 import { OfferForm, type OfferInput } from "@/components/telegram/OfferForm";
 import { useCrmMutations } from "@/hooks/useCrm";
 import { useScope } from "@/hooks/useScope";
-import { accessLabel, brl, saveOfferGroups, useBots, useGateways, useOfferGroups, useOffers, usePayments, useVipGroups } from "@/hooks/useTelegram";
+import { useFlowStats } from "@/hooks/useTgPanel";
+import { accessLabel, brl, saveOfferGroups, useBots, useGateways, useOfferGroups, useOffers, useVipGroups } from "@/hooks/useTelegram";
 import type { TgFlow, TgOffer } from "@/integrations/supabase/types";
 import { Card } from "./Fields";
 
@@ -45,7 +46,14 @@ const useFlowOffers = (flowId: string, role: TgOffer["role"]) => (useOffers().da
 const withOwner = (row: Record<string, unknown>, editing: TgOffer | null, business: string | null | undefined) =>
   (editing ? { id: editing.id, ...row } : { ...row, business_id: business });
 
-function PlanRow({ o, role, groups: gs, onEdit }: { o: TgOffer; role: TgOffer["role"]; groups: string[]; onEdit: () => void }) {
+function Sold({ s }: { s?: { vendas: number; receita: number } }) {
+  if (!s?.vendas) return null;
+  return <span className="text-xs text-muted-foreground"><b className="text-success">{s.vendas}</b> vendas · <b className="text-success">{brl(Number(s.receita))}</b></span>;
+}
+
+const useSold = (flowId: string) => useFlowStats().data?.[flowId]?.por_plano ?? {};
+
+function PlanRow({ o, role, groups: gs, sold, onEdit }: { o: TgOffer; role: TgOffer["role"]; groups: string[]; sold?: { vendas: number; receita: number }; onEdit: () => void }) {
   const noDelivery = !gs.length && !(role === "pack" && o.delivery?.text);
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2">
@@ -53,6 +61,7 @@ function PlanRow({ o, role, groups: gs, onEdit }: { o: TgOffer; role: TgOffer["r
         <p className="font-medium">{o.name} <span className="ml-1 font-heading">{brl(o.price)}</span></p>
         <p className="text-xs text-muted-foreground">{accessLabel(o.access_days)} · {gs.length ? `${gs.length > 1 ? "combo: " : ""}${gs.join(" + ")}` : o.delivery?.text ? "entrega por mensagem" : "nenhum grupo escolhido"}</p>
       </div>
+      <Sold s={sold} />
       {noDelivery && <Pill tone="warn">Sem entrega</Pill>}
       <Pill tone={o.active ? "good" : "muted"}>{o.active ? "À venda" : "Pausado"}</Pill>
       <Button size="sm" variant="ghost" onClick={onEdit} aria-label={`Editar ${o.name}`}><Pencil className="size-4" /></Button>
@@ -82,41 +91,14 @@ export function PlansSection({ flow, role = "plano" }: { flow: TgFlow; role?: Tg
     <OfferForm key={editing?.id ?? "new"} open={edit !== null} onOpenChange={(o) => !o && setEdit(null)} offer={editing} groupIds={groupsOf(editing?.id)}
       flowId={flow.id} role={role} gateways={gateways} groups={groups} onSave={save} pending={m.save.isPending} onDelete={remove} />
   );
+  const sold = useSold(flow.id);
   const titles = (id: string) => groupsOf(id).map((g) => groups.find((x) => x.id === g)?.title).filter(Boolean) as string[];
   return (
     <Card title={ROLE_TEXT[role].title} description={ROLE_TEXT[role].description}>
       {offers.map((o) => (editing?.id === o.id ? <div key={o.id}>{form}</div>
-        : <PlanRow key={o.id} o={o} role={role} groups={titles(o.id)} onEdit={() => setEdit(o)} />))}
+        : <PlanRow key={o.id} o={o} role={role} groups={titles(o.id)} sold={sold[o.id]} onEdit={() => setEdit(o)} />))}
       {edit === "new" && form}
       {edit === null && <Button type="button" size="sm" variant="outline" onClick={() => setEdit("new")}><Plus className="size-4" />{ROLE_TEXT[role].add}</Button>}
-    </Card>
-  );
-}
-
-const KIND: Record<string, string> = { inicial: "Boas-vindas", renovacao: "Renovação", upsell: "Upsell", downsell: "Downsell", pack: "Packs", remarketing: "Remarketing" };
-
-/** Conversão de cada etapa do fluxo (PIX gerados → pagos). */
-export function ConversionsSection({ flow }: { flow: TgFlow }) {
-  const ids = new Set((useOffers().data ?? []).filter((o) => o.flow_id === flow.id).map((o) => o.id));
-  const pays = (usePayments(3650).data ?? []).filter((p) => p.offer_id && ids.has(p.offer_id));
-  const kinds = [...new Set(pays.map((p) => p.kind ?? "inicial"))];
-  return (
-    <Card title="Conversões" description="Por etapa do fluxo, desde o começo.">
-      {!kinds.length ? <p className="text-sm text-muted-foreground">Nenhum PIX gerado neste fluxo ainda.</p> : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {kinds.map((k) => {
-            const l = pays.filter((p) => (p.kind ?? "inicial") === k);
-            const paid = l.filter((p) => p.status === "pago");
-            return (
-              <div key={k} className="rounded-lg border p-3">
-                <p className="font-medium">{KIND[k] ?? k}</p>
-                <p className="text-sm text-muted-foreground">{l.length} gerados · {paid.length} pagos · {brl(paid.reduce((s, p) => s + Number(p.amount), 0))}</p>
-                <p className="font-heading text-lg">{l.length ? Math.round((1000 * paid.length) / l.length) / 10 : 0}%</p>
-              </div>
-            );
-          })}
-        </div>
-      )}
     </Card>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, Check, Loader2, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -8,7 +8,9 @@ import { useCrmMutations } from "@/hooks/useCrm";
 import { useOffers } from "@/hooks/useTelegram";
 import { useFlowSteps } from "@/hooks/useTgPanel";
 import type { TgFlow, TgFlowSettings } from "@/integrations/supabase/types";
-import { BotsSection, ConversionsSection, PlansSection } from "./DataSections";
+import { BotsSection, PlansSection } from "./DataSections";
+import { NotifyCard, PaymentPreview, PricingCard, WelcomeDeleteCard, WelcomePreview } from "./ExtraSections";
+import { ConversionsSection, FlowSummary, StageStrip } from "./Overview";
 import { PaymentSection, RenewSection, WelcomeSection, type SectionProps } from "./SettingsSections";
 import { StepsSection } from "./StepSections";
 
@@ -53,7 +55,11 @@ function FlowNav({ flow, tab, go }: { flow: TgFlow; tab: string; go: (t: string)
   );
 }
 
-const SETTINGS_TABS = new Set(["boas-vindas", "pagamentos", "assinatura"]);
+const SETTINGS_TABS = new Set(["robos", "boas-vindas", "planos", "pagamentos", "assinatura"]);
+/** Seções com prévia do Telegram ao lado (conteúdo mais largo). */
+const WIDE = new Set(["boas-vindas", "pagamentos"]);
+/** Etapa de venda mostrada na faixa de números no topo de cada seção. */
+const STAGE_OF: Record<string, string> = { planos: "inicial", upsell: "upsell", downsell: "downsell", packs: "pack", assinatura: "renovacao" };
 
 function Title({ flow }: { flow: TgFlow }) {
   const [editing, setEditing] = useState(false);
@@ -75,16 +81,20 @@ function SaveButton({ dirty, busy, onSave }: { dirty: boolean; busy: boolean; on
   );
 }
 
-function Section({ tab, flow, props }: { tab: string; flow: TgFlow; props: SectionProps }) {
-  if (tab === "robos") return <BotsSection flow={flow} />;
+function withPreview(form: ReactNode, preview: ReactNode) {
+  return <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">{form}{preview}</div>;
+}
+
+function Section({ tab, flow, props, go }: { tab: string; flow: TgFlow; props: SectionProps; go: (t: string) => void }) {
+  if (tab === "robos") return <div className="space-y-4"><FlowSummary flow={flow} /><BotsSection flow={flow} /><NotifyCard {...props} /></div>;
   if (tab === "upsell" || tab === "downsell" || tab === "bump") return <StepsSection flow={flow} kind={tab} wsId={props.wsId} />;
   if (tab === "previas") return <StepsSection flow={flow} kind="preview" wsId={props.wsId} />;
   if (tab === "packs") return <PlansSection flow={flow} role="pack" />;
-  if (tab === "planos") return <PlansSection flow={flow} />;
-  if (tab === "pagamentos") return <PaymentSection {...props} />;
+  if (tab === "planos") return <div className="space-y-4"><PlansSection flow={flow} /><PricingCard {...props} /></div>;
+  if (tab === "pagamentos") return withPreview(<PaymentSection {...props} />, <PaymentPreview {...props} />);
   if (tab === "assinatura") return <RenewSection {...props} />;
-  if (tab === "conversoes") return <ConversionsSection flow={flow} />;
-  return <WelcomeSection {...props} />;
+  if (tab === "conversoes") return <ConversionsSection flow={flow} go={go} />;
+  return withPreview(<div className="space-y-4"><WelcomeSection {...props} /><WelcomeDeleteCard {...props} /></div>, <WelcomePreview {...props} flow={flow} />);
 }
 
 /** Editor do fluxo: menu das seções à esquerda e o conteúdo em coluna à direita (como na SharkBot), com o visual do Superflow. */
@@ -109,8 +119,9 @@ export function FlowEditor({ flow, wsId, tab, setTab, onBack }: { flow: TgFlow; 
       </div>
       <div className="grid gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
         <FlowNav flow={flow} tab={tab} go={setTab} />
-        <div className="min-w-0 max-w-3xl">
-          <Section tab={tab} flow={flow} props={props} />
+        <div className={cn("min-w-0", WIDE.has(tab) ? "max-w-6xl" : "max-w-3xl")}>
+          {STAGE_OF[tab] && <StageStrip flow={flow} stage={STAGE_OF[tab]} />}
+          <Section tab={tab} flow={flow} props={props} go={setTab} />
           {dirty && !SETTINGS_TABS.has(tab) && <p className="mt-3 text-sm text-warning">Você tem alterações não salvas em outra seção. Volte nela e toque em Salvar alterações.</p>}
         </div>
       </div>
