@@ -92,27 +92,30 @@ export function WelcomePreview({ s, flow }: SectionProps & { flow: TgFlow }) {
 }
 
 const PIX_DEFAULT = "💸 <b>{plano}</b> — {valor}\n\nCopie o código abaixo e pague no app do seu banco (PIX copia e cola):";
+const PAID_DEFAULT = "✅ <b>Pagamento confirmado!</b> {plano}";
+const proofOf = (s: SectionProps["s"]) => (s.social_proof?.enabled ? (s.social_proof.messages ?? []).find((m) => m.trim()) : undefined);
+const PixText = ({ s }: { s: SectionProps["s"] }) => <TgText text={fillSample(s.pix_text || PIX_DEFAULT)} />;
 const CODE = "00020126...5204000053039865802BR";
 
 /** Prévia ao vivo do PIX (padrão ou compacto) e do pagamento aprovado. */
 export function PaymentPreview({ s }: SectionProps) {
   const qr = s.pix_show_qr !== false;
   const compact = s.pix_layout === "compacto" && qr;
-  const proof = s.social_proof?.enabled ? (s.social_proof.messages ?? []).find((m) => m.trim()) : undefined;
+  const proof = proofOf(s);
   return (
     <TelegramPreview>
       <MediaBubble media={s.pix_media ?? []} />
       {qr && <div className="grid aspect-square w-32 place-items-center rounded-xl bg-white text-[10px] text-black">QR Code</div>}
       {compact ? (<>
-        <Bubble><Txt v={s.pix_text || PIX_DEFAULT} empty="" />{"\n\n"}<span className="font-mono text-[11px]">{CODE}</span></Bubble>
+        <Bubble><PixText s={s} />{"\n\n"}<span className="font-mono text-[11px]">{CODE}</span></Bubble>
         <Buttons rows={["✅ Já paguei"]} />
       </>) : (<>
-        <Bubble><Txt v={s.pix_text || PIX_DEFAULT} empty="" />{!s.pix_code_separate && <>{"\n\n"}<span className="font-mono text-[11px]">{CODE}</span></>}</Bubble>
+        <Bubble><PixText s={s} />{!s.pix_code_separate && <>{"\n\n"}<span className="font-mono text-[11px]">{CODE}</span></>}</Bubble>
         {s.pix_code_separate && <Bubble className="font-mono text-[11px]">{CODE}</Bubble>}
         <Buttons rows={["✅ Já paguei"]} />
       </>)}
       {proof && <Bubble><TgText text={fillSample(proof)} /></Bubble>}
-      <Bubble className="mt-3"><Txt v={s.paid_text || "✅ <b>Pagamento confirmado!</b> {plano}"} empty="" /></Bubble>
+      <Bubble className="mt-3"><TgText text={fillSample(s.paid_text || PAID_DEFAULT)} /></Bubble>
       <Buttons rows={["🔓 Entrar no VIP Mensal"]} />
     </TelegramPreview>
   );
