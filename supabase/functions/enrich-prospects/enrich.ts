@@ -248,7 +248,7 @@ const VIEWPORT_RE = /<meta[^>]+name=["']viewport["']/i;
 /** Sinais do site; null quando o site não abriu (desconhecido não vira "não tem pixel"). */
 export function findTech(html: string): Tech | null {
   if (!html) return null;
-  const t = Object.fromEntries(Object.entries(TECH_RE).map(([k, rx]) => [k, rx.test(html)])) as Tech;
+  const t = Object.fromEntries(Object.entries(TECH_RE).map(([k, rx]) => [k, rx.test(html)])) as unknown as Tech;
   t.cms = CMS_RE.find(([, rx]) => rx.test(html))?.[0] ?? null;
   t.mobile_friendly = VIEWPORT_RE.test(html);
   return t;
