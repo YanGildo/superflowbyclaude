@@ -1,7 +1,7 @@
 // Telegram › painel: resumo, atividade ao vivo, fluxos, clientes e conversa.
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import type { TgEvent, TgFlow, TgFlowStep, TgLead, TgLeadCounts, TgMessage, TgSummary } from "@/integrations/supabase/types";
+import type { TgEvent, TgFlow, TgFlowStats, TgFlowStep, TgLead, TgLeadCounts, TgMessage, TgSummary } from "@/integrations/supabase/types";
 import { useCrmList } from "@/hooks/useCrm";
 import { useScope } from "@/hooks/useScope";
 
@@ -110,4 +110,19 @@ export async function uploadTgMedia(wsId: string, f: File): Promise<string> {
   const { error } = await supabase.storage.from("telegram-media").upload(path, f, { contentType: f.type });
   if (error) throw error;
   return supabase.storage.from("telegram-media").getPublicUrl(path).data.publicUrl;
+}
+
+/** Números de cada fluxo (leads, VIPs, receita, /start, PIX por etapa, vendas por plano). since = início do período. */
+export function useFlowStats(since?: string) {
+  const scope = useScope();
+  return useQuery({
+    queryKey: ["crm", "tg-flow-stats", scope.wsId, since ?? "tudo"],
+    enabled: scope.ready,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("tg_flow_stats", { _ws: scope.wsId, ...(since ? { _since: since } : {}) });
+      if (error) throw error;
+      return (data ?? {}) as Record<string, TgFlowStats>;
+    },
+  });
 }

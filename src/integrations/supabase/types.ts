@@ -603,6 +603,18 @@ export interface TgFlowSettings {
   pix_text?: string; paid_text?: string;
   renew_days?: number[]; renew_text?: string; expire_text?: string; renew_discount?: number; kick_on_expire?: boolean;
   support?: string;
+  /** Apagar as boas-vindas do chat depois de X horas (0 = não apaga). */
+  welcome_delete_hours?: number;
+  /** Grupo/canal (id de Meus grupos) que recebe o aviso de cada venda. */
+  notify_group_id?: string | null;
+  /** Preço único por cliente (anti-golpe de comprovante). */
+  price_variation?: boolean;
+}
+export interface TgStageStats { gerados: number; pagos: number; receita: number }
+export interface TgFlowStats {
+  leads: number; vips: number; receita_total: number; starts: number; gerados: number; pagos: number; receita: number;
+  por_etapa: Record<string, TgStageStats>; por_plano: Record<string, { vendas: number; receita: number }>;
+  bump: { pedidos: number; aceitos: number; pagos: number };
 }
 export interface TgFlow {
   id: string; workspace_id: string; business_id: string | null; bot_id: string | null; name: string;

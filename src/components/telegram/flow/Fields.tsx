@@ -18,26 +18,39 @@ export function Card({ title, description, children }: { title: string; descript
   );
 }
 
-/** Texto da mensagem com os atalhos de variáveis (clique para inserir onde está o cursor). */
+const FORMATS: { tag: string; label: string; title: string; cls?: string }[] = [
+  { tag: "b", label: "B", title: "Negrito", cls: "font-bold" }, { tag: "i", label: "I", title: "Itálico", cls: "italic" },
+  { tag: "u", label: "U", title: "Sublinhado", cls: "underline" }, { tag: "s", label: "S", title: "Riscado", cls: "line-through" },
+  { tag: "code", label: "</>", title: "Código (copia ao tocar)", cls: "font-mono" }, { tag: "tg-spoiler", label: "▒", title: "Spoiler (escondido até tocar)" },
+];
+
+/** Texto da mensagem com barra de formatação (negrito, itálico...) e atalhos de variáveis (inserem onde está o cursor). */
 export function MessageField({ id, label, value, onChange, vars, placeholder, rows = 6 }: {
   id: string; label: string; value: string; onChange: (v: string) => void; vars: string[]; placeholder?: string; rows?: number;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  const insert = (v: string) => {
-    const el = ref.current; const tag = `{${v}}`;
-    if (!el) return onChange(value + tag);
-    const a = el.selectionStart ?? value.length, b = el.selectionEnd ?? value.length;
-    onChange(value.slice(0, a) + tag + value.slice(b));
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + tag.length, a + tag.length); });
+  const edit = (before: string, after = "") => {
+    const el = ref.current;
+    const a = el?.selectionStart ?? value.length, b = el?.selectionEnd ?? value.length;
+    onChange((value.slice(0, a) + before + value.slice(a, b) + after + value.slice(b)).slice(0, 4000));
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(a + before.length, b + before.length); });
   };
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Textarea id={id} ref={ref} rows={rows} value={value} onChange={(e) => onChange(e.target.value.slice(0, 4000))} placeholder={placeholder} />
+      <div className="overflow-hidden rounded-md border focus-within:ring-2 focus-within:ring-ring">
+        <div className="flex flex-wrap gap-0.5 border-b bg-muted/40 px-1.5 py-1" role="toolbar" aria-label="Formatação">
+          {FORMATS.map((f) => (
+            <button key={f.tag} type="button" title={f.title} aria-label={f.title} onClick={() => edit(`<${f.tag}>`, `</${f.tag}>`)}
+              className={`grid h-7 min-w-7 place-items-center rounded px-1.5 text-xs hover:bg-background ${f.cls ?? ""}`}>{f.label}</button>
+          ))}
+          <span className="ml-auto self-center pr-1 text-[11px] text-muted-foreground">{value.length}/4000</span>
+        </div>
+        <Textarea id={id} ref={ref} rows={rows} value={value} onChange={(e) => onChange(e.target.value.slice(0, 4000))} placeholder={placeholder} className="rounded-none border-0 focus-visible:ring-0" />
+      </div>
       <div className="flex flex-wrap items-center gap-1">
-        <span className="mr-1 text-xs text-muted-foreground">Inserir:</span>
-        {vars.map((v) => <button key={v} type="button" onClick={() => insert(v)} className="rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] hover:bg-muted">{`{${v}}`}</button>)}
-        <span className="ml-auto text-[11px] text-muted-foreground">{value.length}/4000 · aceita &lt;b&gt;negrito&lt;/b&gt; e &lt;i&gt;itálico&lt;/i&gt;</span>
+        <span className="mr-1 text-xs text-muted-foreground">Variáveis:</span>
+        {vars.map((v) => <button key={v} type="button" onClick={() => edit(`{${v}}`)} className="rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] hover:bg-muted">{`{${v}}`}</button>)}
       </div>
     </div>
   );
@@ -45,6 +58,27 @@ export function MessageField({ id, label, value, onChange, vars, placeholder, ro
 
 const typeOf = (f: File): TgMedia["type"] => (f.type.startsWith("video") ? "video" : f.type.startsWith("audio") ? "audio" : "photo");
 const ICON = { photo: ImagePlus, video: Video, audio: Music };
+
+/** Miniatura da mídia (foto, primeiro quadro do vídeo ou ícone do áudio) com tipo e remover. */
+function MediaTile({ m, onType, onRemove }: { m: TgMedia; onType: (t: TgMedia["type"]) => void; onRemove: () => void }) {
+  const I = ICON[m.type];
+  return (
+    <figure className="group relative overflow-hidden rounded-lg border bg-muted/40">
+      <div className="aspect-[4/5]">
+        {m.type === "photo" && <img src={m.url} alt="" className="h-full w-full object-cover" />}
+        {m.type === "video" && <video src={m.url} muted playsInline preload="metadata" className="h-full w-full object-cover" />}
+        {m.type === "audio" && <div className="grid h-full place-items-center"><I className="size-8 text-muted-foreground" /></div>}
+      </div>
+      <span className="absolute left-1.5 top-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">{m.type === "photo" ? "Imagem" : m.type === "video" ? "Vídeo" : "Áudio"}</span>
+      <Button type="button" size="icon" variant="secondary" className="absolute right-1.5 top-1.5 size-7" aria-label="Remover mídia" onClick={onRemove}><Trash2 className="size-3.5" /></Button>
+      <figcaption className="border-t bg-card p-1">
+        <select aria-label="Tipo da mídia" value={m.type} onChange={(e) => onType(e.target.value as TgMedia["type"])} className="h-7 w-full rounded border bg-background px-1 text-xs">
+          <option value="photo">Imagem</option><option value="video">Vídeo</option><option value="audio">Áudio</option>
+        </select>
+      </figcaption>
+    </figure>
+  );
+}
 
 /** Até 3 mídias: envia o arquivo para a pasta do Superflow ou cola um link. */
 export function MediaList({ wsId, value, onChange }: { wsId: string; value: TgMedia[]; onChange: (v: TgMedia[]) => void }) {
@@ -67,19 +101,11 @@ export function MediaList({ wsId, value, onChange }: { wsId: string; value: TgMe
   return (
     <div className="space-y-2">
       <Label>Mídias ({value.length}/3)</Label>
-      {value.map((m, i) => {
-        const I = ICON[m.type];
-        return (
-          <div key={m.url + i} className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
-            {m.type === "photo" ? <img src={m.url} alt="" className="size-10 rounded object-cover" /> : <I className="size-5 text-muted-foreground" />}
-            <span className="min-w-0 flex-1 truncate text-xs">{m.url.split("/").pop()}</span>
-            <select aria-label="Tipo da mídia" value={m.type} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, type: e.target.value as TgMedia["type"] } : x)))} className="h-8 rounded border bg-background px-1 text-xs">
-              <option value="photo">Imagem</option><option value="video">Vídeo</option><option value="audio">Áudio</option>
-            </select>
-            <Button type="button" size="sm" variant="ghost" aria-label="Remover mídia" onClick={() => onChange(value.filter((_, j) => j !== i))}><Trash2 className="size-4" /></Button>
-          </div>
-        );
-      })}
+      {value.length > 0 && (
+        <div className="grid grid-cols-3 gap-2">
+          {value.map((m, i) => <MediaTile key={m.url + i} m={m} onType={(t) => onChange(value.map((x, j) => (j === i ? { ...x, type: t } : x)))} onRemove={() => onChange(value.filter((_, j) => j !== i))} />)}
+        </div>
+      )}
       {value.length < 3 && (
         <div className="flex flex-wrap gap-2">
           <input ref={file} type="file" accept="image/*,video/*,audio/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />

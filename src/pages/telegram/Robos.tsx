@@ -65,7 +65,7 @@ export default function Robos() {
   return (
     <div>
       <PageHeader eyebrow="Telegram" title="Meus robôs"
-        description="Cadastre seus robôs. Em \"Vender pelo Superflow\" ele mostra os planos do fluxo, gera o PIX e entrega o acesso. Em \"Só registro\" fica guardado aqui sem mexer no sistema onde roda hoje (ex.: SharkBot). O token fica no cofre do banco."
+        description="Cadastre seus robôs. Em “Vender pelo Superflow” ele mostra os planos do fluxo, gera o PIX e entrega o acesso. Em “Só registro” fica guardado aqui sem mexer no sistema onde roda hoje (ex.: SharkBot). O token fica no cofre do banco."
         actions={edit === null && <Button onClick={() => setEdit("new")}><Plus className="size-4" />Novo robô</Button>} />
       {edit === "new" && form}
       <EditableGrid items={list} editingId={editing?.id} form={form} loading={bots.isLoading} creating={edit !== null}
