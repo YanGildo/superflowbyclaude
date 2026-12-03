@@ -5,6 +5,10 @@ import { clampPct, sendPlans } from "./plans.ts";
 import { runCampaigns, runGroupPosts } from "./remarketing.ts";
 import { runQueue } from "./steps.ts";
 import { runWebhooks } from "./webhooks.ts";
+import { esc, tg } from "./tg.ts";
+
+// deno-lint-ignore no-explicit-any
+type Any = any;
 
 /** Apaga do chat as mensagens que passaram do prazo (boas-vindas com "apagar depois de um tempo"). */
 async function runDeletes() {
@@ -18,10 +22,7 @@ async function runDeletes() {
   }
   return n;
 }
-import { esc, tg } from "./tg.ts";
 
-// deno-lint-ignore no-explicit-any
-type Any = any;
 const DAY = 86_400_000;
 const DEFAULT_RENEW = "⏰ {nome}, seu acesso ao <b>{plano}</b> vence em {dias} dia(s) ({data_expiracao}). Renove agora para não perder:";
 const DEFAULT_TODAY = "⏰ {nome}, seu acesso ao <b>{plano}</b> vence hoje. Renove agora para não perder:";

@@ -183,10 +183,6 @@ export interface PendingItem {
 /** O que depende de você para o Superflow ficar 100% online. */
 export const PENDING: PendingItem[] = [
   {
-    id: "fluxo-visual", title: "Ativar a atualização do editor de fluxo e da segurança", why: "Os números do fluxo, o canal de notificações, o apagar boas-vindas e os limites de acesso só funcionam depois que o Claude aplicar a atualização do banco e do robô (precisa da sua aprovação).",
-    steps: ["Deixar o app do Claude aberto no computador", "Responder \"aplica\" no chat e aprovar o pedido que aparecer"],
-  },
-  {
     id: "vercel", title: "Publicar o Superflow na Vercel", why: "Para abrir o sistema de qualquer lugar. Endereço: superflowbyclaude.vercel.app (cada envio ao GitHub atualiza sozinho).",
     steps: ["vercel.com → entrar com o GitHub → importar superflowbyclaude", "Environment Variables: VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY (as mesmas do .env.local)", "Deploy"],
   },
