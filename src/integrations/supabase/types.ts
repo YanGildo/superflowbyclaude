@@ -558,6 +558,8 @@ export interface TgBot {
   id: string; workspace_id: string; business_id: string | null; name: string; username: string | null;
   telegram_bot_id: number | null; status: "ativo" | "inativo" | "erro"; last_error: string | null;
   welcome_text: string | null; gateway_id: string | null; webhook_set_at: string | null; default_flow_id: string | null; created_at: string;
+  /** "ativo" = o Superflow responde; "registro" = só guardado aqui (o robô continua em outro sistema). */
+  mode?: "ativo" | "registro";
 }
 export interface TgGateway {
   id: string; workspace_id: string; provider: string; name: string; priority: number; active: boolean;

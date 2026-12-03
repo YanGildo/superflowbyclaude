@@ -310,3 +310,10 @@ language sql security definer set search_path = public as $$
   where slug = lower(_slug) and active and _index >= 0 and _index < jsonb_array_length(links) $$;
 revoke execute on function public.bio_click(text, int) from public;
 grant execute on function public.bio_click(text, int) to anon, authenticated;
+
+-- ─── Robô "só registro": guardado no Superflow sem tirar o robô de outro sistema (ex.: SharkBot) ──────
+-- O Telegram só deixa um sistema receber as mensagens de cada robô. Por padrão o robô fica só como registro;
+-- o Superflow só passa a responder quando a pessoa escolhe "Vender pelo Superflow".
+alter table public.bots add column if not exists mode text not null default 'registro' check (mode in ('ativo', 'registro'));
+update public.bots set mode = 'registro' where default_flow_id is null;
+update public.bots set mode = 'ativo' where default_flow_id is not null;

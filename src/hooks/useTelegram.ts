@@ -55,6 +55,7 @@ export type AdminBody =
   | { action: "save_gateway_keys"; gateway_id: string; api_key?: string; hmac?: string; client_id?: string; client_secret?: string }
   | { action: "save_tracking_keys"; profile_id: string; meta_token?: string; tiktok_token?: string; utmify_token?: string }
   | { action: "test_webhook"; webhook_id: string }
+  | { action: "set_mode"; bot_id: string; mode: "ativo" | "registro" }
   | { action: "test_gateway"; gateway_id: string }
   | { action: "send_message"; lead_id: string; text: string };
 

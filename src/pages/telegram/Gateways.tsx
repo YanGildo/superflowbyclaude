@@ -15,19 +15,25 @@ import type { Field } from "@/lib/formFields";
 const PROVIDERS: Record<string, { label: string; beta?: boolean }> = {
   nxgate: { label: "NXGate · PIX" },
   syncpay: { label: "SyncPay · PIX", beta: true },
+  pushinpay: { label: "PushinPay · PIX" },
+  wiinpay: { label: "WiinPay · PIX", beta: true },
 };
+const SANDBOX = new Set(["nxgate", "pushinpay"]);
 
 const FIELDS: Field[] = [
   { key: "name", label: "Nome", required: true, initial: "NXGate" },
-  { key: "provider", label: "Empresa", type: "select", options: [{ value: "nxgate", label: "NXGate (PIX)" }, { value: "syncpay", label: "SyncPay (PIX) — beta" }], initial: "nxgate", half: true },
-  { key: "sandbox", label: "Ambiente", type: "select", options: [{ value: "false", label: "Produção (dinheiro real)" }, { value: "true", label: "Teste (sandbox, só NXGate)" }], initial: "false", half: true },
+  { key: "provider", label: "Empresa", type: "select", options: [
+    { value: "nxgate", label: "NXGate (PIX)" }, { value: "pushinpay", label: "PushinPay (PIX)" },
+    { value: "syncpay", label: "SyncPay (PIX) — beta" }, { value: "wiinpay", label: "WiinPay (PIX) — beta" },
+  ], initial: "nxgate", half: true },
+  { key: "sandbox", label: "Ambiente", type: "select", options: [{ value: "false", label: "Produção (dinheiro real)" }, { value: "true", label: "Teste (sandbox: NXGate e PushinPay)" }], initial: "false", half: true },
   { key: "fee_fixed", label: "Taxa fixa por venda (R$)", type: "number", half: true, initial: "0" },
   { key: "fee_percent", label: "Taxa (%)", type: "number", half: true, initial: "0", help: "Só para calcular o lucro líquido." },
 ];
 const ACTIVE: Field = { key: "active", label: "Situação", type: "select", options: [{ value: "true", label: "Ligado" }, { value: "false", label: "Desligado" }] };
 const fieldsFor = (editing: TgGateway | null): Field[] => (editing ? [...FIELDS, ACTIVE] : FIELDS);
 const rowOf = (v: Record<string, unknown>) => ({
-  ...v, sandbox: v.sandbox === "true" && v.provider === "nxgate", ...(v.active != null ? { active: v.active === "true" } : {}), fee_fixed: v.fee_fixed ?? 0, fee_percent: v.fee_percent ?? 0,
+  ...v, sandbox: v.sandbox === "true" && SANDBOX.has(String(v.provider)), ...(v.active != null ? { active: v.active === "true" } : {}), fee_fixed: v.fee_fixed ?? 0, fee_percent: v.fee_percent ?? 0,
 });
 
 const initialOf = (g: TgGateway | null) => (g ? { ...g, sandbox: String(g.sandbox), active: String(g.active) } : null);
@@ -46,9 +52,23 @@ function pillsOf(g: TgGateway, keys: Keys, first: boolean): [Tone, string][] {
   return out;
 }
 
+const TOKEN_ONLY: Record<string, { where: React.ReactNode; label: string; extra?: React.ReactNode }> = {
+  pushinpay: { label: "Token de API", where: <>Entre no painel da PushinPay → <b>Configurações → API</b> → gere o token.</>,
+    extra: <>Se você liberou IPs para o token, libere também o servidor do Superflow (Supabase) ou deixe sem restrição.</> },
+  wiinpay: { label: "Chave de API (api_key)", where: <>Entre no painel da WiinPay → <b>Integrações / API</b> → copie a chave de API.</>,
+    extra: <>Integração em beta: a WiinPay não publica a documentação completa. Faça um PIX de teste antes de vender. Valor mínimo R$ 3.</> },
+};
+
 function keyForm(g: TgGateway, keys: Keys): { steps: React.ReactNode[]; fields: SecretField[] } {
   const saved = !!keys?.key;
   const keep = "(salva — cole só para trocar)";
+  const simple = TOKEN_ONLY[g.provider];
+  if (simple) {
+    return {
+      steps: [simple.where, simple.extra, "Cole abaixo. A chave vai para o cofre do banco e não aparece mais em lugar nenhum."].filter(Boolean),
+      fields: [{ key: "api_key", label: simple.label, placeholder: saved ? keep : "", required: !saved }],
+    };
+  }
   if (g.provider === "syncpay") {
     return {
       steps: [

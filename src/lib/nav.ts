@@ -92,7 +92,7 @@ const SECTIONS: NavSection[] = [
       { path: "/telegram/clientes", label: "Clientes", icon: Users, phase: 0, description: "Leads dos robôs, situação de cada um e a conversa." },
       { path: "/telegram/robos", label: "Meus robôs", icon: Bot, phase: 0, description: "Conectar o bot do @BotFather." },
       { path: "/telegram/fluxos", label: "Fluxos", icon: Workflow, phase: 0, description: "Boas-vindas, planos, mensagens do PIX e renovação." },
-      { path: "/telegram/gateways", label: "Gateways", icon: Landmark, phase: 0, description: "APIs de PIX (NXGate, SyncPay) com troca automática se uma falhar." },
+      { path: "/telegram/gateways", label: "Gateways", icon: Landmark, phase: 0, description: "APIs de PIX (NXGate, PushinPay, SyncPay, WiinPay) com troca automática se uma falhar." },
       { path: "/telegram/vip", label: "Meus grupos", icon: Crown, phase: 0, description: "Grupos e canais onde o robô é admin e quem tem acesso." },
       { path: "/telegram/remarketing", label: "Remarketing", icon: Repeat, phase: 0, description: "Campanhas para a sua base: quem não pagou, ex-clientes, VIPs." },
       { path: "/telegram/rastreamento", label: "Trackeamento", icon: Radar, phase: 0, description: "Links rastreados, pixel da Meta e do TikTok e UTMify." },

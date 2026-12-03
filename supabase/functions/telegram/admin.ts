@@ -1,5 +1,5 @@
 // Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
-// save_bot_token · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
+// save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
 import { asUser, botToken, db, loadBot, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot } from "./db.ts";
 import { test as testGatewayKey } from "./gateways.ts";
 import { tg } from "./tg.ts";
@@ -35,16 +35,36 @@ async function saveBotToken(auth: string, b: Any) {
   if (error) throw new Error(error.message);
   const { error: upErr } = await db.from("bots").update({ username: me.username, telegram_bot_id: me.id, name: bot.name || me.first_name }).eq("id", bot.id);
   if (upErr) throw new Error(upErr.message);
-  await setWebhook({ ...bot }, token);
-  return { username: me.username };
+  // Robô "só registro": guarda o token e os dados, mas NÃO liga o webhook (não tira o robô do outro sistema).
+  if (bot.mode === "ativo") await setWebhook({ ...bot }, token);
+  return { username: me.username, mode: bot.mode ?? "registro" };
+}
+
+const ourUrl = (bot: Bot) => `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`;
+const hostOf = (url: string) => { try { return new URL(url).host; } catch { return null; } };
+
+/** Liga (o Superflow responde) ou deixa só como registro (devolve o robô: tira o webhook do Superflow). */
+async function setMode(bot: Bot, mode: string) {
+  if (mode !== "ativo" && mode !== "registro") throw new Error("Modo inválido.");
+  await db.from("bots").update({ mode }).eq("id", bot.id);
+  const token = bot.token_secret_id ? await botToken(bot) : null;
+  if (!token) return { mode };
+  if (mode === "ativo") { await setWebhook(bot, token); return { mode }; }
+  const info = await tg<Any>(token, "getWebhookInfo");
+  // Só mexe se o robô estiver apontando para o Superflow; se já estiver em outro sistema, deixa como está.
+  if (info.url === ourUrl(bot)) await tg(token, "deleteWebhook", { drop_pending_updates: false });
+  await db.from("bots").update({ webhook_set_at: null, status: "inativo" }).eq("id", bot.id);
+  return { mode, released: info.url === ourUrl(bot) };
 }
 
 async function botStatus(bot: Bot) {
   const token = await botToken(bot);
   const info = await tg<Any>(token, "getWebhookInfo");
-  const expected = `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`;
+  const connected = info.url === ourUrl(bot);
   return {
-    connected: info.url === expected, pending: info.pending_update_count ?? 0,
+    connected, pending: info.pending_update_count ?? 0, mode: bot.mode ?? "registro",
+    // Onde o robô está ligado hoje (só o endereço do site, sem o resto do link).
+    elsewhere: !connected && info.url ? hostOf(info.url) : null,
     last_error: info.last_error_message ?? null,
     last_error_at: info.last_error_date ? new Date(info.last_error_date * 1000).toISOString() : null,
   };
@@ -153,7 +173,11 @@ export async function handleAdmin(req: Request): Promise<Response> {
     if (b.action === "test_webhook") return json(await testWebhook(b.webhook_id));
     const target = (b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id))!;
     if (b.action === "save_bot_token") return json(await saveBotToken(auth, b));
-    if (b.action === "reset_webhook") { await setWebhook(target as Bot, await botToken(target as Bot)); return json({ ok: true }); }
+    if (b.action === "set_mode") return json(await setMode(target as Bot, String(b.mode)));
+    if (b.action === "reset_webhook") {
+      if ((target as Bot).mode !== "ativo") throw new Error("Esse robô está como \"Só registro\". Mude para \"Vender pelo Superflow\" antes de reconectar.");
+      await setWebhook(target as Bot, await botToken(target as Bot)); return json({ ok: true });
+    }
     if (b.action === "bot_status") return json(await botStatus(target as Bot));
     if (b.action === "refresh_groups") return json(await refreshGroups(target as Bot));
     if (b.action === "save_gateway_keys") return json(await saveGatewayKeys(auth, b));

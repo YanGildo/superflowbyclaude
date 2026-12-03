@@ -24,6 +24,8 @@ export type Bot = {
   id: string; workspace_id: string; business_id: string | null; name: string; username: string | null;
   telegram_bot_id: number | null; token_secret_id: string | null; welcome_text: string | null; gateway_id: string | null;
   default_flow_id: string | null;
+  /** "ativo" = o Superflow responde; "registro" = só guardado aqui, o robô continua em outro sistema (ex.: SharkBot). */
+  mode?: "ativo" | "registro";
 };
 export type Gateway = {
   id: string; workspace_id: string; provider: string; name: string; active: boolean;

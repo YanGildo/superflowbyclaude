@@ -1,16 +1,20 @@
-// Uma porta só para todos os gateways de PIX (NXGate, SyncPay...) + troca automática quando um falha.
+// Uma porta só para todos os gateways de PIX (NXGate, SyncPay, PushinPay, WiinPay) + troca automática quando um falha.
+// Para incluir outro gateway: escrever o adaptador (criar cobrança, consultar status, ler o aviso) e registrar aqui.
 import { db, readSecret, type Gateway } from "./db.ts";
 import * as nx from "./nxgate.ts";
+import { pushinpay, wiinpay, type TokenConfig } from "./simplepix.ts";
 import * as sync from "./syncpay.ts";
 
-export const PROVIDERS = ["nxgate", "syncpay"];
+export const PROVIDERS = ["nxgate", "syncpay", "pushinpay", "wiinpay"];
 export type Charge = nx.Charge;
-type Cfg = { kind: "nxgate"; nx: nx.NxConfig } | { kind: "syncpay"; sync: sync.SyncConfig };
+type Cfg = { kind: "nxgate"; nx: nx.NxConfig } | { kind: "syncpay"; sync: sync.SyncConfig } | { kind: "pushinpay" | "wiinpay"; tk: TokenConfig };
+const SIMPLE = { pushinpay, wiinpay };
 
 export async function configOf(g: Gateway): Promise<Cfg> {
   const secret = await readSecret(g.secret_id);
   if (!secret) throw new Error(`${g.name}: falta salvar a chave.`);
   if (g.provider === "nxgate") return { kind: "nxgate", nx: { apiKey: secret, sandbox: g.sandbox } };
+  if (g.provider === "pushinpay" || g.provider === "wiinpay") return { kind: g.provider, tk: { token: secret, sandbox: g.sandbox } };
   if (g.provider === "syncpay") {
     let j: { client_id?: string; client_secret?: string } = {};
     try { j = JSON.parse(secret); } catch { /* formato inválido */ }
@@ -22,13 +26,16 @@ export async function configOf(g: Gateway): Promise<Cfg> {
 
 export async function createCharge(g: Gateway, p: { amount: number; description: string; magicId: string; webhook: string; payerName?: string }): Promise<Charge> {
   const c = await configOf(g);
-  return c.kind === "nxgate" ? await nx.createCharge(c.nx, p) : await sync.createCharge(c.sync, p);
+  if (c.kind === "nxgate") return await nx.createCharge(c.nx, p);
+  if (c.kind === "syncpay") return await sync.createCharge(c.sync, p);
+  return await SIMPLE[c.kind].create(c.tk, p);
 }
 
 /** Consulta o gateway. paid = true só quando o próprio gateway diz que foi pago. */
 export async function check(g: Gateway, externalId: string): Promise<{ paid: boolean; raw: unknown; code: string | null }> {
   const c = await configOf(g);
   if (c.kind === "syncpay") return await sync.check(c.sync, externalId);
+  if (c.kind !== "nxgate") return await SIMPLE[c.kind].check(c.tk, externalId);
   const r = await nx.isPaid(c.nx, externalId);
   // deno-lint-ignore no-explicit-any
   const raw: any = r.raw;
@@ -39,10 +46,12 @@ export async function check(g: Gateway, externalId: string): Promise<{ paid: boo
 /** Testa a chave salva. */
 export async function test(g: Gateway): Promise<{ ok: boolean; message: string }> {
   const c = await configOf(g);
+  if (c.kind === "pushinpay" || c.kind === "wiinpay") return await SIMPLE[c.kind].test(c.tk);
   if (c.kind === "syncpay") {
     try { await sync.testAuth(c.sync); return { ok: true, message: "A SyncPay aceitou as credenciais." }; }
     catch (e) { return { ok: false, message: (e as Error).message }; }
   }
+  if (c.kind !== "nxgate") throw new Error("Gateway não suportado.");
   try {
     await nx.isPaid(c.nx, "00000000-0000-0000-0000-000000000000");
     return { ok: true, message: "A NXGate respondeu com a chave salva." };
@@ -92,8 +101,8 @@ export async function chargeWithFallback(list: Gateway[], p: { amount: number; d
 /** Lê o aviso (webhook) do gateway: id da cobrança, evento e se vale consultar. */
 // deno-lint-ignore no-explicit-any
 export function readWebhook(provider: string, body: any): { externalId: string | null; magicId: string | null; event: string; shouldCheck: boolean } {
-  if (provider === "syncpay") {
-    const w = sync.readWebhook(body);
+  if (provider === "syncpay" || provider === "pushinpay" || provider === "wiinpay") {
+    const w = provider === "syncpay" ? sync.readWebhook(body) : SIMPLE[provider].read(body);
     return { externalId: w.externalId, magicId: null, event: w.event, shouldCheck: !!w.externalId };
   }
   const w = nx.readWebhook(body);
