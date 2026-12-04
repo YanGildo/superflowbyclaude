@@ -11,6 +11,7 @@ import { brl, esc, sendMedia, tg } from "./tg.ts";
 import { attachOrigin, track } from "./tracking.ts";
 import { alert } from "./alerts.ts";
 import { intlButton, intlOn, sendIntl } from "./intl.ts";
+import { boardOf, onBoardClick, startBoard } from "./board.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -76,6 +77,9 @@ async function onStart(bot: Bot, token: string, msg: Any) {
   if (lead.isNew) await track("start", { bot, leadId: lead.id });
   await db.from("bot_events").insert({ workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: lead.id, type: "start", meta: param ? { start: param } : {} });
   const flow = await loadFlow(bot);
+  const board = boardOf(flow);
+  // Fluxo em modo QUADRO: o robô segue os blocos e setas desenhados no Superflow.
+  if (board && flow) return await startBoard({ bot, flow, board, token, chatId: msg.chat.id, leadId: lead.id, from: msg.from ?? {} });
   const raw = flow?.settings.welcome_text || bot.welcome_text || DEFAULT_WELCOME;
   const intro = fill(raw, { nome: esc(msg.from.first_name ?? ""), "bot.nome": esc(bot.name), "bot.username": bot.username ?? "" });
   const ids: number[] = [];
@@ -249,6 +253,10 @@ async function onChatMember(bot: Bot, u: Any) {
 }
 
 async function route(c: Ctx, kind: string, a: string, b: string, d = "") {
+  if (kind === "g" && a) {
+    const board = boardOf(c.flow);
+    return board && c.flow ? await onBoardClick({ bot: c.bot, flow: c.flow, board, token: c.token, chatId: c.chatId, leadId: c.leadId, from: c.cq.from ?? {} }, a, b ?? "") : "Essa opção não está mais disponível.";
+  }
   if (kind === "bd" && a) return await onDownsell(c, a, Number(b), d || "n");
   if (kind === "bu" && a) return await onUpsellBump(c, a, b === "y");
   if (kind === "intl") return await sendIntl(c.bot, c.flow, c.token, c.chatId, c.leadId);

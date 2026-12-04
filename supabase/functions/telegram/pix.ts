@@ -53,6 +53,8 @@ export async function sendPix(bot: Bot, flow: Flow | null, token: string, chatId
 
 export interface PixOrder {
   offer: Offer; amount: number; kind: string; extras?: Offer[]; stepId?: string | null; campaignId?: string | null;
+  /** Chamado quando o PIX novo é criado (o quadro usa para esperar o pagamento). */
+  onCreated?: (p: Payment) => Promise<void>;
 }
 
 /** Cria a cobrança (ou reaproveita um PIX igual gerado há menos de 20 min) e manda para o lead. */
@@ -82,6 +84,7 @@ export async function createPix(bot: Bot, flow: Flow | null, token: string, chat
     external_id: charge.externalId, amount: total, pix_code: charge.code, raw: tried.length ? { gateway: charge.raw, fallback_de: tried } : charge.raw, qr_sent: !!charge.code,
   }).select("*").single();
   if (error) throw new Error(error.message);
+  if (o.onCreated) await o.onCreated(p as Payment).catch((e) => console.error("quadro pix", (e as Error).message));
   // O evento "pix_gerado" é registrado pelo gatilho payments_on_create do banco.
   await sendPix(bot, flow, token, chatId, p as Payment, label, from.first_name ?? "");
   await track("pix", { bot, leadId, payment: p as Payment, label });

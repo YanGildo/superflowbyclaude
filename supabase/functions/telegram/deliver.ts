@@ -4,6 +4,7 @@ import { check } from "./gateways.ts";
 import { scheduleUpsell } from "./steps.ts";
 import { track } from "./tracking.ts";
 import { alert } from "./alerts.ts";
+import { boardPaid } from "./board.ts";
 import { brl, esc, sendMedia, tg } from "./tg.ts";
 
 export type Payment = {
@@ -106,6 +107,7 @@ export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw
   const bot = p.bot_id ? await loadBot(p.bot_id) : null;
   if (bot) await sendInvites(await botToken(bot), p, g, await loadFlow(bot));
   if (!g.already) await scheduleUpsell(p).catch((e) => console.error("upsell", (e as Error).message));
+  if (!g.already) await boardPaid(p).catch((e) => console.error("quadro pago", (e as Error).message));
   if (!g.already && bot) await track("paid", { bot, leadId: p.lead_id, payment: p });
   if (!g.already && bot) await notifySale(bot, p, g.offer).catch((e) => console.error("aviso de venda", (e as Error).message));
   if (!g.already && p.campaign_id && p.lead_id) await db.from("remarketing_sends").update({ status: "convertido" }).eq("campaign_id", p.campaign_id).eq("lead_id", p.lead_id);

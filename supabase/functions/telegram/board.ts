@@ -1,0 +1,232 @@
+// Motor do QUADRO: o robô segue os blocos e setas desenhados no Superflow (Fluxos › Quadro).
+// Blocos: start · mensagem · planos · downsell · bump · pix · upsell · espera.
+// Cada botão vira "g:<bloco>:<saída>". O que a pessoa escolheu (plano, desconto, bump) fica em tg_board_state.
+// Tempo (espera, "não pagou em X min") fica na fila tg_board_runs, que o agendador roda a cada minuto.
+import { colorOf, db, fill, loadBot, loadFlow, logMessage, paint, type Bot, type Flow, type Media } from "./db.ts";
+import type { Payment } from "./deliver.ts";
+import { createPix } from "./pix.ts";
+import { discounted, offersOf, type Offer } from "./plans.ts";
+import { botToken } from "./db.ts";
+import { brl, esc, sendMedia, tg } from "./tg.ts";
+
+// deno-lint-ignore no-explicit-any
+type Any = any;
+type Btn = { id: string; text: string; url?: string; color?: "primary" | "success" | "danger" };
+export type BNode = { id: string; type: string; data: Any };
+type BEdge = { source: string; sourceHandle?: string | null; target: string };
+export type Board = { nodes: BNode[]; edges: BEdge[] };
+type State = { offer?: string; pct?: number; extras?: string[]; stage?: string };
+export type BCtx = { bot: Bot; flow: Flow; board: Board; token: string; chatId: number; leadId: string; from: { first_name?: string; last_name?: string }; depth?: number };
+
+/** O fluxo usa o quadro? */
+export function boardOf(flow: Flow | null): Board | null {
+  const b = (flow?.settings as Any)?.board as Board | undefined;
+  return (flow?.settings as Any)?.engine === "quadro" && b?.nodes?.length ? b : null;
+}
+
+const nodeOf = (c: BCtx, id: string) => c.board.nodes.find((n) => n.id === id) ?? null;
+const targets = (c: BCtx, id: string, handle: string) =>
+  c.board.edges.filter((e) => e.source === id && (e.sourceHandle ?? "out") === handle).map((e) => e.target);
+
+async function getState(c: BCtx): Promise<State> {
+  const { data } = await db.from("tg_board_state").select("ctx").eq("lead_id", c.leadId).eq("flow_id", c.flow.id).maybeSingle();
+  return (data?.ctx as State) ?? {};
+}
+async function setState(c: BCtx, s: State) {
+  await db.from("tg_board_state").upsert({ lead_id: c.leadId, flow_id: c.flow.id, ctx: s, updated_at: new Date().toISOString() });
+}
+
+/** Segue todas as setas que saem de (bloco, saída). */
+export async function follow(c: BCtx, id: string, handle: string) {
+  for (const t of targets(c, id, handle)) await run(c, t);
+}
+
+const vars = (c: BCtx) => ({ nome: esc(c.from.first_name ?? ""), "bot.nome": esc(c.bot.name), "bot.username": c.bot.username ?? "" });
+
+/** Mensagem: mídias + texto + botões. Botão com link abre o link; sem link, segue a seta dele. */
+async function runMessage(c: BCtx, n: BNode) {
+  const d = n.data ?? {};
+  if ((d.media as Media[] | undefined)?.length) await sendMedia(c.token, c.chatId, d.media).catch((e) => console.error("mídia", e.message));
+  const btns = ((d.buttons ?? []) as Btn[]).filter((b) => b.text);
+  const text = d.text ? fill(d.text, vars(c)) : btns.length ? "👇" : "";
+  if (text) {
+    const kb = btns.map((b) => [paint(/^https?:\/\//.test(b.url ?? "") ? { text: b.text.slice(0, 64), url: b.url } : { text: b.text.slice(0, 64), callback_data: `g:${n.id}:${b.id}` }, b.color ?? null)]);
+    await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", ...(kb.length ? { reply_markup: { inline_keyboard: kb } } : {}) });
+    await logMessage(c.bot.workspace_id, c.leadId, "out", text, "quadro");
+  }
+  await follow(c, n.id, "next");
+}
+
+/** Planos (ou downsell com desconto): um botão por plano; cada plano tem sua seta. */
+async function runPlans(c: BCtx, n: BNode) {
+  const d = n.data ?? {};
+  const all = await offersOf(c.bot, ["plano", "pack"]);
+  const offers = ((d.offer_ids ?? []) as string[]).map((id) => all.find((o) => o.id === id)).filter(Boolean) as Offer[];
+  const pct = Math.min(90, Math.max(0, Number(d.discount ?? 0)));
+  if (d.media?.length) await sendMedia(c.token, c.chatId, d.media).catch(() => {});
+  const lines = offers.map((o) => `• <b>${esc(o.name)}</b> — ${pct ? `<s>${brl(o.price)}</s> ` : ""}${brl(discounted(o.price, pct))}`);
+  const head = fill(d.text || (n.type === "downsell" ? "Ainda dá tempo! Liberei um desconto para você:" : "Escolha seu plano:"), vars(c));
+  const text = offers.length ? `${head}\n\n${lines.join("\n")}` : `${head}\n\n(Nenhum plano disponível no momento.)`;
+  const color = colorOf(c.flow, "plans");
+  const kb = offers.map((o) => [paint({ text: `${o.name} · ${brl(discounted(o.price, pct))}`.slice(0, 64), callback_data: `g:${n.id}:${o.id}` }, c.flow.settings.button_colors?.plan?.[o.id] ?? color)]);
+  await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: kb } });
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, n.type);
+}
+
+/** Pergunta de sim/não (order bump e upsell). */
+async function runYesNo(c: BCtx, n: BNode, offer: Offer | undefined, fallback: string) {
+  const d = n.data ?? {};
+  if (!offer) return;
+  const price = discounted(offer.price, Number(d.discount ?? 0));
+  if (d.media?.length) await sendMedia(c.token, c.chatId, d.media).catch(() => {});
+  const text = fill(d.text || fallback, { ...vars(c), produto: esc(offer.name), valor: brl(price) });
+  await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: [
+    [paint({ text: (d.yes_text || `✅ Sim, quero (${brl(price)})`).slice(0, 64), callback_data: `g:${n.id}:yes` }, colorOf(c.flow, "accept"))],
+    [paint({ text: (d.no_text || "Não, obrigado").slice(0, 64), callback_data: `g:${n.id}:no` }, colorOf(c.flow, "decline"))],
+  ] } });
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, n.type);
+}
+
+async function offerById(c: BCtx, id?: string) {
+  if (!id) return undefined;
+  return (await offersOf(c.bot, ["plano", "pack", "upsell", "bump"])).find((o) => o.id === id);
+}
+
+/** Gera o PIX do que a pessoa escolheu. Saídas: "paid" (pagou) e "unpaid" (não pagou em X min). */
+async function runPix(c: BCtx, n: BNode) {
+  const s = await getState(c);
+  const offer = await offerById(c, s.offer);
+  if (!offer) {
+    await tg(c.token, "sendMessage", { chat_id: c.chatId, text: "Escolha um plano primeiro 👇" }).catch(() => {});
+    return;
+  }
+  const extras = (await Promise.all((s.extras ?? []).map((id) => offerById(c, id)))).filter(Boolean) as Offer[];
+  const minutes = Math.max(1, Math.min(1440, Number(n.data?.unpaid_min ?? 30)));
+  await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.from, {
+    offer, amount: discounted(offer.price, s.pct ?? 0), kind: s.stage ?? "inicial", extras,
+    onCreated: async (p: Payment) => {
+      const base = { workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, flow_id: c.flow.id, node_id: n.id, payment_id: p.id, ctx: s };
+      await db.from("tg_board_runs").insert([
+        { ...base, handle: "paid", status: "aguardando", due_at: null },
+        { ...base, handle: "unpaid", status: "agendado", due_at: new Date(Date.now() + minutes * 60_000).toISOString() },
+      ]);
+    },
+  });
+}
+
+/** Espera X minutos (0 = na hora). Pode parar se a pessoa comprar nesse meio-tempo. */
+async function runDelay(c: BCtx, n: BNode) {
+  const min = Math.max(0, Math.min(43200, Number(n.data?.minutes ?? 0)));
+  if (!min) return await follow(c, n.id, "out");
+  await db.from("tg_board_runs").insert({
+    workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, flow_id: c.flow.id, node_id: n.id, handle: "out",
+    status: "agendado", due_at: new Date(Date.now() + min * 60_000).toISOString(), cancel_if_paid: n.data?.only_if_not_bought !== false,
+  });
+}
+
+/** Executa um bloco. */
+export async function run(c: BCtx, id: string) {
+  const depth = (c.depth ?? 0) + 1;
+  if (depth > 30) return console.error("quadro: muitas setas seguidas (laço?)", id);
+  const n = nodeOf(c, id);
+  if (!n) return;
+  const cc = { ...c, depth };
+  if (n.type === "message") return await runMessage(cc, n);
+  if (n.type === "plans" || n.type === "downsell") return await runPlans(cc, n);
+  if (n.type === "bump") return await runYesNo(cc, n, await offerById(cc, n.data?.offer_id), "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?");
+  if (n.type === "upsell") return await runYesNo(cc, n, await offerById(cc, n.data?.offer_id), "Quer turbinar seu acesso? <b>{produto}</b> por apenas {valor}:");
+  if (n.type === "pix") return await runPix(cc, n);
+  if (n.type === "delay") return await runDelay(cc, n);
+  if (n.type === "start") return await follow(cc, n.id, "out");
+}
+
+/** /start de um fluxo em modo quadro. */
+export async function startBoard(c: BCtx) {
+  const start = c.board.nodes.find((n) => n.type === "start");
+  if (start) await follow(c, start.id, "out");
+}
+
+/** Toque num botão do quadro (callback "g:<bloco>:<saída>"). Devolve o texto do aviso rápido. */
+export async function onBoardClick(c: BCtx, id: string, handle: string): Promise<string> {
+  const n = nodeOf(c, id);
+  if (!n) return "Essa opção não está mais disponível.";
+  const has = (h: string) => targets(c, n.id, h).length > 0;
+  if (n.type === "plans" || n.type === "downsell") {
+    const s: State = { offer: handle, pct: Number(n.data?.discount ?? 0), extras: [], stage: n.type === "downsell" ? "downsell" : "inicial" };
+    await setState(c, s);
+    await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "clique", offer_id: handle, meta: { etapa: s.stage, quadro: n.id } }).then(() => undefined, () => undefined);
+    if (has(handle)) await follow(c, n.id, handle); else await runPix(c, { id: n.id, type: "pix", data: {} });
+    return "";
+  }
+  if (n.type === "bump") {
+    const s = await getState(c);
+    if (handle === "yes" && n.data?.offer_id) await setState(c, { ...s, extras: [...new Set([...(s.extras ?? []), n.data.offer_id])] });
+    if (has(handle)) await follow(c, n.id, handle); else await runPix(c, { id: n.id, type: "pix", data: {} });
+    return "";
+  }
+  if (n.type === "upsell") {
+    if (handle === "yes") {
+      await setState(c, { offer: n.data?.offer_id, pct: Number(n.data?.discount ?? 0), extras: [], stage: "upsell" });
+      if (has("yes")) await follow(c, n.id, "yes"); else await runPix(c, { id: n.id, type: "pix", data: {} });
+      return "";
+    }
+    await follow(c, n.id, "no");
+    return "Tudo bem!";
+  }
+  await follow(c, n.id, handle);
+  return "";
+}
+
+/** Monta o contexto a partir do robô e do lead (para o agendador e para o pagamento aprovado). */
+async function ctxFor(botId: string, leadId: string): Promise<BCtx | null> {
+  const bot = await loadBot(botId);
+  const flow = bot ? await loadFlow(bot) : null;
+  const board = boardOf(flow);
+  if (!bot || !flow || !board) return null;
+  const { data: lead } = await db.from("bot_leads").select("chat_id,first_name,last_name,is_blocked").eq("id", leadId).maybeSingle();
+  if (!lead || lead.is_blocked) return null;
+  return { bot, flow, board, token: await botToken(bot), chatId: lead.chat_id, leadId, from: { first_name: lead.first_name ?? undefined, last_name: lead.last_name ?? undefined } };
+}
+
+/** Pagamento aprovado: segue a saída "pago" do bloco PIX e cancela a recuperação daquele PIX. */
+export async function boardPaid(p: Payment) {
+  const { data: rows } = await db.from("tg_board_runs").select("*").eq("payment_id", p.id).in("status", ["aguardando", "agendado"]);
+  if (!rows?.length || !p.bot_id || !p.lead_id) return;
+  await db.from("tg_board_runs").update({ status: "cancelado" }).eq("payment_id", p.id).eq("handle", "unpaid").eq("status", "agendado");
+  const paid = rows.find((r: Any) => r.handle === "paid" && r.status === "aguardando");
+  if (!paid) return;
+  const { data: claimed } = await db.from("tg_board_runs").update({ status: "feito" }).eq("id", paid.id).eq("status", "aguardando").select("id");
+  if (!claimed?.length) return;
+  const c = await ctxFor(p.bot_id, p.lead_id);
+  if (c) await follow(c, paid.node_id, "paid");
+}
+
+/** Comprou desde que entrou na fila? (espera com "só se não comprou") */
+async function boughtSince(leadId: string, since: string) {
+  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId).eq("status", "pago").gte("paid_at", since);
+  return (count ?? 0) > 0;
+}
+
+/** Agendador: roda as esperas e as recuperações que venceram. */
+export async function runBoardQueue() {
+  const { data: due } = await db.from("tg_board_runs").select("id").eq("status", "agendado").lte("due_at", new Date().toISOString()).order("due_at").limit(100);
+  if (!due?.length) return 0;
+  const { data: rows } = await db.from("tg_board_runs").update({ status: "rodando" }).in("id", due.map((d: Any) => d.id)).eq("status", "agendado").select("*");
+  let n = 0;
+  for (const r of (rows ?? []) as Any[]) {
+    let status = "feito";
+    try {
+      const paidNow = r.payment_id ? (await db.from("payments").select("status").eq("id", r.payment_id).maybeSingle()).data?.status === "pago" : false;
+      if ((r.handle === "unpaid" && paidNow) || (r.cancel_if_paid && await boughtSince(r.lead_id, r.created_at))) status = "cancelado";
+      else {
+        const c = await ctxFor(r.bot_id, r.lead_id);
+        if (!c) status = "cancelado";
+        else { await follow(c, r.node_id, r.handle); n++; }
+      }
+    } catch (e) {
+      status = "erro"; console.error("quadro", (e as Error).message);
+    }
+    await db.from("tg_board_runs").update({ status }).eq("id", r.id);
+  }
+  return n;
+}
