@@ -1,5 +1,5 @@
 // Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
-// save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
+// create_bot · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
 import { asUser, botToken, db, loadBot, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot } from "./db.ts";
 import { test as testGatewayKey } from "./gateways.ts";
 import { tg } from "./tg.ts";
@@ -22,15 +22,48 @@ async function setWebhook(bot: Bot, token: string) {
   await db.from("bots").update({ webhook_set_at: new Date().toISOString(), status: "ativo", last_error: null }).eq("id", bot.id);
 }
 
+const TOKEN_RE = /^\d+:[\w-]{20,}$/;
+
+/** O mesmo bot do Telegram não pode estar em dois robôs do Superflow. Explica qual é o outro. */
+async function notTaken(me: Any, ws: string, selfId: string | null) {
+  let q = db.from("bots").select("id,name,workspace_id").eq("telegram_bot_id", me.id);
+  if (selfId) q = q.neq("id", selfId);
+  const { data: other } = await q.limit(1).maybeSingle();
+  if (!other) return;
+  if (other.workspace_id === ws) throw new Error(`Esse token é do @${me.username}, que já está cadastrado aqui como "${other.name}". Para vender com ele, abra esse robô em Meus robôs › Editar › "Vender pelo Superflow". Para um robô novo, crie outro bot no @BotFather.`);
+  throw new Error(`O @${me.username} já está ligado a outro espaço do Superflow. Use um bot novo do @BotFather.`);
+}
+
+/** Robô novo já com o token: confere o token no Telegram, cria o cadastro e guarda o token no cofre. Nome em branco = nome do bot no Telegram. */
+async function createBot(auth: string, b: Any) {
+  const token = String(b.token ?? "").trim();
+  if (!TOKEN_RE.test(token)) throw new Error("Esse não parece um token do BotFather (formato 123456:ABC...).");
+  const me = await tg<Any>(token, "getMe").catch(() => { throw new Error("O Telegram recusou esse token. Copie de novo do @BotFather."); });
+  await notTaken(me, b.workspace_id, null);
+  const { data: row, error } = await asUser(auth).from("bots").insert({
+    workspace_id: b.workspace_id, business_id: b.business_id ?? null, name: String(b.name ?? "").trim() || me.first_name || me.username,
+    default_flow_id: b.default_flow_id || null, gateway_id: b.gateway_id || null, mode: "registro",
+  }).select("*").single();
+  if (error) throw new Error(error.message);
+  try {
+    await saveBotToken(auth, { bot_id: row.id, token });
+  } catch (e) {
+    await db.from("bots").delete().eq("id", row.id);
+    throw e;
+  }
+  const fresh = b.mode === "ativo" ? await loadBot(row.id) : null;
+  if (fresh) await setMode(fresh, "ativo");
+  return { id: row.id, username: me.username, mode: b.mode === "ativo" ? "ativo" : "registro" };
+}
+
 async function saveBotToken(auth: string, b: Any) {
   const bot = await loadBot(b.bot_id);
   if (!bot) throw new Error("Robô não encontrado.");
   const token = String(b.token ?? "").trim();
-  if (!/^\d+:[\w-]{20,}$/.test(token)) throw new Error("Esse não parece um token do BotFather (formato 123456:ABC...).");
+  if (!TOKEN_RE.test(token)) throw new Error("Esse não parece um token do BotFather (formato 123456:ABC...).");
   // Confere o token com o Telegram antes de guardar.
   const me = await tg<Any>(token, "getMe").catch(() => { throw new Error("O Telegram recusou esse token. Copie de novo do @BotFather."); });
-  const { data: other } = await db.from("bots").select("id").eq("telegram_bot_id", me.id).neq("id", bot.id).maybeSingle();
-  if (other) throw new Error(`O @${me.username} já está ligado a outro robô do Superflow. Use um bot novo do @BotFather.`);
+  await notTaken(me, bot.workspace_id, bot.id);
   const { error } = await asUser(auth).rpc("tg_store_secret", { _kind: "bot_token", _id: bot.id, _value: token });
   if (error) throw new Error(error.message);
   const { error: upErr } = await db.from("bots").update({ username: me.username, telegram_bot_id: me.id, name: bot.name || me.first_name }).eq("id", bot.id);
@@ -169,9 +202,10 @@ export async function handleAdmin(req: Request): Promise<Response> {
   const b: Any = await req.json().catch(() => ({}));
   try {
     if (b.action === "send_message") return json(await sendToLead(auth, b));
-    const ws = await ownerOf(b);
+    const ws = b.action === "create_bot" ? String(b.workspace_id ?? "") : await ownerOf(b);
     if (!ws) throw new Error("Cadastro não encontrado.");
     await canManage(auth, ws);
+    if (b.action === "create_bot") return json(await createBot(auth, b));
     if (b.action === "save_tracking_keys") return json(await saveTrackingKeys(auth, b));
     if (b.action === "test_webhook") return json(await testWebhook(b.webhook_id));
     const target = (b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id))!;

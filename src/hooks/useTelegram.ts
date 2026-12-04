@@ -51,6 +51,7 @@ export function useSecretStatus() {
 
 export type AdminBody =
   | { action: "save_bot_token"; bot_id: string; token: string }
+  | { action: "create_bot"; workspace_id: string; business_id?: string | null; token: string; name?: string; mode: "ativo" | "registro"; default_flow_id?: string | null; gateway_id?: string | null }
   | { action: "reset_webhook" | "bot_status" | "refresh_groups"; bot_id: string }
   | { action: "save_gateway_keys"; gateway_id: string; api_key?: string; hmac?: string; client_id?: string; client_secret?: string }
   | { action: "save_tracking_keys"; profile_id: string; meta_token?: string; tiktok_token?: string; utmify_token?: string }

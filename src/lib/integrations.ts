@@ -162,7 +162,7 @@ export const INTEGRATIONS: Integration[] = [
     where: [{ label: "Dashboard", to: "/telegram" }, { label: "Pendências", to: "/telegram/pendencias" }, { label: "Quadro de fluxos", to: "/telegram/quadro" }, { label: "Fluxos", to: "/telegram/fluxos" }, { label: "Meus robôs", to: "/telegram/robos" }, { label: "Gateways", to: "/telegram/gateways" }, { label: "Trackeamento", to: "/telegram/rastreamento" }, { label: "Webhooks", to: "/telegram/webhooks" }, { label: "Bio link", to: "/telegram/biolink" }],
     steps: [
       "Telegram → @BotFather → /newbot (bot novo, só para vendas) → copie o token",
-      "Superflow → Robôs → Novo robô → Conectar token (o sistema liga o webhook sozinho)",
+      "Superflow → Meus robôs → Novo robô → colar o token do BotFather (o Superflow confere, pega o nome e o @ e liga o robô sozinho)",
       "Painel da NXGate → API → copie a chave de API e o Segredo de assinatura (HMAC) → Superflow → Gateways → Colar chaves → Testar chave",
       "No grupo/canal VIP: adicionar o bot como administrador com \"Convidar usuários via link\" e \"Banir usuários\"",
       "Fluxos → Criar fluxo → Robôs (ligar o robô) → Boas-vindas → Planos (preço, prazo, grupos) → Assinatura (avisos e desconto)",
@@ -223,7 +223,7 @@ export const PENDING: PendingItem[] = [
   },
   {
     id: "telegram-vendas", title: "Ligar as vendas pelo Telegram", why: "O sistema já está pronto; falta conectar o bot e a NXGate (as chaves vão direto para o cofre do banco).",
-    steps: ["@BotFather → /newbot → Superflow › Robôs › Conectar token", "NXGate › API → chave + segredo HMAC → Superflow › Gateways › Colar chaves", "Bot como admin nos grupos/canais VIP (convidar + banir)", "Fluxos → criar o fluxo, ligar o robô e cadastrar os planos", "Fazer um PIX de teste de R$ 1", "Opcional: SyncPay (Client ID + Secret) como segundo gateway", "Opcional: tokens da Meta, TikTok e UTMify em Trackeamento"],
+    steps: ["@BotFather → /newbot → Superflow › Meus robôs › Novo robô (cole o token ali mesmo)", "NXGate › API → chave + segredo HMAC → Superflow › Gateways › Colar chaves", "Bot como admin nos grupos/canais VIP (convidar + banir)", "Fluxos → criar o fluxo, ligar o robô e cadastrar os planos", "Fazer um PIX de teste de R$ 1", "Opcional: SyncPay (Client ID + Secret) como segundo gateway", "Opcional: tokens da Meta, TikTok e UTMify em Trackeamento"],
   },
   {
     id: "dominio", title: "Domínio próprio", why: "Ex.: app.rgmarketing.com.br no lugar do endereço da Vercel.", optional: true,

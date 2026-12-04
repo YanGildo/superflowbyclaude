@@ -10,6 +10,7 @@ import { BotCard } from "@/components/telegram/BotCard";
 import { useCrmMutations } from "@/hooks/useCrm";
 import { tgAdmin, useBots, useGateways, useSecretStatus } from "@/hooks/useTelegram";
 import { useFlows } from "@/hooks/useTgPanel";
+import { useScope } from "@/hooks/useScope";
 import type { TgBot } from "@/integrations/supabase/types";
 import type { Field } from "@/lib/formFields";
 
@@ -20,36 +21,59 @@ const MODE: Field = {
 };
 const SWITCH_WARNING = "Ao vender pelo Superflow, este robô para de funcionar em qualquer outro sistema (SharkBot, etc.) a partir de agora. Continuar?";
 
-/** Grava o robô e, se o modo mudou, liga/desliga o webhook pelo servidor. */
+/** Robô novo: o servidor confere o token, cria o robô e guarda o token no cofre de uma vez. Editar: grava e liga/desliga o webhook se o modo mudou. */
 function useSaveBot() {
   const m = useCrmMutations("bots");
   const qc = useQueryClient();
-  const save = async (editing: TgBot | null, v: Record<string, unknown>) => {
+  const scope = useScope();
+  const [busy, setBusy] = useState(false);
+  const create = async (v: Record<string, unknown>) => {
+    const r = await tgAdmin<{ username: string; mode: string }>({
+      action: "create_bot", workspace_id: scope.wsId as string, business_id: scope.businessIdForNew ?? null, token: String(v.token ?? "").trim(),
+      name: (v.name as string) ?? "", mode: v.mode as "ativo" | "registro", default_flow_id: (v.default_flow_id as string) ?? null, gateway_id: (v.gateway_id as string) ?? null,
+    });
+    toast.success(r.mode === "ativo" ? `@${r.username} conectado e vendendo pelo Superflow` : `@${r.username} cadastrado (só registro)`);
+  };
+  const update = async (editing: TgBot, v: Record<string, unknown>) => {
     const { mode, ...rest } = v;
-    const before = editing?.mode ?? "registro";
-    if (mode === "ativo" && before !== "ativo" && !window.confirm(SWITCH_WARNING)) return false;
-    const id = await m.save.mutateAsync(editing ? { id: editing.id, ...rest } : { ...rest, mode: "registro" });
-    if (mode !== before) {
-      await tgAdmin({ action: "set_mode", bot_id: editing?.id ?? id, mode: mode as "ativo" | "registro" }).catch((e: Error) => toast.error(e.message));
+    await m.save.mutateAsync({ id: editing.id, ...rest });
+    if (mode !== (editing.mode ?? "registro")) await tgAdmin({ action: "set_mode", bot_id: editing.id, mode: mode as "ativo" | "registro" }).catch((e: Error) => toast.error(e.message));
+  };
+  const save = async (editing: TgBot | null, v: Record<string, unknown>) => {
+    // Robô já cadastrado mudando para "Vender pelo Superflow": confirma (ele sai do outro sistema).
+    if (editing && v.mode === "ativo" && (editing.mode ?? "registro") !== "ativo" && !window.confirm(SWITCH_WARNING)) return false;
+    setBusy(true);
+    try {
+      if (editing) await update(editing, v); else await create(v);
+    } finally {
+      setBusy(false);
     }
     await qc.invalidateQueries({ queryKey: ["crm"] });
   };
-  return { save, pending: m.save.isPending, remove: (id: string) => m.remove.mutate(id) };
+  return { save, pending: busy || m.save.isPending, remove: (id: string) => m.remove.mutate(id) };
 }
+
+const TOKEN: Field = {
+  key: "token", label: "Token do BotFather", required: true, placeholder: "123456789:AA...",
+  help: "No Telegram: @BotFather › /newbot › copie o token. O Superflow confere o token, pega o @ e o nome do bot sozinho, e guarda o token no cofre.",
+};
 
 function BotForm({ editing, onClose }: { editing: TgBot | null; onClose: () => void }) {
   const gateways = useGateways().data ?? [];
   const flows = useFlows().data ?? [];
   const sb = useSaveBot();
+  const name: Field = editing
+    ? { key: "name", label: "Nome no Superflow", required: true, placeholder: "Bot de vendas VIP" }
+    : { key: "name", label: "Nome no Superflow (opcional)", placeholder: "Em branco: usa o nome do bot no Telegram" };
   const fields: Field[] = [
-    { key: "name", label: "Nome interno", required: true, placeholder: "Bot de vendas VIP" },
+    ...(editing ? [] : [TOKEN]), name,
     MODE,
     { key: "default_flow_id", label: "Fluxo", type: "ref", refs: flows.map((f) => ({ id: f.id, name: f.name })), placeholder: "Escolha o fluxo", help: "Só vale em \"Vender pelo Superflow\". O fluxo define a mensagem de boas-vindas, os planos e a renovação." },
     { key: "gateway_id", label: "Gateway padrão", type: "ref", refs: gateways.map((g) => ({ id: g.id, name: g.name })), placeholder: "O primeiro ativo", help: "A oferta pode usar outro; se nenhuma escolher, vale este." },
   ];
   return (
     <InlineForm open onOpenChange={(o) => !o && onClose()} title={editing ? `Editar ${editing.name}` : "Novo robô"} fields={fields}
-      initial={editing && { ...editing, mode: editing.mode ?? "registro" }} pending={sb.pending} className="mb-4"
+      initial={editing ? { ...editing, mode: editing.mode ?? "registro" } : { mode: "ativo" }} pending={sb.pending} className="mb-4"
       onSubmit={(v) => sb.save(editing, v)} onDelete={editing ? () => sb.remove(editing.id) : undefined} />
   );
 }

@@ -32,7 +32,12 @@ export function InlineForm({ open, onOpenChange, title, description, fields, ini
     const missing = fields.find((f) => f.required && !values[f.key]?.trim());
     if (missing) return setError(`Preencha: ${missing.label}.`);
     // onSubmit pode devolver false para manter o formulário aberto (ex.: validação extra).
-    if ((await onSubmit(fromForm(fields, values))) === false) return;
+    // Erro jogado pelo onSubmit aparece dentro do formulário (que continua aberto).
+    try {
+      if ((await onSubmit(fromForm(fields, values))) === false) return;
+    } catch (err) {
+      return setError((err as Error).message);
+    }
     onOpenChange(false);
   };
   return (
