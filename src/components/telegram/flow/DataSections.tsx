@@ -3,7 +3,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import { Pill } from "@/components/telegram/Bits";
 import { OfferForm, type OfferInput } from "@/components/telegram/OfferForm";
 import { useCrmMutations } from "@/hooks/useCrm";
@@ -13,23 +12,36 @@ import { accessLabel, brl, saveOfferGroups, useBots, useGateways, useOfferGroups
 import type { TgFlow, TgOffer } from "@/integrations/supabase/types";
 import { Card } from "./Fields";
 
-/** Robôs que usam este fluxo (um robô usa um fluxo; um fluxo pode ter vários robôs). */
+/** Robôs vinculados ao fluxo (um robô usa um fluxo; um fluxo pode ter vários robôs). */
 export function BotsSection({ flow }: { flow: TgFlow }) {
   const bots = useBots().data ?? [];
   const m = useCrmMutations("bots");
+  const [adding, setAdding] = useState(false);
+  const linked = bots.filter((b) => b.default_flow_id === flow.id);
+  const others = bots.filter((b) => b.default_flow_id !== flow.id);
+  const link = (id: string, on: boolean) => m.patch.mutate({ id, values: { default_flow_id: on ? flow.id : null } });
   return (
-    <Card title="Robôs" description="Com vários robôs no mesmo fluxo, cada um recebe seus próprios leads e todos seguem as mesmas mensagens e planos.">
-      {!bots.length && <p className="text-sm text-muted-foreground">Nenhum robô cadastrado. Crie em Meus robôs.</p>}
-      {bots.map((b) => {
-        const here = b.default_flow_id === flow.id;
-        return (
-          <label key={b.id} className="flex items-center gap-3 rounded-md border px-3 py-2 text-sm">
-            <Switch checked={here} onCheckedChange={(c) => m.patch.mutate({ id: b.id, values: { default_flow_id: c ? flow.id : null } })} aria-label={`Usar ${b.name} neste fluxo`} />
-            <span className="flex-1">{b.name}{b.username ? <span className="text-muted-foreground"> · @{b.username}</span> : null}</span>
-            {!here && b.default_flow_id && <span className="text-xs text-muted-foreground">em outro fluxo</span>}
-          </label>
-        );
-      })}
+    <Card title="Bots vinculados" description="Múltiplos bots: distribua o atendimento entre eles. Cada robô recebe os próprios leads e todos seguem o mesmo fluxo (mensagens, quadro e planos).">
+      {!linked.length && <p className="text-sm text-muted-foreground">Nenhum robô neste fluxo ainda.</p>}
+      {linked.map((b) => (
+        <div key={b.id} className="flex items-center gap-3 rounded-md border px-3 py-2 text-sm">
+          <span className="flex-1">{b.name}{b.username ? <span className="text-muted-foreground"> · @{b.username}</span> : null}</span>
+          <Pill tone={b.mode === "ativo" ? "good" : "muted"}>{b.mode === "ativo" ? "Vendendo" : "Só registro"}</Pill>
+          <Button type="button" size="sm" variant="ghost" onClick={() => link(b.id, false)}>Desvincular</Button>
+        </div>
+      ))}
+      {adding ? (
+        <div className="space-y-1 rounded-md border border-dashed p-2">
+          {!others.length && <p className="text-xs text-muted-foreground">Todos os seus robôs já estão neste fluxo. Crie outro em Meus robôs.</p>}
+          {others.map((b) => (
+            <button key={b.id} type="button" onClick={() => { link(b.id, true); setAdding(false); }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent">
+              <Plus className="size-4" />{b.name}{b.username ? <span className="text-muted-foreground">@{b.username}</span> : null}
+              {b.default_flow_id && <span className="ml-auto text-xs text-muted-foreground">sai do outro fluxo</span>}
+            </button>
+          ))}
+          <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(false)}>Cancelar</Button>
+        </div>
+      ) : <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}><Plus className="size-4" />Adicionar robô</Button>}
     </Card>
   );
 }

@@ -1,9 +1,10 @@
 // Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
-// create_bot · delete_bot · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
+// create_bot · delete_bot · cache_media · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
 import { asUser, botToken, db, loadBot, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot } from "./db.ts";
 import { test as testGatewayKey } from "./gateways.ts";
 import { tg } from "./tg.ts";
 import { testWebhook } from "./webhooks.ts";
+import { cacheFlow } from "./cache.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -120,13 +121,14 @@ async function refreshGroups(bot: Bot) {
     try {
       const m = await tg<Any>(token, "getChatMember", { chat_id: g.chat_id, user_id: bot.telegram_bot_id });
       const admin = m.status === "administrator";
+      const { data: chat } = await db.from("vip_groups").select("kind").eq("id", g.id).maybeSingle();
       await db.from("vip_groups").update({
         bot_is_admin: admin, can_invite: admin && !!m.can_invite_users, can_ban: admin && !!m.can_restrict_members,
-        updated_at: new Date().toISOString(),
+        can_post: admin && (chat?.kind !== "canal" || !!m.can_post_messages), updated_at: new Date().toISOString(),
       }).eq("id", g.id);
       if (admin) ok++;
     } catch {
-      await db.from("vip_groups").update({ bot_is_admin: false, can_invite: false, can_ban: false }).eq("id", g.id);
+      await db.from("vip_groups").update({ bot_is_admin: false, can_invite: false, can_ban: false, can_post: false }).eq("id", g.id);
     }
   }
   return { total: groups?.length ?? 0, admin: ok };
@@ -173,7 +175,7 @@ async function saveTrackingKeys(auth: string, b: Any) {
 async function ownerOf(b: Any): Promise<string | null> {
   if (b.bot_id) return (await loadBot(b.bot_id))?.workspace_id ?? null;
   if (b.gateway_id) return (await loadGateway(b.gateway_id))?.workspace_id ?? null;
-  const [table, id] = b.profile_id ? ["tracking_profiles", b.profile_id] : b.webhook_id ? ["outgoing_webhooks", b.webhook_id] : [null, null];
+  const [table, id] = b.profile_id ? ["tracking_profiles", b.profile_id] : b.webhook_id ? ["outgoing_webhooks", b.webhook_id] : b.flow_id ? ["bot_flows", b.flow_id] : [null, null];
   if (!table) return null;
   const { data } = await db.from(table).select("workspace_id").eq("id", id).maybeSingle();
   return (data?.workspace_id as string) ?? null;
@@ -217,6 +219,7 @@ export async function handleAdmin(req: Request): Promise<Response> {
     if (b.action === "create_bot") return json(await createBot(auth, b));
     if (b.action === "save_tracking_keys") return json(await saveTrackingKeys(auth, b));
     if (b.action === "test_webhook") return json(await testWebhook(b.webhook_id));
+    if (b.action === "cache_media") return json(await cacheFlow(String(b.flow_id), 12, true));
     const target = (b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id))!;
     if (b.action === "save_bot_token") return json(await saveBotToken(auth, b));
     if (b.action === "set_mode") return json(await setMode(target as Bot, String(b.mode)));

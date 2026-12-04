@@ -5,6 +5,7 @@ import { scheduleUpsell } from "./steps.ts";
 import { track } from "./tracking.ts";
 import { alert } from "./alerts.ts";
 import { boardPaid } from "./board.ts";
+import { notifySale } from "./notify.ts";
 import { brl, esc, sendMedia, tg } from "./tg.ts";
 
 export type Payment = {
@@ -74,20 +75,6 @@ async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | nul
   }
 }
 
-/** Canal de notificações do fluxo: avisa cada venda (o robô precisa ser admin do grupo/canal). */
-async function notifySale(bot: NonNullable<Awaited<ReturnType<typeof loadBot>>>, p: Payment, offer: string | null) {
-  const flow = await loadFlow(bot);
-  const gid = flow?.settings.notify_group_id;
-  if (!gid) return;
-  const { data: grp } = await db.from("vip_groups").select("chat_id").eq("id", gid).maybeSingle();
-  if (!grp) return;
-  const { data: lead } = await db.from("bot_leads").select("first_name,username").eq("id", p.lead_id).maybeSingle();
-  const who = [lead?.first_name, lead?.username ? `@${lead.username}` : ""].filter(Boolean).join(" ");
-  const kind = p.kind && p.kind !== "inicial" ? ` · ${p.kind}` : "";
-  await tg(await botToken(bot), "sendMessage", { chat_id: grp.chat_id, parse_mode: "HTML",
-    text: `💰 <b>Venda aprovada</b>\n${esc(offer ?? "Plano")} — ${brl(p.amount)}${kind}\n${esc(who || "Cliente")} · @${esc(bot.username ?? bot.name)}` });
-}
-
 /**
  * Consulta o gateway; se "pago", libera (uma vez só) e manda os convites.
  * resend = true (botão "Já paguei"): se já estava liberado, reenvia os convites para quem pagou.
@@ -109,7 +96,7 @@ export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw
   if (!g.already) await scheduleUpsell(p).catch((e) => console.error("upsell", (e as Error).message));
   if (!g.already) await boardPaid(p).catch((e) => console.error("quadro pago", (e as Error).message));
   if (!g.already && bot) await track("paid", { bot, leadId: p.lead_id, payment: p });
-  if (!g.already && bot) await notifySale(bot, p, g.offer).catch((e) => console.error("aviso de venda", (e as Error).message));
+  if (!g.already && bot) await notifySale(bot, p).catch((e) => console.error("aviso de venda", (e as Error).message));
   if (!g.already && p.campaign_id && p.lead_id) await db.from("remarketing_sends").update({ status: "convertido" }).eq("campaign_id", p.campaign_id).eq("lead_id", p.lead_id);
   return g.already ? "ja_liberado" : "liberado";
 }

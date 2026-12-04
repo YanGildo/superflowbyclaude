@@ -20,7 +20,7 @@ const DEFAULT_WELCOME = "Olá, {nome}! 👋\nEscolha uma opção abaixo para lib
 async function upsertLead(bot: Bot, from: Any, chatId: number, startParam: string | null) {
   const base = {
     chat_id: chatId, first_name: from.first_name ?? null, last_name: from.last_name ?? null,
-    username: from.username ?? null, language_code: from.language_code ?? null, last_seen_at: new Date().toISOString(), is_blocked: false,
+    username: from.username ?? null, language_code: from.language_code ?? null, is_premium: !!from.is_premium, last_seen_at: new Date().toISOString(), is_blocked: false,
   };
   const { data: found } = await db.from("bot_leads").select("id").eq("bot_id", bot.id).eq("telegram_user_id", from.id).maybeSingle();
   if (found) {
@@ -247,9 +247,11 @@ async function onChatMember(bot: Bot, u: Any) {
     workspace_id: bot.workspace_id, bot_id: bot.id, chat_id: chat.id, title: chat.title ?? String(chat.id),
     kind: chat.type === "channel" ? "canal" : "grupo", bot_is_admin: admin,
     can_invite: admin && !!st.can_invite_users, can_ban: admin && !!st.can_restrict_members, updated_at: new Date().toISOString(),
+    // Pode postar: em grupo, todo admin posta; em canal, precisa da permissão "publicar mensagens".
+    can_post: admin && (chat.type !== "channel" || !!st.can_post_messages),
   };
   if (admin) await db.from("vip_groups").upsert(row, { onConflict: "bot_id,chat_id" });
-  else await db.from("vip_groups").update({ bot_is_admin: false, can_invite: false, can_ban: false, updated_at: row.updated_at }).eq("bot_id", bot.id).eq("chat_id", chat.id);
+  else await db.from("vip_groups").update({ bot_is_admin: false, can_invite: false, can_ban: false, can_post: false, updated_at: row.updated_at }).eq("bot_id", bot.id).eq("chat_id", chat.id);
 }
 
 async function route(c: Ctx, kind: string, a: string, b: string, d = "") {

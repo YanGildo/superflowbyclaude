@@ -6,6 +6,7 @@ import { runCampaigns, runGroupPosts } from "./remarketing.ts";
 import { runQueue } from "./steps.ts";
 import { runWebhooks } from "./webhooks.ts";
 import { runBoardQueue } from "./board.ts";
+import { runMediaCache } from "./cache.ts";
 import { esc, sendMedia, tg } from "./tg.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -143,6 +144,6 @@ export async function handleCron(req: Request): Promise<Response> {
   ctxCache.clear();
   // A fila (downsell/upsell) roda a cada minuto; o resto a cada 10 minutos.
   const tenth = new Date().getUTCMinutes() % 10 === 0 || req.headers.get("x-cron-all") === "1";
-  const out = { etapas: await runQueue(), remarketing: await runCampaigns(), posts: await runGroupPosts(), webhooks: await runWebhooks(), apagadas: await runDeletes(), quadro: await runBoardQueue(), ...(tenth ? { avisos: await notices(), removidos: await expire(), pix_expirados: await stalePix() } : {}) };
+  const out = { etapas: await runQueue(), remarketing: await runCampaigns(), posts: await runGroupPosts(), webhooks: await runWebhooks(), apagadas: await runDeletes(), quadro: await runBoardQueue(), cache: await runMediaCache(), ...(tenth ? { avisos: await notices(), removidos: await expire(), pix_expirados: await stalePix() } : {}) };
   return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } });
 }

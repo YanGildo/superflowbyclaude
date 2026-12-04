@@ -1,36 +1,11 @@
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { useOffers, useVipGroups, brl } from "@/hooks/useTelegram";
+import { useOffers, brl } from "@/hooks/useTelegram";
 import { fillSample } from "@/lib/tgPreview";
 import type { TgFlow } from "@/integrations/supabase/types";
 import { Card } from "./Fields";
 import { Bubble, Buttons, MediaBubble, TelegramPreview, TgText } from "./Preview";
 import type { SectionProps } from "./SettingsSections";
-
-/** Canal de notificações (aviso de cada venda) e @ do suporte. */
-export function NotifyCard({ s, set }: SectionProps) {
-  const groups = useVipGroups().data ?? [];
-  return (
-    <Card title="Avisos e suporte" description="Escolha um grupo ou canal seu para receber um aviso a cada venda aprovada (o robô precisa ser admin lá).">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1">
-          <Label htmlFor="notify">Canal de notificações</Label>
-          <select id="notify" value={s.notify_group_id ?? ""} onChange={(e) => set({ notify_group_id: e.target.value || null })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
-            <option value="">Não avisar</option>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.title} ({g.kind})</option>)}
-          </select>
-          {!groups.length && <p className="text-xs text-muted-foreground">Cadastre um grupo em Meus grupos primeiro.</p>}
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="support">Suporte (@ do Telegram)</Label>
-          <Input id="support" value={s.support ?? ""} onChange={(e) => set({ support: e.target.value.replace(/[^\w@]/g, "").slice(0, 33) })} placeholder="@seu_suporte" className="h-9" />
-          <p className="text-xs text-muted-foreground">Vira o botão 💬 Suporte no /start.</p>
-        </div>
-      </div>
-    </Card>
-  );
-}
 
 /** Preço único por cliente: soma alguns centavos para cada lead ter um valor diferente. */
 export function PricingCard({ s, set }: SectionProps) {

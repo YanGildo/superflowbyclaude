@@ -9,7 +9,8 @@ import { useOffers } from "@/hooks/useTelegram";
 import { useFlowSteps } from "@/hooks/useTgPanel";
 import type { TgFlow, TgFlowSettings } from "@/integrations/supabase/types";
 import { BotsSection, PlansSection } from "./DataSections";
-import { NotifyCard, PaymentPreview, PricingCard, WelcomeDeleteCard, WelcomePreview } from "./ExtraSections";
+import { NotifyCard } from "./NotifySection";
+import { PaymentPreview, PricingCard, WelcomeDeleteCard, WelcomePreview } from "./ExtraSections";
 import { ConversionsSection, FlowSummary, StageStrip } from "./Overview";
 import { DefaultDeliveryCard, PixOptionsCard, RenewMediaCard, SocialProofCard, WelcomeButtonsCard } from "./MoreSections";
 import { PaymentSection, RenewSection, WelcomeSection, type SectionProps } from "./SettingsSections";
@@ -110,7 +111,7 @@ const stack = (...nodes: ReactNode[]) => <div className="space-y-4">{nodes}</div
 
 /** O que cada seção mostra (a chave é o id do menu). */
 const SECTIONS: Record<string, (a: SectionArgs) => ReactNode> = {
-  robos: ({ flow, props }) => stack(<FlowSummary key="s" flow={flow} />, <BotsSection key="b" flow={flow} />, <NotifyCard key="n" {...props} />, <AlertsCard key="a" {...props} />),
+  robos: ({ flow, props }) => stack(<FlowSummary key="s" flow={flow} />, <BotsSection key="b" flow={flow} />, <NotifyCard key="n" flow={flow} {...props} />, <AlertsCard key="a" {...props} />),
   upsell: ({ flow, props }) => <StepsSection flow={flow} kind="upsell" wsId={props.wsId} />,
   downsell: ({ flow, props }) => <StepsSection flow={flow} kind="downsell" wsId={props.wsId} />,
   bump: ({ flow, props }) => <StepsSection flow={flow} kind="bump" wsId={props.wsId} />,

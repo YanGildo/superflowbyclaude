@@ -574,7 +574,7 @@ export interface TgOffer {
 }
 export interface VipGroup {
   id: string; workspace_id: string; bot_id: string; chat_id: number; title: string; kind: "grupo" | "canal";
-  bot_is_admin: boolean; can_invite: boolean; can_ban: boolean; created_at: string; updated_at: string; welcome_text: string | null;
+  bot_is_admin: boolean; can_invite: boolean; can_ban: boolean; can_post?: boolean; created_at: string; updated_at: string; welcome_text: string | null;
 }
 export interface OfferVipGroup { offer_id: string; vip_group_id: string; workspace_id: string }
 export interface TgPayment {
