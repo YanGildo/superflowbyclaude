@@ -8,7 +8,7 @@ import { EditableGrid } from "@/components/common/EditableGrid";
 import { InlineForm } from "@/components/common/InlineForm";
 import { BotCard } from "@/components/telegram/BotCard";
 import { useCrmMutations } from "@/hooks/useCrm";
-import { tgAdmin, type BotMode, useBots, useGateways, useSecretStatus } from "@/hooks/useTelegram";
+import { botApi, tgAdmin, type BotMode, useBots, useGateways, useSecretStatus } from "@/hooks/useTelegram";
 import { useFlows } from "@/hooks/useTgPanel";
 import { useScope } from "@/hooks/useScope";
 import type { TgBot } from "@/integrations/supabase/types";
@@ -21,6 +21,16 @@ const MODE: Field = {
 };
 const SWITCH_WARNING = "Ao vender pelo Superflow, este robô para de funcionar em qualquer outro sistema (SharkBot, etc.) a partir de agora. Continuar?";
 
+const createdMsg = (mode: BotMode, u: string) => ({
+  ativo: `@${u} conectado e vendendo pelo Superflow`, externo: `@${u} cadastrado como robô próprio: gere a chave no cartão dele`, registro: `@${u} cadastrado (só registro)`,
+})[mode];
+
+/** Robô próprio sem token: só o nome e o @ (os dados chegam pela chave de integração). */
+async function createExternal(base: { workspace_id: string; business_id: string | null; name: string }, username: string) {
+  const r = await botApi<{ username: string }>({ action: "create_external", ...base, username });
+  toast.success(`${r.username} cadastrado como robô próprio: gere a chave no cartão dele`);
+}
+
 /** Robô novo: o servidor confere o token, cria o robô e guarda o token no cofre de uma vez. Editar: grava e liga/desliga o webhook se o modo mudou. */
 function useSaveBot() {
   const m = useCrmMutations("bots");
@@ -29,18 +39,23 @@ function useSaveBot() {
   const [busy, setBusy] = useState(false);
   const create = async (v: Record<string, unknown>) => {
     const token = String(v.token ?? "").trim();
-    if (!token && v.mode !== "externo") throw new Error("Cole o token do BotFather (só o \"Robô próprio\" pode ficar sem token).");
-    const r = await tgAdmin<{ username: string; mode: string }>({
-      action: "create_bot", workspace_id: scope.wsId as string, business_id: scope.businessIdForNew ?? null, token,
-      name: (v.name as string) ?? "", username: (v.username as string) ?? "", mode: v.mode as BotMode, default_flow_id: (v.default_flow_id as string) ?? null, gateway_id: (v.gateway_id as string) ?? null,
+    const mode = v.mode as BotMode;
+    const base = { workspace_id: scope.wsId as string, business_id: scope.businessIdForNew ?? null, name: (v.name as string) ?? "" };
+    if (!token && mode !== "externo") throw new Error("Cole o token do BotFather (só o \"Robô próprio\" pode ficar sem token).");
+    if (!token) return createExternal(base, (v.username as string) ?? "");
+    const r = await tgAdmin<{ id: string; username: string }>({
+      action: "create_bot", ...base, token, mode: mode === "ativo" ? "ativo" : "registro",
+      default_flow_id: v.default_flow_id as string | null, gateway_id: v.gateway_id as string | null,
     });
-    const msg = { ativo: `@${r.username} conectado e vendendo pelo Superflow`, externo: `${r.username} cadastrado como robô próprio: gere a chave no cartão dele`, registro: `@${r.username} cadastrado (só registro)` };
-    toast.success(msg[r.mode as BotMode] ?? msg.registro);
+    if (mode === "externo") await botApi({ action: "set_external", bot_id: r.id });
+    toast.success(createdMsg(mode, r.username));
   };
   const update = async (editing: TgBot, v: Record<string, unknown>) => {
     const { mode, ...rest } = v;
     await m.save.mutateAsync({ id: editing.id, ...rest });
-    if (mode !== (editing.mode ?? "registro")) await tgAdmin({ action: "set_mode", bot_id: editing.id, mode: mode as BotMode }).catch((e: Error) => toast.error(e.message));
+    if (mode === (editing.mode ?? "registro")) return;
+    const change = mode === "externo" ? botApi({ action: "set_external", bot_id: editing.id }) : tgAdmin({ action: "set_mode", bot_id: editing.id, mode: mode as "ativo" | "registro" });
+    await change.catch((e: Error) => toast.error(e.message));
   };
   const save = async (editing: TgBot | null, v: Record<string, unknown>) => {
     // Robô já cadastrado mudando para "Vender pelo Superflow": confirma (ele sai do outro sistema).

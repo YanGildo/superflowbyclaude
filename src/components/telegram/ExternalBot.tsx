@@ -4,12 +4,12 @@ import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import type { TgBot } from "@/integrations/supabase/types";
-import { tgAdmin } from "@/hooks/useTelegram";
+import { botApi, ingestUrl } from "@/hooks/useTelegram";
 import { useExternalStats, type ExternalStats } from "@/hooks/useTgBots";
 import { CopyText, Pill } from "@/components/telegram/Bits";
 import { brl } from "@/lib/format";
 
-const ENDPOINT = `${import.meta.env.VITE_SUPABASE_URL as string}/functions/v1/telegram/ingest`;
+const ENDPOINT = ingestUrl;
 
 const EXAMPLE = `POST ${ENDPOINT}
 Authorization: Bearer SUA_CHAVE
@@ -67,7 +67,7 @@ function KeyBox({ bot }: { bot: TgBot }) {
     if (action === "api_key" && bot.api_key_prefix && !window.confirm("A chave atual para de funcionar na hora. Seu robô precisa usar a nova. Gerar outra?")) return;
     setBusy(true);
     try {
-      const r = await tgAdmin<{ key?: string }>({ action, bot_id: bot.id });
+      const r = await botApi<{ key?: string }>({ action, bot_id: bot.id });
       setKey(r.key ?? null);
       if (action === "revoke_api_key") toast.success("Chave desligada: o robô não consegue mais mandar dados");
       await qc.invalidateQueries({ queryKey: ["crm"] });

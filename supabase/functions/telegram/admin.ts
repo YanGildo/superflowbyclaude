@@ -1,11 +1,10 @@
 // Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
-// create_bot · api_key · revoke_api_key · delete_bot · cache_media · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
+// create_bot · delete_bot · cache_media · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
 import { asUser, botToken, db, loadBot, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot } from "./db.ts";
 import { test as testGatewayKey } from "./gateways.ts";
 import { tg } from "./tg.ts";
 import { testWebhook } from "./webhooks.ts";
 import { cacheFlow } from "./cache.ts";
-import { newApiKey, revokeApiKey } from "./ingest.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -39,7 +38,6 @@ async function notTaken(me: Any, ws: string, selfId: string | null) {
 /** Robô novo já com o token: confere o token no Telegram, cria o cadastro e guarda o token no cofre. Nome em branco = nome do bot no Telegram. */
 async function createBot(auth: string, b: Any) {
   const token = String(b.token ?? "").trim();
-  if (b.mode === "externo" && !token) return await createExternal(auth, b);
   if (!TOKEN_RE.test(token)) throw new Error("Esse não parece um token do BotFather (formato 123456:ABC...).");
   const me = await tg<Any>(token, "getMe").catch(() => { throw new Error("O Telegram recusou esse token. Copie de novo do @BotFather."); });
   await notTaken(me, b.workspace_id, null);
@@ -54,23 +52,9 @@ async function createBot(auth: string, b: Any) {
     await db.from("bots").delete().eq("id", row.id);
     throw e;
   }
-  const mode = b.mode === "ativo" || b.mode === "externo" ? b.mode : "registro";
-  const fresh = mode !== "registro" ? await loadBot(row.id) : null;
-  if (fresh) await setMode(fresh, mode);
-  return { id: row.id, username: me.username, mode };
-}
-
-/** Robô próprio sem token: só nome e @. Os dados chegam pela chave de integração (nada é ligado no Telegram). */
-async function createExternal(auth: string, b: Any) {
-  const name = String(b.name ?? "").trim();
-  const username = String(b.username ?? "").trim().replace(/^@/, "") || null;
-  if (!name && !username) throw new Error("Dê um nome ao robô (ou o @ dele).");
-  if (username && !/^[A-Za-z0-9_]{4,32}$/.test(username)) throw new Error("Esse @ não parece de um bot do Telegram.");
-  const { data: row, error } = await asUser(auth).from("bots").insert({
-    workspace_id: b.workspace_id, business_id: b.business_id ?? null, name: name || `@${username}`, username, mode: "externo",
-  }).select("id").single();
-  if (error) throw new Error(error.message);
-  return { id: row.id, username: username ?? name, mode: "externo" };
+  const fresh = b.mode === "ativo" ? await loadBot(row.id) : null;
+  if (fresh) await setMode(fresh, "ativo");
+  return { id: row.id, username: me.username, mode: b.mode === "ativo" ? "ativo" : "registro" };
 }
 
 async function saveBotToken(auth: string, b: Any) {
@@ -95,7 +79,7 @@ const hostOf = (url: string) => { try { return new URL(url).host; } catch { retu
 
 /** Liga (o Superflow responde) ou deixa só como registro (devolve o robô: tira o webhook do Superflow). */
 async function setMode(bot: Bot, mode: string) {
-  if (!["ativo", "registro", "externo"].includes(mode)) throw new Error("Modo inválido.");
+  if (mode !== "ativo" && mode !== "registro") throw new Error("Modo inválido.");
   await db.from("bots").update({ mode }).eq("id", bot.id);
   const token = bot.token_secret_id ? await botToken(bot) : null;
   if (!token) return { mode };
@@ -244,8 +228,6 @@ export async function handleAdmin(req: Request): Promise<Response> {
       await setWebhook(target as Bot, await botToken(target as Bot)); return json({ ok: true });
     }
     if (b.action === "bot_status") return json(await botStatus(target as Bot));
-    if (b.action === "api_key") return json(await newApiKey(target as Bot));
-    if (b.action === "revoke_api_key") return json(await revokeApiKey(target as Bot));
     if (b.action === "delete_bot") return json(await deleteBot(target as Bot));
     if (b.action === "refresh_groups") return json(await refreshGroups(target as Bot));
     if (b.action === "save_gateway_keys") return json(await saveGatewayKeys(auth, b));

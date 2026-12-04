@@ -1,13 +1,13 @@
-// Robô próprio (feito fora do Superflow) mandando dados: POST /telegram/ingest
+// Robô próprio (feito fora do Superflow) mandando dados: POST /bot-api/ingest
 // Cabeçalho: Authorization: Bearer sf_<chave>. A chave é de um robô só; aqui guardamos só o hash dela.
 // Corpo: um evento ou { "eventos": [ ... ] } (até 500). Tipos: perfil, lead, clique, venda, bloqueou, evento.
 // Venda nunca libera acesso a nada: só registra o que o robô já cobrou e entregou do lado dele.
-import { db, loadBot, type Bot } from "./db.ts";
-import { attachOrigin } from "./tracking.ts";
+import { attachOrigin, db, loadBot, type Bot } from "./db.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
 const MAX = 500;
+const TYPES = ["perfil", "lead", "clique", "venda", "bloqueou", "evento"];
 const STATUS = ["gerado", "pago", "expirado", "cancelado", "reembolsado", "falhou"];
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -113,6 +113,7 @@ async function profile(bot: Bot, e: Any) {
 
 async function one(bot: Bot, e: Any) {
   const type = String(e?.tipo ?? e?.type ?? "");
+  if (!TYPES.includes(type)) throw new Error(`tipo desconhecido "${type}" (use ${TYPES.join(", ")})`);
   if (type === "perfil") return await profile(bot, e);
   const uid = userId(e);
   if (!uid && type !== "venda") throw new Error("faltou user_id (id do Telegram da pessoa)");

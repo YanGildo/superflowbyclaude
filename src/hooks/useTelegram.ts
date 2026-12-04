@@ -53,22 +53,34 @@ export function useSecretStatus() {
 export type BotMode = "ativo" | "registro" | "externo";
 export type AdminBody =
   | { action: "save_bot_token"; bot_id: string; token: string }
-  | { action: "create_bot"; workspace_id: string; business_id?: string | null; token: string; name?: string; username?: string; mode: BotMode; default_flow_id?: string | null; gateway_id?: string | null }
-  | { action: "reset_webhook" | "bot_status" | "refresh_groups" | "delete_bot" | "api_key" | "revoke_api_key"; bot_id: string }
+  | { action: "create_bot"; workspace_id: string; business_id?: string | null; token: string; name?: string; mode: "ativo" | "registro"; default_flow_id?: string | null; gateway_id?: string | null }
+  | { action: "reset_webhook" | "bot_status" | "refresh_groups" | "delete_bot"; bot_id: string }
   | { action: "save_gateway_keys"; gateway_id: string; api_key?: string; hmac?: string; client_id?: string; client_secret?: string }
   | { action: "save_tracking_keys"; profile_id: string; meta_token?: string; tiktok_token?: string; utmify_token?: string }
   | { action: "test_webhook"; webhook_id: string }
   | { action: "cache_media"; flow_id: string }
-  | { action: "set_mode"; bot_id: string; mode: BotMode }
+  | { action: "set_mode"; bot_id: string; mode: "ativo" | "registro" }
   | { action: "test_gateway"; gateway_id: string }
   | { action: "send_message"; lead_id: string; text: string };
 
 /** Endereço de aviso (webhook) do gateway no servidor. */
 export const gatewayWebhookUrl = (id: string) => `${supabaseUrl}/functions/v1/telegram/pay/${id}`;
 
+/** Endereço para onde o robô próprio manda os dados. */
+export const ingestUrl = `${supabaseUrl}/functions/v1/bot-api/ingest`;
+
+export type BotApiBody =
+  | { action: "create_external"; workspace_id: string; business_id?: string | null; name: string; username?: string }
+  | { action: "set_external" | "api_key" | "revoke_api_key"; bot_id: string };
+
+/** Robô próprio (feito fora do Superflow): cadastro e chave de integração. */
+export const botApi = <T = Record<string, unknown>>(body: BotApiBody) => callFn<T>("bot-api/admin", body as Record<string, unknown>);
+
 /** Chama a parte do servidor que fala com o Telegram e com o gateway (as chaves ficam lá). */
-export async function tgAdmin<T = Record<string, unknown>>(body: AdminBody): Promise<T> {
-  const { data, error } = await supabase.functions.invoke("telegram/admin", { body });
+export const tgAdmin = <T = Record<string, unknown>>(body: AdminBody) => callFn<T>("telegram/admin", body as Record<string, unknown>);
+
+async function callFn<T>(fn: string, body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(fn, { body });
   if (error) {
     // A função devolve { error: "mensagem" } com status 400: mostra a mensagem dela.
     const ctx = (error as { context?: Response }).context;
