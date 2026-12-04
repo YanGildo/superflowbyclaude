@@ -9,7 +9,8 @@ import { useCrmList } from "@/hooks/useCrm";
 import { useScope } from "@/hooks/useScope";
 
 export const useBots = () => useCrmList<TgBot>("bots", [], (q) => q.order("created_at"));
-export const useGateways = () => useCrmList<TgGateway>("gateways", [], (q) => q.order("priority").order("created_at"));
+// O gateway "externo" é só o registro das vendas de robôs próprios (API): não aparece nas listas.
+export const useGateways = () => useCrmList<TgGateway>("gateways", [], (q) => q.neq("provider", "externo").order("priority").order("created_at"));
 export const useOffers = () => useCrmList<TgOffer>("offers", [], (q) => q.order("position").order("price"));
 export const useVipGroups = () => useCrmList<VipGroup>("vip_groups", [], (q) => q.order("title"));
 export const useOfferGroups = () => useCrmList<OfferVipGroup>("offer_vip_groups", [], (q) => q);
@@ -49,15 +50,16 @@ export function useSecretStatus() {
   });
 }
 
+export type BotMode = "ativo" | "registro" | "externo";
 export type AdminBody =
   | { action: "save_bot_token"; bot_id: string; token: string }
-  | { action: "create_bot"; workspace_id: string; business_id?: string | null; token: string; name?: string; mode: "ativo" | "registro"; default_flow_id?: string | null; gateway_id?: string | null }
-  | { action: "reset_webhook" | "bot_status" | "refresh_groups" | "delete_bot"; bot_id: string }
+  | { action: "create_bot"; workspace_id: string; business_id?: string | null; token: string; name?: string; username?: string; mode: BotMode; default_flow_id?: string | null; gateway_id?: string | null }
+  | { action: "reset_webhook" | "bot_status" | "refresh_groups" | "delete_bot" | "api_key" | "revoke_api_key"; bot_id: string }
   | { action: "save_gateway_keys"; gateway_id: string; api_key?: string; hmac?: string; client_id?: string; client_secret?: string }
   | { action: "save_tracking_keys"; profile_id: string; meta_token?: string; tiktok_token?: string; utmify_token?: string }
   | { action: "test_webhook"; webhook_id: string }
   | { action: "cache_media"; flow_id: string }
-  | { action: "set_mode"; bot_id: string; mode: "ativo" | "registro" }
+  | { action: "set_mode"; bot_id: string; mode: BotMode }
   | { action: "test_gateway"; gateway_id: string }
   | { action: "send_message"; lead_id: string; text: string };
 

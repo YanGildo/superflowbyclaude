@@ -7,10 +7,12 @@ import type { TgBot } from "@/integrations/supabase/types";
 import { tgAdmin, useTgAdmin } from "@/hooks/useTelegram";
 import { Pill, SecretPanel, Steps } from "@/components/telegram/Bits";
 import { RemoveBot } from "@/components/telegram/RemoveBot";
+import { ExternalBot } from "@/components/telegram/ExternalBot";
 
 type Status = { connected: boolean; pending: number; last_error: string | null; last_error_at: string | null; mode?: string; elsewhere?: string | null };
 
 function StatusLine({ bot, hasToken }: { bot: TgBot; hasToken: boolean }) {
+  if (bot.mode === "externo") return <Pill tone={bot.last_ingest_at ? "good" : "muted"}>Robô próprio · API</Pill>;
   if (bot.mode !== "ativo") return <Pill tone="muted">Só registro</Pill>;
   if (!hasToken) return <Pill tone="warn">Falta o token</Pill>;
   if (bot.status === "erro") return <Pill tone="bad">Com erro</Pill>;
@@ -28,6 +30,27 @@ function StatusText({ s }: { s: Status }) {
   );
 }
 
+const TOKEN_NOTE = {
+  externo: "Robô próprio: o token é opcional. Com ele, o Superflow consegue mandar mensagens (remarketing, conversa em Clientes) sem tirar o robô do seu código.",
+  ativo: "Atenção: este robô está em \"Vender pelo Superflow\" — ao salvar, ele passa a responder por aqui e sai de outro sistema.",
+  registro: "Este robô está como \"Só registro\": salvar o token não mexe no sistema onde ele roda hoje.",
+};
+
+function Handle({ bot }: { bot: TgBot }) {
+  if (!bot.username) return <p className="text-sm text-muted-foreground">{bot.mode === "externo" ? "Sem @ cadastrado" : "Ainda sem @ (conecte o token)"}</p>;
+  return (
+    <p className="text-sm text-muted-foreground">
+      <a className="inline-flex items-center gap-1 hover:underline" href={`https://t.me/${bot.username}`} target="_blank" rel="noreferrer">@{bot.username}<ExternalLink className="size-3" /></a>
+    </p>
+  );
+}
+
+function TokenButton({ bot, hasToken, onClick }: { bot: TgBot; hasToken: boolean; onClick: () => void }) {
+  const ext = bot.mode === "externo";
+  const label = hasToken ? "Trocar token" : ext ? "Token (opcional)" : "Conectar token";
+  return <Button size="sm" variant={hasToken || ext ? "outline" : "default"} onClick={onClick}><KeyRound className="size-4" />{label}</Button>;
+}
+
 /** Um robô: conectar o token do BotFather, testar a conexão e ver o último erro. */
 export function BotCard({ bot, hasToken, onEdit }: { bot: TgBot; hasToken: boolean; onEdit: () => void }) {
   const [tokenOpen, setTokenOpen] = useState(false);
@@ -42,17 +65,16 @@ export function BotCard({ bot, hasToken, onEdit }: { bot: TgBot; hasToken: boole
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-heading text-base font-semibold">{bot.name}</p>
-          <p className="text-sm text-muted-foreground">
-            {bot.username ? <a className="inline-flex items-center gap-1 hover:underline" href={`https://t.me/${bot.username}`} target="_blank" rel="noreferrer">@{bot.username}<ExternalLink className="size-3" /></a> : "Ainda sem @ (conecte o token)"}
-          </p>
+          <Handle bot={bot} />
         </div>
         <StatusLine bot={bot} hasToken={hasToken} />
       </div>
       {bot.last_error && <p className="mt-2 rounded-md bg-destructive/5 px-2 py-1.5 text-xs text-destructive">Último erro: {bot.last_error}</p>}
-      {bot.mode !== "ativo" && <p className="mt-2 text-xs text-muted-foreground">Guardado só como registro: o Superflow não responde neste robô e não mexe no sistema onde ele roda. Para vender por aqui, toque em Editar → "Vender pelo Superflow".</p>}
+      {bot.mode === "externo" && <ExternalBot bot={bot} />}
+      {bot.mode === "registro" && <p className="mt-2 text-xs text-muted-foreground">Guardado só como registro: o Superflow não responde neste robô e não mexe no sistema onde ele roda. Para vender por aqui, toque em Editar → "Vender pelo Superflow".</p>}
       {status && <StatusText s={status} />}
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" variant={hasToken ? "outline" : "default"} onClick={() => setTokenOpen(true)}><KeyRound className="size-4" />{hasToken ? "Trocar token" : "Conectar token"}</Button>
+        <TokenButton bot={bot} hasToken={hasToken} onClick={() => setTokenOpen(true)} />
         {hasToken && <Button size="sm" variant="outline" onClick={check}><Stethoscope className="size-4" />Testar conexão</Button>}
         {hasToken && bot.mode === "ativo" && (
           <Button size="sm" variant="outline" disabled={admin.isPending}
@@ -68,7 +90,7 @@ export function BotCard({ bot, hasToken, onEdit }: { bot: TgBot; hasToken: boole
           <>No Telegram, abra o <b>@BotFather</b> e mande <code>/newbot</code> (use um bot novo, só para vendas).</>,
           "Escolha o nome e o @ do bot. O BotFather responde com o token.",
           "Copie o token e cole abaixo. Ele vai direto para o cofre do banco: ninguém consegue ler depois, nem aqui.",
-          bot.mode === "ativo" ? "Atenção: este robô está em \"Vender pelo Superflow\" — ao salvar, ele passa a responder por aqui e sai de outro sistema." : "Este robô está como \"Só registro\": salvar o token não mexe no sistema onde ele roda hoje.",
+          TOKEN_NOTE[bot.mode ?? "registro"],
         ]} />}
         fields={[{ key: "token", label: "Token do BotFather", placeholder: "123456789:AA...", required: true }]}
         onSubmit={async (v) => {

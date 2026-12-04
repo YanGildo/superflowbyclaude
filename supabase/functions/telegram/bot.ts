@@ -317,7 +317,7 @@ export async function handleTelegram(req: Request, botId: string): Promise<Respo
   const bot = await loadBot(botId);
   if (!bot) return new Response("bot desconhecido", { status: 404 });
   // Robô "só registro": não responde nada (segurança extra caso o webhook ainda aponte para cá).
-  if (bot.mode === "registro") return new Response("ok");
+  if (bot.mode !== "ativo") return new Response("ok");
   const secret = await webhookSecret(bot.id);
   if (!sameText(req.headers.get("x-telegram-bot-api-secret-token") ?? "", secret)) return new Response("não autorizado", { status: 401 });
   const u: Any = await req.json().catch(() => ({}));

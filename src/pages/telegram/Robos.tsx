@@ -8,7 +8,7 @@ import { EditableGrid } from "@/components/common/EditableGrid";
 import { InlineForm } from "@/components/common/InlineForm";
 import { BotCard } from "@/components/telegram/BotCard";
 import { useCrmMutations } from "@/hooks/useCrm";
-import { tgAdmin, useBots, useGateways, useSecretStatus } from "@/hooks/useTelegram";
+import { tgAdmin, type BotMode, useBots, useGateways, useSecretStatus } from "@/hooks/useTelegram";
 import { useFlows } from "@/hooks/useTgPanel";
 import { useScope } from "@/hooks/useScope";
 import type { TgBot } from "@/integrations/supabase/types";
@@ -16,8 +16,8 @@ import type { Field } from "@/lib/formFields";
 
 const MODE: Field = {
   key: "mode", label: "Como usar este robô", type: "select", initial: "registro",
-  options: [{ value: "registro", label: "Só registro — o robô continua em outro sistema (ex.: SharkBot)" }, { value: "ativo", label: "Vender pelo Superflow — o Superflow responde no robô" }],
-  help: "O Telegram só deixa um sistema responder por robô. Em \"Vender pelo Superflow\", o robô sai do outro sistema na hora.",
+  options: [{ value: "registro", label: "Só registro — o robô continua em outro sistema (ex.: SharkBot)" }, { value: "ativo", label: "Vender pelo Superflow — o Superflow responde no robô" }, { value: "externo", label: "Robô próprio — feito por mim fora do Superflow, manda os dados por API" }],
+  help: "O Telegram só deixa um sistema responder por robô. Em \"Vender pelo Superflow\", o robô sai do outro sistema na hora. Em \"Robô próprio\", seu código continua respondendo e manda leads, cliques e vendas para cá com uma chave.",
 };
 const SWITCH_WARNING = "Ao vender pelo Superflow, este robô para de funcionar em qualquer outro sistema (SharkBot, etc.) a partir de agora. Continuar?";
 
@@ -28,16 +28,19 @@ function useSaveBot() {
   const scope = useScope();
   const [busy, setBusy] = useState(false);
   const create = async (v: Record<string, unknown>) => {
+    const token = String(v.token ?? "").trim();
+    if (!token && v.mode !== "externo") throw new Error("Cole o token do BotFather (só o \"Robô próprio\" pode ficar sem token).");
     const r = await tgAdmin<{ username: string; mode: string }>({
-      action: "create_bot", workspace_id: scope.wsId as string, business_id: scope.businessIdForNew ?? null, token: String(v.token ?? "").trim(),
-      name: (v.name as string) ?? "", mode: v.mode as "ativo" | "registro", default_flow_id: (v.default_flow_id as string) ?? null, gateway_id: (v.gateway_id as string) ?? null,
+      action: "create_bot", workspace_id: scope.wsId as string, business_id: scope.businessIdForNew ?? null, token,
+      name: (v.name as string) ?? "", username: (v.username as string) ?? "", mode: v.mode as BotMode, default_flow_id: (v.default_flow_id as string) ?? null, gateway_id: (v.gateway_id as string) ?? null,
     });
-    toast.success(r.mode === "ativo" ? `@${r.username} conectado e vendendo pelo Superflow` : `@${r.username} cadastrado (só registro)`);
+    const msg = { ativo: `@${r.username} conectado e vendendo pelo Superflow`, externo: `${r.username} cadastrado como robô próprio: gere a chave no cartão dele`, registro: `@${r.username} cadastrado (só registro)` };
+    toast.success(msg[r.mode as BotMode] ?? msg.registro);
   };
   const update = async (editing: TgBot, v: Record<string, unknown>) => {
     const { mode, ...rest } = v;
     await m.save.mutateAsync({ id: editing.id, ...rest });
-    if (mode !== (editing.mode ?? "registro")) await tgAdmin({ action: "set_mode", bot_id: editing.id, mode: mode as "ativo" | "registro" }).catch((e: Error) => toast.error(e.message));
+    if (mode !== (editing.mode ?? "registro")) await tgAdmin({ action: "set_mode", bot_id: editing.id, mode: mode as BotMode }).catch((e: Error) => toast.error(e.message));
   };
   const save = async (editing: TgBot | null, v: Record<string, unknown>) => {
     // Robô já cadastrado mudando para "Vender pelo Superflow": confirma (ele sai do outro sistema).
@@ -54,9 +57,10 @@ function useSaveBot() {
 }
 
 const TOKEN: Field = {
-  key: "token", label: "Token do BotFather", required: true, placeholder: "123456789:AA...",
-  help: "No Telegram: @BotFather › /newbot › copie o token. O Superflow confere o token, pega o @ e o nome do bot sozinho, e guarda o token no cofre.",
+  key: "token", label: "Token do BotFather", placeholder: "123456789:AA...",
+  help: "No Telegram: @BotFather › /newbot › copie o token. O Superflow confere o token, pega o @ e o nome do bot sozinho, e guarda o token no cofre. Robô próprio: opcional.",
 };
+const USERNAME: Field = { key: "username", label: "@ do robô (robô próprio sem token)", placeholder: "@MeuBot", help: "Só se escolher \"Robô próprio\" e não colar o token." };
 
 function BotForm({ editing, onClose }: { editing: TgBot | null; onClose: () => void }) {
   const gateways = useGateways().data ?? [];
@@ -66,7 +70,7 @@ function BotForm({ editing, onClose }: { editing: TgBot | null; onClose: () => v
     ? { key: "name", label: "Nome no Superflow", required: true, placeholder: "Bot de vendas VIP" }
     : { key: "name", label: "Nome no Superflow (opcional)", placeholder: "Em branco: usa o nome do bot no Telegram" };
   const fields: Field[] = [
-    ...(editing ? [] : [TOKEN]), name,
+    ...(editing ? [] : [TOKEN]), name, ...(editing ? [] : [USERNAME]),
     MODE,
     { key: "default_flow_id", label: "Fluxo", type: "ref", refs: flows.map((f) => ({ id: f.id, name: f.name })), placeholder: "Escolha o fluxo", help: "Só vale em \"Vender pelo Superflow\". O fluxo define a mensagem de boas-vindas, os planos e a renovação." },
     { key: "gateway_id", label: "Gateway padrão", type: "ref", refs: gateways.map((g) => ({ id: g.id, name: g.name })), placeholder: "O primeiro ativo", help: "A oferta pode usar outro; se nenhuma escolher, vale este." },
@@ -89,7 +93,7 @@ export default function Robos() {
   return (
     <div>
       <PageHeader eyebrow="Telegram" title="Meus robôs"
-        description="Cadastre seus robôs. Em “Vender pelo Superflow” ele mostra os planos do fluxo, gera o PIX e entrega o acesso. Em “Só registro” fica guardado aqui sem mexer no sistema onde roda hoje (ex.: SharkBot). O token fica no cofre do banco."
+        description="Cadastre seus robôs. Em “Vender pelo Superflow” ele mostra os planos do fluxo, gera o PIX e entrega o acesso. Em “Só registro” fica guardado aqui sem mexer no sistema onde roda hoje (ex.: SharkBot). Em “Robô próprio” (feito por você fora do Superflow) ele manda leads, cliques e vendas para cá com uma chave. O token fica no cofre do banco."
         actions={edit === null && <Button onClick={() => setEdit("new")}><Plus className="size-4" />Novo robô</Button>} />
       {edit === "new" && form}
       <EditableGrid items={list} editingId={editing?.id} form={form} loading={bots.isLoading} creating={edit !== null}
