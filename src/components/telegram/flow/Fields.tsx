@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { uploadTgMedia } from "@/hooks/useTgPanel";
+import { EmojiToggle } from "@/components/common/Emoji";
 import type { TgMedia } from "@/integrations/supabase/types";
 
 export function Card({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
@@ -50,6 +51,7 @@ export function MessageField({ id, label, value, onChange, vars, placeholder, ro
           ))}
           <button type="button" title="Link (texto que abre um site)" aria-label="Link" onClick={() => edit('<a href="https://">', "</a>")}
             className="grid h-7 min-w-7 place-items-center rounded px-1.5 text-xs hover:bg-background"><Link2 className="size-3.5" /></button>
+          <EmojiToggle onPick={(e) => edit(e)} />
           <span className="ml-auto self-center pr-1 text-[11px] text-muted-foreground">{value.length}/4000</span>
         </div>
         <Textarea id={id} ref={ref} rows={rows} value={value} onChange={(e) => onChange(e.target.value.slice(0, 4000))} placeholder={placeholder} className="rounded-none border-0 focus-visible:ring-0" />

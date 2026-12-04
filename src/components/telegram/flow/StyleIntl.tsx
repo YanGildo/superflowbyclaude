@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { EmojiInput } from "@/components/common/Emoji";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -65,7 +66,7 @@ const EMPTY: TgIntlPlan = { name: "", price: 9.9, currency: "USD", url: "" };
 function IntlPlanRow({ p, onChange, onRemove }: { p: TgIntlPlan; onChange: (p: TgIntlPlan) => void; onRemove: () => void }) {
   return (
     <div className="grid gap-2 rounded-md border p-2 sm:grid-cols-[1fr_90px_80px_1.4fr_auto]">
-      <Input value={p.name} onChange={(e) => onChange({ ...p, name: e.target.value })} placeholder="VIP Monthly" aria-label="Nome do plano" className="h-9" />
+      <EmojiInput value={p.name} onValue={(v) => onChange({ ...p, name: v })} placeholder="VIP Monthly" aria-label="Nome do plano" />
       <Input type="number" min={0} step="0.01" value={p.price} onChange={(e) => onChange({ ...p, price: Number(e.target.value) || 0 })} aria-label="Preço" className="h-9" />
       <select value={p.currency} onChange={(e) => onChange({ ...p, currency: e.target.value })} aria-label="Moeda" className="h-9 rounded-md border bg-background px-2 text-sm">
         {CURRENCIES.map((x) => <option key={x}>{x}</option>)}
@@ -87,7 +88,7 @@ export function IntlSection({ s, set, wsId }: SectionProps) {
         <label className="flex items-center gap-2 text-sm"><Switch checked={!!o.enabled} onCheckedChange={(c) => up({ enabled: c })} />{o.enabled ? "Ligado" : "Desligado"}</label>
         {o.enabled && <>
           <div className="space-y-1"><Label htmlFor="intl-btn">Texto do botão no /start</Label>
-            <Input id="intl-btn" value={o.button_text ?? ""} maxLength={60} onChange={(e) => up({ button_text: e.target.value })} placeholder="🌎 Outside Brazil? Tap here" className="h-9" /></div>
+            <EmojiInput id="intl-btn" value={o.button_text ?? ""} maxLength={60} onValue={(v) => up({ button_text: v })} placeholder="🌎 Outside Brazil? Tap here" /></div>
           <label className="flex items-center gap-2 text-sm"><Switch checked={!!o.auto} onCheckedChange={(c) => up({ auto: c })} />Mandar sozinho para quem usa o Telegram em outro idioma (não português)</label>
         </>}
       </Card>

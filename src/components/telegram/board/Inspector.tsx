@@ -4,8 +4,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { TgFlow } from "@/integrations/supabase/types";
+import { useOffers } from "@/hooks/useTelegram";
 import { shortId, tgBlock, type TgBoardButton, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { MediaList, MessageField } from "../flow/Fields";
+import { EmojiInput } from "@/components/common/Emoji";
 import { OfferPicker, PlansPicker } from "./OfferPickers";
 
 type Props = { flow: TgFlow; wsId: string; type: TgBoardKind; data: TgBoardData; set: (p: Partial<TgBoardData>) => void };
@@ -27,7 +29,7 @@ function ButtonRow({ b, onChange, onRemove }: { b: TgBoardButton; onChange: (b: 
   return (
     <div className="space-y-1.5 rounded-md border p-2">
       <div className="flex gap-1.5">
-        <Input value={b.text} onChange={(e) => onChange({ ...b, text: e.target.value })} placeholder="Texto do botão" aria-label="Texto do botão" className="h-8" />
+        <EmojiInput value={b.text} onValue={(v) => onChange({ ...b, text: v })} placeholder="Texto do botão" aria-label="Texto do botão" className="flex-1" />
         <Button type="button" size="icon" variant="ghost" className="size-8 shrink-0" aria-label="Remover botão" onClick={onRemove}><Trash2 className="size-4" /></Button>
       </div>
       <Input value={b.url ?? ""} onChange={(e) => onChange({ ...b, url: e.target.value.trim() || undefined })} placeholder="Link (opcional) — vazio = segue a seta" aria-label="Link do botão" className="h-8 text-xs" />
@@ -95,9 +97,51 @@ function OfferEditor({ flow, type, data, set, wsId }: Props) {
       {type === "upsell" && <Num id="bd-disc" label="Desconto (%)" value={Number(data.discount ?? 0)} max={90} onChange={(n) => set({ discount: n })} />}
       <MessageField id="bd-text" label="Mensagem" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={[...VARS, "produto", "valor"]} rows={3} />
       <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-1"><Label htmlFor="bd-yes">Botão sim</Label><Input id="bd-yes" value={data.yes_text ?? ""} onChange={(e) => set({ yes_text: e.target.value })} placeholder="✅ Sim, quero" className="h-9" /></div>
-        <div className="space-y-1"><Label htmlFor="bd-no">Botão não</Label><Input id="bd-no" value={data.no_text ?? ""} onChange={(e) => set({ no_text: e.target.value })} placeholder="Não, obrigado" className="h-9" /></div>
+        <div className="space-y-1"><Label htmlFor="bd-yes">Botão sim</Label><EmojiInput id="bd-yes" value={data.yes_text ?? ""} onValue={(v) => set({ yes_text: v })} placeholder="✅ Sim, quero" /></div>
+        <div className="space-y-1"><Label htmlFor="bd-no">Botão não</Label><EmojiInput id="bd-no" value={data.no_text ?? ""} onValue={(v) => set({ no_text: v })} placeholder="Não, obrigado" /></div>
       </div>
+      <MediaAndStyle data={data} set={set} wsId={wsId} />
+    </>
+  );
+}
+
+/** Combo: itens, "só um destes", faixas de desconto e texto do botão de finalizar. */
+function ComboEditor({ flow, data, set, wsId }: Props) {
+  const offers = useOffers().data ?? [];
+  const ids = data.offer_ids ?? [];
+  const ex = data.exclusive ?? [];
+  const tiers = data.tiers ?? [];
+  const setTier = (i: number, t: { min: number; pct: number }) => set({ tiers: tiers.map((x, j) => (j === i ? t : x)) });
+  return (
+    <>
+      <PlansPicker flow={flow} data={data} set={set} />
+      {ids.length > 1 && (
+        <fieldset className="space-y-1 rounded-md border p-2">
+          <legend className="px-1 text-xs font-medium">Só dá para marcar um destes</legend>
+          <p className="text-[11px] text-muted-foreground">Ex.: Acervo mensal, trimestral e vitalício. Marcar um desmarca os outros.</p>
+          {ids.map((id) => (
+            <label key={id} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="size-4 accent-primary" checked={ex.includes(id)} onChange={() => set({ exclusive: ex.includes(id) ? ex.filter((x) => x !== id) : [...ex, id] })} />
+              {offers.find((o) => o.id === id)?.name ?? "plano"}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <fieldset className="space-y-1.5 rounded-md border p-2">
+        <legend className="px-1 text-xs font-medium">Desconto por quantidade</legend>
+        {tiers.map((t, i) => (
+          <div key={i} className="flex items-center gap-1.5 text-sm">
+            <Input type="number" min={1} value={t.min} onChange={(e) => setTier(i, { ...t, min: Math.max(1, Number(e.target.value) || 1) })} className="h-8 w-16" aria-label="Itens" />
+            <span>itens ou mais =</span>
+            <Input type="number" min={0} max={90} value={t.pct} onChange={(e) => setTier(i, { ...t, pct: Math.min(90, Math.max(0, Number(e.target.value) || 0)) })} className="h-8 w-16" aria-label="Desconto" />
+            <span>%</span>
+            <Button type="button" size="icon" variant="ghost" className="size-7" aria-label="Remover faixa" onClick={() => set({ tiers: tiers.filter((_, j) => j !== i) })}><Trash2 className="size-3.5" /></Button>
+          </div>
+        ))}
+        <Button type="button" size="sm" variant="outline" onClick={() => set({ tiers: [...tiers, { min: (tiers.at(-1)?.min ?? 1) + 1, pct: (tiers.at(-1)?.pct ?? 0) + 5 }] })}><Plus className="size-4" />Faixa</Button>
+      </fieldset>
+      <div className="space-y-1"><Label htmlFor="bd-finish">Botão de finalizar</Label><EmojiInput id="bd-finish" value={data.finish_text ?? ""} onValue={(v) => set({ finish_text: v })} placeholder="💰 Finalizar" /></div>
+      <MessageField id="bd-text" label="Texto" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={VARS} rows={3} />
       <MediaAndStyle data={data} set={set} wsId={wsId} />
     </>
   );
@@ -106,6 +150,7 @@ function OfferEditor({ flow, type, data, set, wsId }: Props) {
 function Editor(p: Props) {
   if (p.type === "message") return <MessageEditor {...p} />;
   if (p.type === "plans" || p.type === "downsell") return <PlansEditor {...p} />;
+  if (p.type === "combo") return <ComboEditor {...p} />;
   if (p.type === "bump" || p.type === "upsell") return <OfferEditor {...p} />;
   if (p.type === "pix") return <Num id="bd-unpaid" label="Saída &quot;não pagou&quot; depois de (minutos)" value={Number(p.data.unpaid_min ?? 30)} onChange={(n) => p.set({ unpaid_min: Math.max(1, n) })} help="Se pagar antes, a recuperação não é enviada." />;
   if (p.type === "delay") {
@@ -130,7 +175,7 @@ export function Inspector({ onClose, onDelete, ...p }: Props & { onClose: () => 
         <Button type="button" size="icon" variant="ghost" className="ml-auto size-8" aria-label="Fechar" onClick={onClose}><X className="size-4" /></Button>
       </div>
       <p className="text-xs text-muted-foreground">{def.hint}</p>
-      <div className="space-y-1"><Label htmlFor="bd-label">Nome no quadro</Label><Input id="bd-label" value={p.data.label ?? ""} onChange={(e) => p.set({ label: e.target.value })} placeholder={def.label} className="h-9" /></div>
+      <div className="space-y-1"><Label htmlFor="bd-label">Nome no quadro</Label><EmojiInput id="bd-label" value={p.data.label ?? ""} onValue={(v) => p.set({ label: v })} placeholder={def.label} /></div>
       <Editor {...p} />
       {p.type !== "start" && <Button type="button" variant="outline" className="w-full text-destructive" onClick={onDelete}><Trash2 className="size-4" />Apagar bloco</Button>}
     </aside>

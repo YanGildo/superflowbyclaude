@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type DragEvent } from "react";
-import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, MarkerType, useReactFlow, type Edge, type NodeTypes } from "@xyflow/react";
+import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, MarkerType, SelectionMode, useReactFlow, type Edge, type NodeTypes } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useOffers } from "@/hooks/useTelegram";
 import { useFlowSteps } from "@/hooks/useTgPanel";
@@ -14,7 +14,7 @@ import { BoardToolbar } from "./BoardToolbar";
 import { Inspector } from "./Inspector";
 import { useBoardModel } from "./useBoardModel";
 
-const nodeTypes: NodeTypes = { start: BoardNode, message: BoardNode, plans: BoardNode, downsell: BoardNode, bump: BoardNode, pix: BoardNode, upsell: BoardNode, delay: BoardNode };
+const nodeTypes: NodeTypes = { start: BoardNode, message: BoardNode, plans: BoardNode, combo: BoardNode, downsell: BoardNode, bump: BoardNode, pix: BoardNode, upsell: BoardNode, delay: BoardNode };
 const edgeOptions = { type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 }, style: { strokeWidth: 1.75 } };
 const DRAG = "application/superflow-tg-block";
 const EMPTY: TgBlockStats = { pessoas: 0, vistos: 0, toques: 0 };
@@ -23,7 +23,7 @@ function Palette({ onAdd }: { onAdd: (k: TgBoardKind) => void }) {
   const groups = [...new Set(TG_BLOCKS.map((b) => b.group))];
   return (
     <aside className="w-48 shrink-0 space-y-4 overflow-y-auto border-r bg-card p-3" aria-label="Blocos">
-      <p className="text-xs text-muted-foreground">Clique ou arraste para o quadro. Botão direito no quadro abre mais opções.</p>
+      <p className="text-xs text-muted-foreground">Clique ou arraste para o quadro. Arraste no vazio para selecionar vários; segure espaço (ou o botão do meio) e arraste para mover o quadro; roda do mouse move, Ctrl + roda dá zoom. Botão direito abre mais opções.</p>
       {groups.map((g) => (
         <div key={g}>
           <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">{g}</p>
@@ -74,6 +74,7 @@ function useActions(ui: Ui, model: ReturnType<typeof useBoardModel>, wrapper: Re
   return {
     editText: (id) => ui.setEditing(id), configure: (id) => ui.setSel(id), duplicate: model.duplicate, remove: (id) => ui.setAsk([id]), patch: model.patchNode,
     add, removeEdge: (id) => model.dropEdges([id]), undo: model.history.undo, redo: model.history.redo, fit: () => fitView({ padding: 0.15 }), theme: ui.theme, setTheme: ui.setTheme,
+    copy: (id) => model.copy([id]), paste: model.paste, organize: () => { model.organize(); setTimeout(() => fitView({ padding: 0.15, duration: 300 }), 60); },
   };
 }
 
@@ -106,7 +107,7 @@ function Canvas({ flow, wsId }: { flow: TgFlow; wsId: string }) {
     <BoardThemeContext.Provider value={ui.theme}>
       <InlineEditContext.Provider value={{ editing: ui.editing, setEditing: ui.setEditing }}>
         <div className="flex h-full flex-col">
-          <BoardToolbar flow={flow} status={model.status} setEngine={model.setEngine} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
+          <BoardToolbar flow={flow} onOrganize={a.organize} status={model.status} setEngine={model.setEngine} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
             onImport={() => load(boardFromForm((flow.settings ?? {}) as TgFlowSettings, offers, steps))}
             statsUi={{ on: ui.showStats, setOn: ui.setShowStats, days: ui.days, setDays: ui.setDays, stats }} />
           <div className="flex min-h-0 flex-1">
@@ -116,6 +117,7 @@ function Canvas({ flow, wsId }: { flow: TgFlow; wsId: string }) {
               <ReactFlow<BoardFlowNode, Edge> nodes={shown} edges={model.edges} nodeTypes={nodeTypes} defaultEdgeOptions={edgeOptions} colorMode={ui.theme === "escuro" ? "dark" : "light"}
                 onNodesChange={model.onNodesChange} onEdgesChange={model.onEdgesChange} onConnect={model.onConnect} deleteKeyCode={null}
                 onNodeClick={(_, n) => ui.setSel(n.id)} onPaneClick={() => ui.setSel(null)} fitView minZoom={0.15} proOptions={{ hideAttribution: true }}
+                selectionOnDrag panOnDrag={[1]} panOnScroll selectionMode={SelectionMode.Partial} multiSelectionKeyCode={["Shift", "Meta", "Control"]}
                 onNodeContextMenu={(e, n) => { e.preventDefault(); ui.setMenu({ ...at(e), kind: "node", id: n.id }); }}
                 onEdgeContextMenu={(e, ed) => { e.preventDefault(); ui.setMenu({ ...at(e), kind: "edge", id: ed.id }); }}
                 onPaneContextMenu={(e) => { e.preventDefault(); ui.setMenu({ ...at(e), kind: "pane", at: screenToFlowPosition(at(e)) }); }}>

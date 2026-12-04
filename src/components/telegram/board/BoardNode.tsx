@@ -7,7 +7,7 @@ import type { TgBlockStats } from "@/hooks/useTgBoard";
 import { tgBlock, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { useBoardTheme } from "@/lib/tgBoardTheme";
 import { StatsBar } from "./BoardStats";
-import { DelayView, Keyboard, MessageView, Out, PixView, PlansView, StartView, YesNoView } from "./TgView";
+import { ComboView, DelayView, Keyboard, MessageView, Out, PixView, PlansView, StartView, YesNoView } from "./TgView";
 
 export type BoardFlowNode = Node<TgBoardData & { stats?: TgBlockStats }, TgBoardKind>;
 
@@ -26,6 +26,7 @@ function Body({ id, type, data }: { id: string; type: TgBoardKind; data: TgBoard
   const offers = useOffers().data ?? [];
   if (type === "message") return <MessageBody id={id} data={data} />;
   if (type === "plans" || type === "downsell") return <PlansView id={id} data={data} offers={offers} />;
+  if (type === "combo") return <ComboView id={id} data={data} offers={offers} />;
   if (type === "bump" || type === "upsell") return <YesNoView id={id} type={type} data={data} offers={offers} />;
   if (type === "pix") return <PixView data={data} />;
   if (type === "delay") return <DelayView data={data} />;

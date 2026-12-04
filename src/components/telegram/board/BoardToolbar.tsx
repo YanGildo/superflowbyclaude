@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Check, FileInput, LayoutTemplate, Loader2, Moon, Redo2, Rocket, Sun, Undo2 } from "lucide-react";
+import { Check, FileInput, LayoutGrid, LayoutTemplate, Loader2, Moon, Redo2, Rocket, Sun, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import type { TgBlockStats } from "@/hooks/useTgBoard";
@@ -23,8 +23,8 @@ function ConfirmButton({ icon, label, question, onYes }: { icon: ReactNode; labe
   );
 }
 
-export function BoardToolbar({ flow, status, setEngine, statsUi, history, theme, setTheme, onTemplate, onImport }: {
-  flow: TgFlow; status: string; setEngine: (on: boolean) => void; statsUi: StatsUi; history: HistoryUi;
+export function BoardToolbar({ flow, onOrganize, status, setEngine, statsUi, history, theme, setTheme, onTemplate, onImport }: {
+  flow: TgFlow; onOrganize: () => void; status: string; setEngine: (on: boolean) => void; statsUi: StatsUi; history: HistoryUi;
   theme: BoardTheme; setTheme: (t: BoardTheme) => void; onTemplate: () => void; onImport: () => void;
 }) {
   const on = (flow.settings as { engine?: string })?.engine === "quadro";
@@ -38,6 +38,7 @@ export function BoardToolbar({ flow, status, setEngine, statsUi, history, theme,
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <Button size="icon" variant="ghost" className="size-8" aria-label="Desfazer (Ctrl+Z)" title="Desfazer (Ctrl+Z)" disabled={!history.canUndo} onClick={history.undo}><Undo2 className="size-4" /></Button>
         <Button size="icon" variant="ghost" className="size-8" aria-label="Refazer (Ctrl+Y)" title="Refazer (Ctrl+Y)" disabled={!history.canRedo} onClick={history.redo}><Redo2 className="size-4" /></Button>
+        <Button size="sm" variant="ghost" onClick={onOrganize} title="Organiza os blocos em colunas seguindo as setas"><LayoutGrid className="size-4" />Organizar</Button>
         <Button size="icon" variant="ghost" className="size-8" aria-label={theme === "escuro" ? "Quadro claro" : "Quadro escuro"} title={theme === "escuro" ? "Quadro claro" : "Quadro escuro"}
           onClick={() => setTheme(theme === "escuro" ? "claro" : "escuro")}>{theme === "escuro" ? <Sun className="size-4" /> : <Moon className="size-4" />}</Button>
         <span className="flex items-center gap-1 text-xs text-muted-foreground">{status === "salvando" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}{status === "salvando" ? "Salvando…" : "Tudo salvo"}</span>

@@ -6,6 +6,8 @@ import type { TgFlow } from "@/integrations/supabase/types";
 import { newNode, shortId, type TgBoard, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import type { BoardFlowNode } from "./BoardNode";
 import { useBoardHistory } from "./useBoardHistory";
+import { useBoardClipboard } from "./useBoardClipboard";
+import { autoLayout } from "@/lib/tgBoardLayout";
 
 export const toFlow = (b?: TgBoard) => ({
   nodes: (b?.nodes ?? []).map((n) => ({ id: n.id, type: n.type, position: n.position, data: n.data, width: n.width ?? (n.type === "start" || n.type === "delay" ? 240 : 300) })) as BoardFlowNode[],
@@ -79,5 +81,11 @@ export function useBoardModel(flow: TgFlow, ask: (ids: string[]) => void) {
     if (o) insert({ ...o, id: shortId(), position: { x: o.position.x + 40, y: o.position.y + 40 }, data: structuredClone({ ...o.data, stats: undefined }) });
   };
   useDeleteKey(nodes, edges, ask, dropEdges);
-  return { nodes, edges, onNodesChange, onEdgesChange, onConnect, apply, history, ...save, patchNode, dropEdges, removeNodes, addAt, duplicate };
+  const clip = useBoardClipboard({ nodes, edges, setNodes, setEdges });
+  /** Organiza os blocos em colunas seguindo as setas. */
+  const organize = () => {
+    const pos = autoLayout(nodes, edges);
+    setNodes((ns) => ns.map((n) => ({ ...n, position: pos.get(n.id) ?? n.position })));
+  };
+  return { nodes, edges, onNodesChange, onEdgesChange, onConnect, apply, history, ...save, patchNode, dropEdges, removeNodes, addAt, duplicate, organize, ...clip };
 }

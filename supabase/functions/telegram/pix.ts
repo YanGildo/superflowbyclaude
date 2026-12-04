@@ -53,6 +53,8 @@ export async function sendPix(bot: Bot, flow: Flow | null, token: string, chatId
 
 export interface PixOrder {
   offer: Offer; amount: number; kind: string; extras?: Offer[]; stepId?: string | null; campaignId?: string | null;
+  /** Valor final já calculado (combo com desconto). Se vier, substitui plano + extras. */
+  total?: number;
   /** Chamado quando o PIX novo é criado (o quadro usa para esperar o pagamento). */
   onCreated?: (p: Payment) => Promise<void>;
 }
@@ -62,7 +64,8 @@ export async function createPix(bot: Bot, flow: Flow | null, token: string, chat
   const extras = o.extras ?? [];
   // Preço único por cliente: soma de 1 a 9 centavos fixos por lead (cada PIX fica com um valor só daquele cliente).
   const cents = flow?.settings.price_variation ? (parseInt(leadId.replace(/-/g, "").slice(-6), 16) % 9) + 1 : 0;
-  const total = Math.round((o.amount + extras.reduce((s, x) => s + Number(x.price), 0)) * 100 + cents) / 100;
+  const base = o.total != null ? o.total : o.amount + extras.reduce((s, x) => s + Number(x.price), 0);
+  const total = Math.round(base * 100 + cents) / 100;
   const label = [o.offer.name, ...extras.map((x) => x.name)].join(" + ");
   const since = new Date(Date.now() - 20 * 60_000).toISOString();
   const { data: recent } = await db.from("payments").select("*").eq("lead_id", leadId).eq("offer_id", o.offer.id).eq("kind", o.kind)

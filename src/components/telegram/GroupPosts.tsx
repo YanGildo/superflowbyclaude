@@ -3,6 +3,7 @@ import { Loader2, Plus, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { EmojiInput } from "@/components/common/Emoji";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Pill } from "@/components/telegram/Bits";
@@ -19,7 +20,7 @@ function LinkButtons({ value, onChange }: { value: { text: string; url: string }
       <Label>Botões de link (até 3)</Label>
       {value.map((b, i) => (
         <div key={i} className="flex flex-wrap gap-2">
-          <Input value={b.text} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} placeholder="Texto" className="h-9 w-44" aria-label="Texto do botão" />
+          <EmojiInput value={b.text} onValue={(v) => onChange(value.map((x, j) => (j === i ? { ...x, text: v } : x)))} placeholder="Texto" className="w-52" aria-label="Texto do botão" />
           <Input value={b.url} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} placeholder="https://…" className="h-9 min-w-[200px] flex-1" aria-label="Link do botão" />
           <Button type="button" size="sm" variant="ghost" aria-label="Remover botão" onClick={() => onChange(value.filter((_, j) => j !== i))}><Trash2 className="size-4" /></Button>
         </div>

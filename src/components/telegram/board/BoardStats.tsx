@@ -6,7 +6,7 @@ import { Switch } from "@/components/ui/switch";
 import type { TgBoardKind } from "@/lib/tgBoard";
 
 const pct = (a: number, b: number) => (b > 0 ? ` (${Math.round((a / b) * 100)}%)` : "");
-const ASKS: TgBoardKind[] = ["message", "plans", "downsell", "bump", "upsell"];
+const ASKS: TgBoardKind[] = ["message", "plans", "combo", "downsell", "bump", "upsell"];
 
 function PixLine({ s }: { s: TgBlockStats }) {
   if (!s.pix) return null;

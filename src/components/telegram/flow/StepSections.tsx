@@ -4,6 +4,7 @@ import { Check, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { EmojiInput } from "@/components/common/Emoji";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { OfferForm, type OfferInput } from "@/components/telegram/OfferForm";
@@ -66,7 +67,7 @@ function NumberField({ id, label, value, min, max, onChange, w = "w-24" }: { id:
 }
 
 function TextField({ id, label, value, placeholder, onChange }: { id: string; label: string; value?: string; placeholder: string; onChange: (v: string) => void }) {
-  return <div className="space-y-1.5"><Label htmlFor={id}>{label}</Label><Input id={id} value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className="h-9 w-44" /></div>;
+  return <div className="space-y-1.5"><Label htmlFor={id}>{label}</Label><EmojiInput id={id} value={value ?? ""} placeholder={placeholder} onValue={onChange} className="w-56" /></div>;
 }
 
 function PreviewFields({ d, opt }: FieldProps) {

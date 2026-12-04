@@ -1,4 +1,5 @@
 import { Input } from "@/components/ui/input";
+import { EmojiInput } from "@/components/common/Emoji";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,7 +22,7 @@ export function WelcomeButtonsCard({ s, set }: SectionProps) {
       {ctaOn && (
         <div className="grid gap-3 pl-11 sm:grid-cols-2">
           <div className="space-y-1"><Label htmlFor="cta-text">Texto do botão</Label>
-            <Input id="cta-text" value={cta.text ?? ""} maxLength={60} onChange={(e) => set({ welcome_cta: { ...cta, text: e.target.value } })} className="h-9" /></div>
+            <EmojiInput id="cta-text" value={cta.text ?? ""} maxLength={60} onValue={(v) => set({ welcome_cta: { ...cta, text: v } })} /></div>
           <div className="space-y-1"><Label htmlFor="cta-url">Link (opcional)</Label>
             <Input id="cta-url" value={cta.url ?? ""} placeholder="vazio = abre os planos" onChange={(e) => set({ welcome_cta: { ...cta, url: e.target.value.trim() } })} className="h-9" />
             <p className="text-xs text-muted-foreground">Com link, o botão abre o site em vez dos planos.</p></div>

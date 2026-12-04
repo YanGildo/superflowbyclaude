@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { EmojiInput } from "@/components/common/Emoji";
 import { Label } from "@/components/ui/label";
 import { OfferForm } from "@/components/telegram/OfferForm";
 import { brl, useGateways, useOfferGroups, useOffers, useVipGroups } from "@/hooks/useTelegram";
@@ -40,7 +40,7 @@ function PlanLine({ o, on, data, set, onEdit }: { o: TgOffer; on: boolean; data:
       </div>
       {on && (
         <div className="mt-1.5 flex gap-1.5">
-          <Input value={btn.text ?? ""} onChange={(e) => setBtn({ text: e.target.value || undefined })} placeholder={`Botão: ${o.name} · ${brl(priceOf(o, Number(data.discount ?? 0)))}`} aria-label={`Texto do botão de ${o.name}`} className="h-8 text-xs" />
+          <EmojiInput value={btn.text ?? ""} onValue={(v) => setBtn({ text: v || undefined })} placeholder={`Botão: ${o.name} · ${brl(priceOf(o, Number(data.discount ?? 0)))}`} aria-label={`Texto do botão de ${o.name}`} className="flex-1 text-xs" />
           <select value={btn.color ?? ""} onChange={(e) => setBtn({ color: (e.target.value || undefined) as TgBoardButton["color"] })} aria-label={`Cor do botão de ${o.name}`} className="h-8 rounded-md border bg-background px-1 text-xs">
             {BUTTON_COLORS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>

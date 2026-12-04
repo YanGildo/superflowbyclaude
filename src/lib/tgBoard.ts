@@ -1,8 +1,8 @@
 // Quadro do Telegram: tipos, blocos disponíveis e o modelo pronto. O robô segue exatamente este desenho.
-import { Clock, Gift, MessageSquare, PlayCircle, QrCode, Rocket, ShoppingBag, TrendingDown, type LucideIcon } from "lucide-react";
+import { Clock, Gift, Layers, MessageSquare, PlayCircle, QrCode, Rocket, ShoppingBag, TrendingDown, type LucideIcon } from "lucide-react";
 import type { TgMedia } from "@/integrations/supabase/types";
 
-export type TgBoardKind = "start" | "message" | "plans" | "downsell" | "bump" | "pix" | "upsell" | "delay";
+export type TgBoardKind = "start" | "message" | "plans" | "combo" | "downsell" | "bump" | "pix" | "upsell" | "delay";
 export interface TgBoardButton { id: string; text: string; url?: string; color?: "primary" | "success" | "danger" }
 export type TgBoardData = {
   label?: string;
@@ -29,6 +29,12 @@ export type TgBoardData = {
   no_preview?: boolean;
   /** Planos: texto e cor de cada botão (id do plano → botão). Em branco = "Nome · preço". */
   plan_buttons?: Record<string, { text?: string; color?: TgBoardButton["color"] }>;
+  /** Combo: faixas de desconto por quantidade marcada (ex.: 2 itens = 10%). */
+  tiers?: { min: number; pct: number }[];
+  /** Combo: itens em que só dá para marcar um (ex.: Acervo mensal / trimestral / vitalício). */
+  exclusive?: string[];
+  /** Combo: texto do botão de finalizar. */
+  finish_text?: string;
   /** Cor do cabeçalho do bloco no quadro (só visual). */
   color?: string;
 };
@@ -43,6 +49,7 @@ export const TG_BLOCKS: TgBlockDef[] = [
   { kind: "message", label: "Mensagem", hint: "Texto, imagens/vídeos e botões. Cada botão tem sua seta.", color: "#2563eb", icon: MessageSquare, group: "Conversa" },
   { kind: "delay", label: "Esperar", hint: "Espera X minutos (0 = na hora). Pode parar se a pessoa comprar.", color: "#64748b", icon: Clock, group: "Conversa" },
   { kind: "plans", label: "Planos", hint: "Vitrine com os planos/combos. Cada plano tem sua seta.", color: "#7c3aed", icon: ShoppingBag, group: "Vendas" },
+  { kind: "combo", label: "Monte seu combo", hint: "A pessoa marca vários grupos/planos de uma vez; quanto mais marcar, maior o desconto.", color: "#9333ea", icon: Layers, group: "Vendas" },
   { kind: "bump", label: "Order bump", hint: "\"Quer levar também X?\" — Sim / Não.", color: "#db2777", icon: Gift, group: "Vendas" },
   { kind: "pix", label: "Gerar PIX", hint: "Gera o PIX do que foi escolhido. Saídas: pagou / não pagou em X min.", color: "#16a34a", icon: QrCode, group: "Vendas" },
   { kind: "upsell", label: "Upsell", hint: "Oferta depois da compra — Aceitou / Recusou.", color: "#ea580c", icon: Rocket, group: "Vendas" },
@@ -56,12 +63,16 @@ export const TG_BTN_COLORS: Record<NonNullable<TgBoardButton["color"]>, string> 
 /** Cores para o cabeçalho dos blocos (menu do botão direito). */
 export const BLOCK_SWATCHES = ["#2563eb", "#7c3aed", "#db2777", "#dc2626", "#ea580c", "#ca8a04", "#16a34a", "#0f766e", "#0891b2", "#64748b", "#111827"];
 
+/** Desconto do combo para a quantidade marcada (a maior faixa que vale). */
+export const comboPct = (tiers: TgBoardData["tiers"], count: number) => Math.max(0, ...(tiers ?? []).filter((t) => count >= t.min).map((t) => t.pct));
+
 export const shortId = () => Math.random().toString(36).slice(2, 8);
 
 const DEFAULTS: Record<TgBoardKind, TgBoardData> = {
   start: {},
   message: { text: "", media: [], buttons: [] },
   plans: { text: "Escolha seu plano:", offer_ids: [] },
+  combo: { text: "Monte seu combo 👇\nMarque os grupos que quiser — quanto mais marcar, maior o desconto:", offer_ids: [], exclusive: [], tiers: [{ min: 2, pct: 10 }, { min: 3, pct: 15 }, { min: 4, pct: 20 }, { min: 5, pct: 25 }], finish_text: "💰 Finalizar" },
   downsell: { text: "Ainda dá tempo, {nome}! Liberei um desconto para você:", offer_ids: [], discount: 20 },
   bump: { text: "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?" },
   pix: { unpaid_min: 30 },
@@ -78,6 +89,7 @@ const OUTPUTS: Record<TgBoardKind, (d: TgBoardData, name: (id: string) => string
   message: (d) => [...(d.buttons ?? []).filter((b) => !b.url).map((b) => ({ id: b.id, label: b.text || "botão" })), { id: "next", label: "em seguida" }],
   plans: (d, name) => (d.offer_ids ?? []).map((id) => ({ id, label: name(id) })),
   downsell: (d, name) => (d.offer_ids ?? []).map((id) => ({ id, label: name(id) })),
+  combo: () => [{ id: "ok", label: "Finalizou" }],
   bump: () => [{ id: "yes", label: "Sim" }, { id: "no", label: "Não" }],
   upsell: () => [{ id: "yes", label: "Aceitou" }, { id: "no", label: "Recusou" }],
   pix: (d) => [{ id: "paid", label: "Pagou" }, { id: "unpaid", label: `Não pagou em ${d.unpaid_min ?? 30} min` }],

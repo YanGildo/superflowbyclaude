@@ -257,7 +257,8 @@ async function onChatMember(bot: Bot, u: Any) {
 async function route(c: Ctx, kind: string, a: string, b: string, d = "") {
   if (kind === "g" && a) {
     const board = boardOf(c.flow);
-    return board && c.flow ? await onBoardClick({ bot: c.bot, flow: c.flow, board, token: c.token, chatId: c.chatId, leadId: c.leadId, from: c.cq.from ?? {} }, a, b ?? "") : "Essa opção não está mais disponível.";
+    const handle = d ? `${b}:${d}` : b ?? "";
+    return board && c.flow ? await onBoardClick({ bot: c.bot, flow: c.flow, board, token: c.token, chatId: c.chatId, leadId: c.leadId, from: c.cq.from ?? {}, messageId: c.cq.message?.message_id }, a, handle) : "Essa opção não está mais disponível.";
   }
   if (kind === "bd" && a) return await onDownsell(c, a, Number(b), d || "n");
   if (kind === "bu" && a) return await onUpsellBump(c, a, b === "y");

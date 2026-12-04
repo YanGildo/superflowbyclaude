@@ -2,6 +2,7 @@ import { useContext, useRef, useState, type ReactNode } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { Check } from "lucide-react";
 import { InlineEditContext } from "@/lib/tgBoardTheme";
+import { EmojiToggle } from "@/components/common/Emoji";
 
 const TOOLS: { open: string; close: string; label: string; title: string; cls?: string }[] = [
   { open: "<b>", close: "</b>", label: "B", title: "Negrito", cls: "font-bold" },
@@ -42,6 +43,7 @@ export function InlineText({ id, text, children }: { id: string; text: string; c
           <button key={t.title} type="button" title={t.title} aria-label={t.title} onMouseDown={(e) => e.preventDefault()} onClick={() => wrap(t.open, t.close)}
             className={`grid h-6 min-w-6 place-items-center rounded bg-black/20 px-1 text-[11px] hover:bg-black/40 ${t.cls ?? ""}`}>{t.label}</button>
         ))}
+        <EmojiToggle className="rounded bg-black/20" onPick={(e) => wrap(e, "")} />
       </div>
       <textarea ref={ref} autoFocus value={value} onChange={(e) => setValue(e.target.value)} rows={Math.min(14, Math.max(3, value.split("\n").length + 1))}
         className="w-full resize-y rounded-md border border-white/20 bg-black/20 p-1.5 text-[12px] leading-snug outline-none focus:ring-2 focus:ring-sky-400" aria-label="Texto da mensagem" />
