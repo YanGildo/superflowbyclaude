@@ -3,9 +3,14 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { Music } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { brl, useOffers } from "@/hooks/useTelegram";
+import type { TgBlockStats } from "@/hooks/useTgBoard";
+import { OutCount, StatsBar } from "./BoardStats";
 import { outputsOf, tgBlock, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 
-export type BoardFlowNode = Node<TgBoardData & { stats?: number }, TgBoardKind>;
+export type BoardFlowNode = Node<TgBoardData & { stats?: TgBlockStats }, TgBoardKind>;
+
+/** Blocos cujas saídas não são botões (não têm toques para contar). */
+const QUIET: TgBoardKind[] = ["start", "pix", "delay"];
 
 const strip = (s?: string) => (s ?? "").replace(/<[^>]+>/g, "").trim();
 
@@ -76,13 +81,14 @@ function BoardNodeImpl({ type, data, selected }: NodeProps<BoardFlowNode>) {
       <div className="flex items-center gap-2 rounded-t-xl px-3 py-2 text-white" style={{ background: def.color }}>
         <Icon className="size-4 shrink-0" />
         <p className="truncate text-[13px] font-semibold">{data.label || def.label}</p>
-        {data.stats != null && <span className="ml-auto rounded bg-white/20 px-1.5 text-[10px]">{data.stats} toques</span>}
       </div>
+      {data.stats && <StatsBar type={type} s={data.stats} />}
       <div className="px-3 pb-2 pt-1"><Body type={type} data={data} /></div>
       {outs.length > 0 && (
         <div className="border-t">
           {outs.map((o) => (
-            <div key={o.id} className="relative flex items-center justify-end px-3 py-1 text-[11px] text-muted-foreground">
+            <div key={o.id} className="relative flex items-center justify-end gap-2 px-3 py-1 text-[11px] text-muted-foreground">
+              {data.stats && !QUIET.includes(type) && <OutCount n={data.stats.saidas?.[o.id]} />}
               <span className="truncate">{o.label}</span>
               <Handle id={o.id} type="source" position={Position.Right} className="!size-3 !border-2 !border-card !bg-primary" />
             </div>

@@ -124,6 +124,12 @@ async function runDelay(c: BCtx, n: BNode) {
   });
 }
 
+/** Números do quadro: "visto" quando o bloco roda, "toque" quando a pessoa aperta um botão dele. Nunca atrapalha o fluxo. */
+async function mark(c: BCtx, node: string, acao: "visto" | "toque", saida?: string) {
+  await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "quadro", meta: { quadro: node, acao, ...(saida ? { saida } : {}) } })
+    .then(() => undefined, () => undefined);
+}
+
 /** Executa um bloco. */
 export async function run(c: BCtx, id: string) {
   const depth = (c.depth ?? 0) + 1;
@@ -131,6 +137,7 @@ export async function run(c: BCtx, id: string) {
   const n = nodeOf(c, id);
   if (!n) return;
   const cc = { ...c, depth };
+  if (n.type !== "start") await mark(cc, n.id, "visto");
   if (n.type === "message") return await runMessage(cc, n);
   if (n.type === "plans" || n.type === "downsell") return await runPlans(cc, n);
   if (n.type === "bump") return await runYesNo(cc, n, await offerById(cc, n.data?.offer_id), "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?");
@@ -150,6 +157,7 @@ export async function startBoard(c: BCtx) {
 export async function onBoardClick(c: BCtx, id: string, handle: string): Promise<string> {
   const n = nodeOf(c, id);
   if (!n) return "Essa opção não está mais disponível.";
+  await mark(c, n.id, "toque", handle);
   const has = (h: string) => targets(c, n.id, h).length > 0;
   if (n.type === "plans" || n.type === "downsell") {
     const s: State = { offer: handle, pct: Number(n.data?.discount ?? 0), extras: [], stage: n.type === "downsell" ? "downsell" : "inicial" };
