@@ -1,14 +1,14 @@
-import { Link } from "react-router-dom";
 import { Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { brl, useOffers } from "@/hooks/useTelegram";
+import type { TgFlow } from "@/integrations/supabase/types";
 import { shortId, tgBlock, type TgBoardButton, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { MediaList, MessageField } from "../flow/Fields";
+import { OfferPicker, PlansPicker } from "./OfferPickers";
 
-type Props = { flowId: string; wsId: string; type: TgBoardKind; data: TgBoardData; set: (p: Partial<TgBoardData>) => void };
+type Props = { flow: TgFlow; wsId: string; type: TgBoardKind; data: TgBoardData; set: (p: Partial<TgBoardData>) => void };
 
 const VARS = ["nome", "saudacao", "bot.nome"];
 const COLORS = [{ id: "", label: "Normal" }, { id: "primary", label: "Azul" }, { id: "success", label: "Verde" }, { id: "danger", label: "Vermelho" }];
@@ -38,11 +38,34 @@ function ButtonRow({ b, onChange, onRemove }: { b: TgBoardButton; onChange: (b: 
   );
 }
 
+function Flag({ label, on, set }: { label: string; on: boolean; set: (v: boolean) => void }) {
+  return <label className="flex items-center gap-2 text-sm"><Switch checked={on} onCheckedChange={set} />{label}</label>;
+}
+
+/** Mídias (até 10) e como a mensagem aparece no Telegram. */
+function MediaAndStyle({ data, set, wsId }: Pick<Props, "data" | "set" | "wsId">) {
+  const n = (data.media ?? []).filter((m) => m.type !== "audio").length;
+  return (
+    <>
+      <MediaList wsId={wsId} max={10} value={data.media ?? []} onChange={(v) => set({ media: v })} />
+      <fieldset className="space-y-2 rounded-md border p-2">
+        <legend className="px-1 text-xs font-medium">Como aparece no Telegram</legend>
+        <Flag label="Texto em cima da mídia" on={data.text_pos === "acima"} set={(v) => set({ text_pos: v ? "acima" : "abaixo" })} />
+        {n > 1 && <Flag label="Mídias soltas (uma por mensagem, em vez de álbum)" on={data.media_mode === "soltas"} set={(v) => set({ media_mode: v ? "soltas" : "album" })} />}
+        <Flag label="Mídia com spoiler (borrada até tocar)" on={!!data.media_spoiler} set={(v) => set({ media_spoiler: v })} />
+        <Flag label="Proteger (não deixa encaminhar nem salvar)" on={!!data.protect} set={(v) => set({ protect: v })} />
+        <Flag label="Sem prévia do link no texto" on={!!data.no_preview} set={(v) => set({ no_preview: v })} />
+        <p className="text-[11px] text-muted-foreground">Uma mídia com texto de até 1024 letras vai na mesma mensagem (com os botões). Álbum ou texto maior: o texto e os botões vão numa mensagem logo {data.text_pos === "acima" ? "antes" : "depois"}.</p>
+      </fieldset>
+    </>
+  );
+}
+
 function MessageEditor({ data, set, wsId }: Props) {
   const btns = data.buttons ?? [];
   return (
     <>
-      <MediaList wsId={wsId} value={data.media ?? []} onChange={(v) => set({ media: v })} />
+      <MediaAndStyle data={data} set={set} wsId={wsId} />
       <MessageField id="bd-text" label="Texto" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={VARS} rows={5} />
       <div className="space-y-2">
         <Label>Botões</Label>
@@ -54,46 +77,28 @@ function MessageEditor({ data, set, wsId }: Props) {
   );
 }
 
-function PlansEditor({ flowId, type, data, set, wsId }: Props) {
-  const offers = (useOffers().data ?? []).filter((o) => o.flow_id === flowId && ["plano", "pack", null, undefined].includes(o.role));
-  const ids = data.offer_ids ?? [];
-  const toggle = (id: string) => set({ offer_ids: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] });
+function PlansEditor({ flow, type, data, set, wsId }: Props) {
   return (
     <>
-      <div className="space-y-1.5">
-        <Label>Planos que aparecem</Label>
-        {offers.map((o) => (
-          <label key={o.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ids.includes(o.id)} onChange={() => toggle(o.id)} className="size-4 accent-primary" />{o.name} <span className="ml-auto text-xs text-muted-foreground">{brl(Number(o.price))}</span></label>
-        ))}
-        {!offers.length && <p className="text-xs text-muted-foreground">Nenhum plano neste fluxo ainda.</p>}
-        <Link to={`/telegram/fluxos?f=${flowId}&tab=planos`} className="text-xs text-primary hover:underline">Criar ou editar planos e combos (preço, dias, grupos) →</Link>
-      </div>
+      <PlansPicker flow={flow} data={data} set={set} />
       {type === "downsell" && <Num id="bd-disc" label="Desconto (%)" value={Number(data.discount ?? 0)} max={90} onChange={(n) => set({ discount: n })} />}
-      <MediaList wsId={wsId} value={data.media ?? []} onChange={(v) => set({ media: v })} />
       <MessageField id="bd-text" label="Texto acima dos planos" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={VARS} rows={3} />
+      <MediaAndStyle data={data} set={set} wsId={wsId} />
     </>
   );
 }
 
-function OfferEditor({ flowId, type, data, set, wsId }: Props) {
-  const offers = (useOffers().data ?? []).filter((o) => o.flow_id === flowId);
+function OfferEditor({ flow, type, data, set, wsId }: Props) {
   return (
     <>
-      <div className="space-y-1">
-        <Label htmlFor="bd-offer">Produto oferecido</Label>
-        <select id="bd-offer" value={data.offer_id ?? ""} onChange={(e) => set({ offer_id: e.target.value || undefined })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
-          <option value="">Escolha…</option>
-          {offers.map((o) => <option key={o.id} value={o.id}>{o.name} · {brl(Number(o.price))}</option>)}
-        </select>
-        <Link to={`/telegram/fluxos?f=${flowId}&tab=${type === "bump" ? "bump" : "upsell"}`} className="text-xs text-primary hover:underline">Criar produto novo →</Link>
-      </div>
+      <OfferPicker flow={flow} role={type === "bump" ? "bump" : "upsell"} data={data} set={set} />
       {type === "upsell" && <Num id="bd-disc" label="Desconto (%)" value={Number(data.discount ?? 0)} max={90} onChange={(n) => set({ discount: n })} />}
-      <MediaList wsId={wsId} value={data.media ?? []} onChange={(v) => set({ media: v })} />
       <MessageField id="bd-text" label="Mensagem" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={[...VARS, "produto", "valor"]} rows={3} />
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1"><Label htmlFor="bd-yes">Botão sim</Label><Input id="bd-yes" value={data.yes_text ?? ""} onChange={(e) => set({ yes_text: e.target.value })} placeholder="✅ Sim, quero" className="h-9" /></div>
         <div className="space-y-1"><Label htmlFor="bd-no">Botão não</Label><Input id="bd-no" value={data.no_text ?? ""} onChange={(e) => set({ no_text: e.target.value })} placeholder="Não, obrigado" className="h-9" /></div>
       </div>
+      <MediaAndStyle data={data} set={set} wsId={wsId} />
     </>
   );
 }
@@ -118,7 +123,7 @@ function Editor(p: Props) {
 export function Inspector({ onClose, onDelete, ...p }: Props & { onClose: () => void; onDelete: () => void }) {
   const def = tgBlock(p.type);
   return (
-    <aside className="w-[340px] shrink-0 space-y-4 overflow-y-auto border-l bg-card p-4" aria-label="Configurar bloco">
+    <aside className="w-[360px] shrink-0 space-y-4 overflow-y-auto border-l bg-card p-4" aria-label="Configurar bloco">
       <div className="flex items-center gap-2">
         <span className="size-3 rounded-full" style={{ background: def.color }} />
         <p className="font-heading font-semibold">{def.label}</p>

@@ -23,6 +23,9 @@ const FORMATS: { tag: string; label: string; title: string; cls?: string }[] = [
   { tag: "b", label: "B", title: "Negrito", cls: "font-bold" }, { tag: "i", label: "I", title: "Itálico", cls: "italic" },
   { tag: "u", label: "U", title: "Sublinhado", cls: "underline" }, { tag: "s", label: "S", title: "Riscado", cls: "line-through" },
   { tag: "code", label: "</>", title: "Código (copia ao tocar)", cls: "font-mono" }, { tag: "tg-spoiler", label: "▒", title: "Spoiler (escondido até tocar)" },
+  { tag: "pre", label: "{ }", title: "Bloco de código (várias linhas, copia ao tocar)", cls: "font-mono" },
+  { tag: "blockquote", label: "❝", title: "Citação" },
+  { tag: "blockquote expandable", label: "❝+", title: "Citação recolhida (abre ao tocar)" },
 ];
 
 /** Texto da mensagem com barra de formatação (negrito, itálico...) e atalhos de variáveis (inserem onde está o cursor). */
@@ -42,7 +45,7 @@ export function MessageField({ id, label, value, onChange, vars, placeholder, ro
       <div className="overflow-hidden rounded-md border focus-within:ring-2 focus-within:ring-ring">
         <div className="flex flex-wrap gap-0.5 border-b bg-muted/40 px-1.5 py-1" role="toolbar" aria-label="Formatação">
           {FORMATS.map((f) => (
-            <button key={f.tag} type="button" title={f.title} aria-label={f.title} onClick={() => edit(`<${f.tag}>`, `</${f.tag}>`)}
+            <button key={f.tag} type="button" title={f.title} aria-label={f.title} onClick={() => edit(`<${f.tag}>`, `</${f.tag.split(" ")[0]}>`)}
               className={`grid h-7 min-w-7 place-items-center rounded px-1.5 text-xs hover:bg-background ${f.cls ?? ""}`}>{f.label}</button>
           ))}
           <button type="button" title="Link (texto que abre um site)" aria-label="Link" onClick={() => edit('<a href="https://">', "</a>")}
@@ -95,8 +98,8 @@ function MediaTile({ m, onType, onRemove }: { m: TgMedia; onType: (t: TgMedia["t
   );
 }
 
-/** Até 3 mídias: envia o arquivo para a pasta do Superflow ou cola um link. */
-export function MediaList({ wsId, value, onChange }: { wsId: string; value: TgMedia[]; onChange: (v: TgMedia[]) => void }) {
+/** Até 3 mídias (ou max): envia o arquivo para a pasta do Superflow ou cola um link. */
+export function MediaList({ wsId, value, onChange, max = 3 }: { wsId: string; value: TgMedia[]; onChange: (v: TgMedia[]) => void; max?: number }) {
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState("");
   const file = useRef<HTMLInputElement>(null);
@@ -115,13 +118,13 @@ export function MediaList({ wsId, value, onChange }: { wsId: string; value: TgMe
   };
   return (
     <div className="space-y-2">
-      <Label>Mídias ({value.length}/3)</Label>
+      <Label>Mídias ({value.length}/{max})</Label>
       {value.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
           {value.map((m, i) => <MediaTile key={m.url + i} m={m} onType={(t) => onChange(value.map((x, j) => (j === i ? { ...x, type: t } : x)))} onRemove={() => onChange(value.filter((_, j) => j !== i))} />)}
         </div>
       )}
-      {value.length < 3 && (
+      {value.length < max && (
         <div className="flex flex-wrap gap-2">
           <input ref={file} type="file" accept="image/*,video/*,audio/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => file.current?.click()}>{busy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}Enviar arquivo</Button>

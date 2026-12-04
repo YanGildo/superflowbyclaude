@@ -15,7 +15,7 @@ export default function Quadro() {
   const m = useCrmMutations("bot_flows");
   const open = flows.find((f) => f.id === params.get("f")) ?? flows[0];
   const create = async () => {
-    const id = await m.save.mutateAsync({ values: { name: `Fluxo ${flows.length + 1}`, settings: { engine: "quadro" } } });
+    const id = await m.save.mutateAsync({ name: `Fluxo ${flows.length + 1}`, settings: { engine: "quadro" } });
     if (id) setParams({ f: String(id) });
   };
   return (

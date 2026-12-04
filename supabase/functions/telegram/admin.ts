@@ -1,5 +1,5 @@
 // Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
-// create_bot · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
+// create_bot · delete_bot · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
 import { asUser, botToken, db, loadBot, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot } from "./db.ts";
 import { test as testGatewayKey } from "./gateways.ts";
 import { tg } from "./tg.ts";
@@ -88,6 +88,15 @@ async function setMode(bot: Bot, mode: string) {
   if (info.url === ourUrl(bot)) await tg(token, "deleteWebhook", { drop_pending_updates: false });
   await db.from("bots").update({ webhook_set_at: null, status: "inativo" }).eq("id", bot.id);
   return { mode, released: info.url === ourUrl(bot) };
+}
+
+/** Remove o robô do Superflow: devolve o robô no Telegram (tira o webhook do Superflow), mantém os fluxos e os pagamentos. */
+async function deleteBot(bot: Bot) {
+  if (bot.token_secret_id) await setMode(bot, "registro").catch((e) => console.error("remover robô", (e as Error).message));
+  await db.from("bot_flows").update({ bot_id: null }).eq("bot_id", bot.id);
+  const { error } = await db.from("bots").delete().eq("id", bot.id);
+  if (error) throw new Error(error.message);
+  return { ok: true };
 }
 
 async function botStatus(bot: Bot) {
@@ -216,6 +225,7 @@ export async function handleAdmin(req: Request): Promise<Response> {
       await setWebhook(target as Bot, await botToken(target as Bot)); return json({ ok: true });
     }
     if (b.action === "bot_status") return json(await botStatus(target as Bot));
+    if (b.action === "delete_bot") return json(await deleteBot(target as Bot));
     if (b.action === "refresh_groups") return json(await refreshGroups(target as Bot));
     if (b.action === "save_gateway_keys") return json(await saveGatewayKeys(auth, b));
     if (b.action === "test_gateway") return json(await testGateway(b));

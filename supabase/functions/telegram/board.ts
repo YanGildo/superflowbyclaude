@@ -7,7 +7,7 @@ import type { Payment } from "./deliver.ts";
 import { createPix } from "./pix.ts";
 import { discounted, offersOf, type Offer } from "./plans.ts";
 import { botToken } from "./db.ts";
-import { brl, esc, sendMedia, tg } from "./tg.ts";
+import { brl, cachedIds, esc, fileIdOf, remember, tg } from "./tg.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -41,19 +41,56 @@ export async function follow(c: BCtx, id: string, handle: string) {
   for (const t of targets(c, id, handle)) await run(c, t);
 }
 
+type Kb = Record<string, unknown>[][];
+const kind = (m: Media) => (m.type === "video" ? "video" : "photo");
+
+/** Manda o bloco do jeito que foi desenhado: 1 mídia + texto curto numa mensagem só (com botões);
+ *  várias mídias em álbum ou soltas; texto em cima ou embaixo; spoiler, proteger e sem prévia de link. */
+async function sendRich(c: BCtx, d: Any, text: string, kb: Kb) {
+  const media = ((d.media ?? []) as Media[]).filter((m) => m?.url).slice(0, 10);
+  const vis = media.filter((m) => m.type !== "audio");
+  const base = { chat_id: c.chatId, ...(d.protect ? { protect_content: true } : {}) };
+  const markup = kb.length ? { reply_markup: { inline_keyboard: kb } } : {};
+  const key = c.token.split(":")[0];
+  const ids = await cachedIds(key, media.map((m) => m.url)).catch(() => new Map<string, string>());
+  const src = (m: Media) => ids.get(m.url) ?? m.url;
+  const keep = async (m: Media, msg: Any) => { if (!ids.has(m.url)) await remember(key, m.url, fileIdOf(msg, m.type === "audio" ? "audio" : kind(m))); };
+  const spoiler = d.media_spoiler ? { has_spoiler: true } : {};
+  const audios = async () => { for (const a of media.filter((m) => m.type === "audio")) await keep(a, await tg<Any>(c.token, "sendAudio", { ...base, audio: src(a) })); };
+  const textMsg = async () => {
+    if (!text && !kb.length) return;
+    await tg(c.token, "sendMessage", { ...base, text: text || "👇", parse_mode: "HTML", ...markup, ...(d.no_preview ? { link_preview_options: { is_disabled: true } } : {}) });
+  };
+  if (vis.length === 1 && text.length <= 1024) {
+    const m = vis[0];
+    const msg = await tg<Any>(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", {
+      ...base, [kind(m)]: src(m), ...spoiler, ...markup, ...(text ? { caption: text, parse_mode: "HTML" } : {}), ...(d.text_pos === "acima" ? { show_caption_above_media: true } : {}),
+    });
+    await keep(m, msg);
+    return await audios();
+  }
+  const above = d.text_pos === "acima";
+  if (above) await textMsg();
+  if (vis.length > 1 && d.media_mode !== "soltas") {
+    const r = await tg<Any[]>(c.token, "sendMediaGroup", { ...base, media: vis.map((m) => ({ type: kind(m), media: src(m), ...spoiler })) });
+    for (const [i, msg] of (r ?? []).entries()) await keep(vis[i], msg);
+  } else {
+    for (const m of vis) await keep(m, await tg<Any>(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", { ...base, [kind(m)]: src(m), ...spoiler }));
+  }
+  await audios();
+  if (!above) await textMsg();
+}
+
 const vars = (c: BCtx) => ({ nome: esc(c.from.first_name ?? ""), "bot.nome": esc(c.bot.name), "bot.username": c.bot.username ?? "" });
 
 /** Mensagem: mídias + texto + botões. Botão com link abre o link; sem link, segue a seta dele. */
 async function runMessage(c: BCtx, n: BNode) {
   const d = n.data ?? {};
-  if ((d.media as Media[] | undefined)?.length) await sendMedia(c.token, c.chatId, d.media).catch((e) => console.error("mídia", e.message));
   const btns = ((d.buttons ?? []) as Btn[]).filter((b) => b.text);
-  const text = d.text ? fill(d.text, vars(c)) : btns.length ? "👇" : "";
-  if (text) {
-    const kb = btns.map((b) => [paint(/^https?:\/\//.test(b.url ?? "") ? { text: b.text.slice(0, 64), url: b.url } : { text: b.text.slice(0, 64), callback_data: `g:${n.id}:${b.id}` }, b.color ?? null)]);
-    await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", ...(kb.length ? { reply_markup: { inline_keyboard: kb } } : {}) });
-    await logMessage(c.bot.workspace_id, c.leadId, "out", text, "quadro");
-  }
+  const text = d.text ? fill(d.text, vars(c)) : "";
+  const kb = btns.map((b) => [paint(/^https?:\/\//.test(b.url ?? "") ? { text: b.text.slice(0, 64), url: b.url } : { text: b.text.slice(0, 64), callback_data: `g:${n.id}:${b.id}` }, b.color ?? null)]);
+  await sendRich(c, d, text, kb).catch(async (e) => { console.error("quadro mensagem", e.message); if (text || kb.length) await tg(c.token, "sendMessage", { chat_id: c.chatId, text: text || "👇", parse_mode: "HTML", ...(kb.length ? { reply_markup: { inline_keyboard: kb } } : {}) }); });
+  if (text) await logMessage(c.bot.workspace_id, c.leadId, "out", text, "quadro");
   await follow(c, n.id, "next");
 }
 
@@ -63,13 +100,13 @@ async function runPlans(c: BCtx, n: BNode) {
   const all = await offersOf(c.bot, ["plano", "pack"]);
   const offers = ((d.offer_ids ?? []) as string[]).map((id) => all.find((o) => o.id === id)).filter(Boolean) as Offer[];
   const pct = Math.min(90, Math.max(0, Number(d.discount ?? 0)));
-  if (d.media?.length) await sendMedia(c.token, c.chatId, d.media).catch(() => {});
   const lines = offers.map((o) => `• <b>${esc(o.name)}</b> — ${pct ? `<s>${brl(o.price)}</s> ` : ""}${brl(discounted(o.price, pct))}`);
   const head = fill(d.text || (n.type === "downsell" ? "Ainda dá tempo! Liberei um desconto para você:" : "Escolha seu plano:"), vars(c));
   const text = offers.length ? `${head}\n\n${lines.join("\n")}` : `${head}\n\n(Nenhum plano disponível no momento.)`;
   const color = colorOf(c.flow, "plans");
-  const kb = offers.map((o) => [paint({ text: `${o.name} · ${brl(discounted(o.price, pct))}`.slice(0, 64), callback_data: `g:${n.id}:${o.id}` }, c.flow.settings.button_colors?.plan?.[o.id] ?? color)]);
-  await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: kb } });
+  const custom = (d.plan_buttons ?? {}) as Record<string, { text?: string; color?: Btn["color"] }>;
+  const kb = offers.map((o) => [paint({ text: (custom[o.id]?.text || `${o.name} · ${brl(discounted(o.price, pct))}`).slice(0, 64), callback_data: `g:${n.id}:${o.id}` }, custom[o.id]?.color ?? c.flow.settings.button_colors?.plan?.[o.id] ?? color)]);
+  await sendRich(c, d, text, kb);
   await logMessage(c.bot.workspace_id, c.leadId, "out", text, n.type);
 }
 
@@ -78,12 +115,11 @@ async function runYesNo(c: BCtx, n: BNode, offer: Offer | undefined, fallback: s
   const d = n.data ?? {};
   if (!offer) return;
   const price = discounted(offer.price, Number(d.discount ?? 0));
-  if (d.media?.length) await sendMedia(c.token, c.chatId, d.media).catch(() => {});
   const text = fill(d.text || fallback, { ...vars(c), produto: esc(offer.name), valor: brl(price) });
-  await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: [
+  await sendRich(c, d, text, [
     [paint({ text: (d.yes_text || `✅ Sim, quero (${brl(price)})`).slice(0, 64), callback_data: `g:${n.id}:yes` }, colorOf(c.flow, "accept"))],
     [paint({ text: (d.no_text || "Não, obrigado").slice(0, 64), callback_data: `g:${n.id}:no` }, colorOf(c.flow, "decline"))],
-  ] } });
+  ]);
   await logMessage(c.bot.workspace_id, c.leadId, "out", text, n.type);
 }
 

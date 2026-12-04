@@ -50,7 +50,7 @@ function useSaveBot() {
     }
     await qc.invalidateQueries({ queryKey: ["crm"] });
   };
-  return { save, pending: busy || m.save.isPending, remove: (id: string) => m.remove.mutate(id) };
+  return { save, pending: busy || m.save.isPending };
 }
 
 const TOKEN: Field = {
@@ -74,7 +74,7 @@ function BotForm({ editing, onClose }: { editing: TgBot | null; onClose: () => v
   return (
     <InlineForm open onOpenChange={(o) => !o && onClose()} title={editing ? `Editar ${editing.name}` : "Novo robô"} fields={fields}
       initial={editing ? { ...editing, mode: editing.mode ?? "registro" } : { mode: "ativo" }} pending={sb.pending} className="mb-4"
-      onSubmit={(v) => sb.save(editing, v)} onDelete={editing ? () => sb.remove(editing.id) : undefined} />
+      onSubmit={(v) => sb.save(editing, v)} />
   );
 }
 

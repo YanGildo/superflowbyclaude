@@ -1,0 +1,183 @@
+import type { CSSProperties, ReactNode } from "react";
+import { Handle, Position } from "@xyflow/react";
+import { ExternalLink, Music, Play } from "lucide-react";
+import { brl } from "@/hooks/useTelegram";
+import type { TgMedia, TgOffer } from "@/integrations/supabase/types";
+import { TG_BTN_COLORS, type TgBoardButton, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
+import { useBoardTheme } from "@/lib/tgBoardTheme";
+import { TgText } from "../flow/Preview";
+import { InlineText } from "./InlineText";
+
+/** Bolinha de saída na borda direita do bloco, na altura do botão. */
+export function Out({ id }: { id: string }) {
+  return <Handle id={id} type="source" position={Position.Right} style={{ right: -15 }} className="!size-3 !border-2 !border-card !bg-primary" />;
+}
+
+function Thumb({ m, spoiler }: { m: TgMedia; spoiler?: boolean }) {
+  const blur = spoiler ? "blur-md scale-110" : "";
+  if (m.type === "video") {
+    return (
+      <div className="relative size-full">
+        <video src={m.url} muted playsInline preload="metadata" className={`size-full object-cover ${blur}`} />
+        <span className="absolute inset-0 grid place-items-center"><span className="grid size-8 place-items-center rounded-full bg-black/55 text-white"><Play className="size-4" /></span></span>
+      </div>
+    );
+  }
+  return <img src={m.url} alt="" className={`size-full object-cover ${blur}`} />;
+}
+
+const GRID: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-2", 4: "grid-cols-2" };
+
+/** Mídias como no Telegram: álbum (juntas, na largura do texto) ou soltas (uma por mensagem). */
+export function MediaView({ media, mode, spoiler }: { media: TgMedia[]; mode?: TgBoardData["media_mode"]; spoiler?: boolean }) {
+  const t = useBoardTheme();
+  const vis = media.filter((m) => m.type !== "audio");
+  const audios = media.filter((m) => m.type === "audio");
+  const audio = audios.map((a, i) => (
+    <div key={a.url + i} className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-[12px]" style={{ background: t.bubble, color: t.text }}><Music className="size-4" />Áudio</div>
+  ));
+  if (!vis.length) return <>{audio}</>;
+  if (mode === "soltas") {
+    return <>{vis.map((m, i) => <div key={m.url + i} className="aspect-video overflow-hidden rounded-xl"><Thumb m={m} spoiler={spoiler} /></div>)}{audio}</>;
+  }
+  const cols = GRID[vis.length] ?? "grid-cols-3";
+  return (
+    <>
+      <div className={`grid gap-0.5 overflow-hidden rounded-t-xl ${cols}`}>
+        {vis.map((m, i) => <div key={m.url + i} className={vis.length === 3 && i === 0 ? "col-span-2 aspect-video" : vis.length === 1 ? "aspect-video" : "aspect-square"}><Thumb m={m} spoiler={spoiler} /></div>)}
+      </div>
+      {audio}
+    </>
+  );
+}
+
+type Key = { id?: string; text: string; color?: TgBoardButton["color"]; url?: string };
+
+/** Teclado de botões do Telegram. Botão com id ganha a bolinha de saída. */
+export function Keyboard({ rows }: { rows: Key[] }) {
+  const t = useBoardTheme();
+  if (!rows.length) return null;
+  return (
+    <div className="mt-0.5 grid gap-0.5">
+      {rows.map((k, i) => {
+        const style: CSSProperties = { background: k.color ? TG_BTN_COLORS[k.color] : t.button };
+        return (
+          <div key={(k.id ?? "") + i} className="relative flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-center text-[12px] font-medium text-white" style={style}>
+            <span className="truncate">{k.text || "botão"}</span>{k.url && <ExternalLink className="size-3 shrink-0 opacity-80" />}
+            {k.id && <Out id={k.id} />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Balão de texto do robô (com edição ali mesmo ao clicar duas vezes). */
+export function TextBubble({ id, text, top, children }: { id: string; text: string; top?: boolean; children?: ReactNode }) {
+  const t = useBoardTheme();
+  return (
+    <div className={`whitespace-pre-wrap break-words px-2.5 py-1.5 text-[12.5px] leading-snug ${top ? "rounded-b-xl" : "rounded-xl"}`} style={{ background: t.bubble, color: t.text }}>
+      <InlineText id={id} text={text}><TgText text={text} /></InlineText>
+      {children}
+    </div>
+  );
+}
+
+const bubbleStyle = (t: ReturnType<typeof useBoardTheme>) => ({ background: t.bubble, color: t.text });
+
+/** Mensagem completa: mídia + texto (acima ou abaixo) + botões. */
+export function MessageView({ id, data, keys, extra }: { id: string; data: TgBoardData; keys: Key[]; extra?: ReactNode }) {
+  const media = data.media ?? [];
+  const text = data.text ?? "";
+  const album = media.length > 0 && data.media_mode !== "soltas";
+  const above = data.text_pos === "acima";
+  const mediaEl = <MediaView media={media} mode={data.media_mode} spoiler={data.media_spoiler} />;
+  return (
+    <div className="space-y-1">
+      {above && <TextBubble id={id} text={text}>{extra}</TextBubble>}
+      <div className={album && !above ? "overflow-hidden rounded-xl" : ""}>
+        {mediaEl}
+        {!above && <TextBubble id={id} text={text} top={album}>{extra}</TextBubble>}
+      </div>
+      <Keyboard rows={keys} />
+    </div>
+  );
+}
+
+const planKey = (o: TgOffer, d: TgBoardData): Key => {
+  const pct = Number(d.discount ?? 0);
+  const price = pct ? Math.max(0.01, Math.round(Number(o.price) * (100 - pct)) / 100) : Number(o.price);
+  const custom = d.plan_buttons?.[o.id];
+  return { id: o.id, text: custom?.text || `${o.name} · ${brl(price)}`, color: custom?.color };
+};
+
+function PlanLines({ offers, pct }: { offers: TgOffer[]; pct: number }) {
+  if (!offers.length) return <p className="mt-1 text-[11px] opacity-70">Nenhum plano escolhido</p>;
+  return (
+    <div className="mt-1 space-y-0.5 text-[12px]">
+      {offers.map((o) => <p key={o.id}>• <b>{o.name}</b> — {pct ? <s className="opacity-60">{brl(Number(o.price))}</s> : null} {brl(pct ? Math.round(Number(o.price) * (100 - pct)) / 100 : Number(o.price))}</p>)}
+    </div>
+  );
+}
+
+/** Vitrine de planos (ou downsell). */
+export function PlansView({ id, data, offers }: { id: string; data: TgBoardData; offers: TgOffer[] }) {
+  const chosen = (data.offer_ids ?? []).map((x) => offers.find((o) => o.id === x)).filter(Boolean) as TgOffer[];
+  const missing = (data.offer_ids ?? []).filter((x) => !offers.some((o) => o.id === x));
+  const keys = [...chosen.map((o) => planKey(o, data)), ...missing.map((x) => ({ id: x, text: "plano apagado" }))];
+  return <MessageView id={id} data={data} keys={keys} extra={<PlanLines offers={chosen} pct={Number(data.discount ?? 0)} />} />;
+}
+
+/** Order bump e upsell: pergunta de sim/não. */
+export function YesNoView({ id, type, data, offers }: { id: string; type: TgBoardKind; data: TgBoardData; offers: TgOffer[] }) {
+  const t = useBoardTheme();
+  const o = offers.find((x) => x.id === data.offer_id);
+  const price = o ? brl(Math.max(0.01, Math.round(Number(o.price) * (100 - Number(data.discount ?? 0))) / 100)) : "—";
+  const keys: Key[] = [{ id: "yes", text: data.yes_text || `✅ Sim, quero (${price})`, color: "success" }, { id: "no", text: data.no_text || "Não, obrigado" }];
+  const product = o ? <p className="mt-1 text-[11px] opacity-70">{"{produto}"} = {o.name} · {"{valor}"} = {price}</p> : null;
+  return (
+    <div className="space-y-1">
+      {!o && <p className="rounded-md px-2 py-1 text-[11px]" style={bubbleStyle(t)}>⚠️ Escolha o produto {type === "bump" ? "do order bump" : "do upsell"}</p>}
+      <MessageView id={id} data={data} keys={keys} extra={product} />
+    </div>
+  );
+}
+
+/** Como o PIX aparece para a pessoa. */
+export function PixView({ data }: { data: TgBoardData }) {
+  const t = useBoardTheme();
+  return (
+    <div className="space-y-1">
+      <div className="rounded-xl px-2.5 py-1.5 text-[12px]" style={bubbleStyle(t)}>
+        💸 <b>Plano escolhido</b> — valor<br /><span className="font-mono text-[11px] opacity-70">00020126…5204 (copia e cola)</span>
+      </div>
+      <Keyboard rows={[{ text: "✅ Já paguei" }]} />
+      <div className="relative pt-1 text-right text-[11px]" style={{ color: t.muted }}>Pagou<Out id="paid" /></div>
+      <div className="relative text-right text-[11px]" style={{ color: t.muted }}>Não pagou em {data.unpaid_min ?? 30} min<Out id="unpaid" /></div>
+    </div>
+  );
+}
+
+/** Início: a pessoa manda /start. */
+export function StartView() {
+  const t = useBoardTheme();
+  return (
+    <div className="relative flex justify-end">
+      <span className="rounded-xl px-2.5 py-1 font-mono text-[12px]" style={{ background: t.user, color: t.text }}>/start</span>
+      <Out id="out" />
+    </div>
+  );
+}
+
+/** Espera X minutos. */
+export function DelayView({ data }: { data: TgBoardData }) {
+  const t = useBoardTheme();
+  const m = Number(data.minutes ?? 0);
+  const when = !m ? "Na hora" : m % 1440 === 0 ? `${m / 1440} dia(s)` : m % 60 === 0 ? `${m / 60} hora(s)` : `${m} min`;
+  return (
+    <div className="relative rounded-xl px-2.5 py-2 text-center text-[12px]" style={{ background: t.bubble, color: t.text }}>
+      ⏱ {when}{m > 0 && data.only_if_not_bought !== false ? <span className="block text-[10px] opacity-70">só se ainda não comprou</span> : null}
+      <Out id="out" />
+    </div>
+  );
+}

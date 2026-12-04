@@ -2,16 +2,29 @@ import { Fragment, type ReactNode } from "react";
 import { Bot } from "lucide-react";
 import type { TgMedia } from "@/integrations/supabase/types";
 
-const TAGS: Record<string, string> = { b: "font-semibold", i: "italic", u: "underline", s: "line-through", code: "rounded bg-black/30 px-1 font-mono text-[12px]", "tg-spoiler": "rounded bg-white/25 text-transparent", a: "text-sky-400 underline" };
+const TAGS: Record<string, string> = {
+  b: "font-semibold", strong: "font-semibold", i: "italic", em: "italic", u: "underline", ins: "underline", s: "line-through", del: "line-through", strike: "line-through",
+  code: "rounded bg-black/30 px-1 font-mono text-[12px]", pre: "my-0.5 block rounded bg-black/30 px-2 py-1 font-mono text-[12px]",
+  "tg-spoiler": "rounded bg-white/25 text-transparent", a: "text-sky-400 underline",
+  blockquote: "my-0.5 block border-l-[3px] border-sky-400 bg-sky-400/10 py-0.5 pl-2 pr-1 rounded-r",
+  expandable: "my-0.5 block max-h-[3.9em] overflow-hidden border-l-[3px] border-sky-400 bg-sky-400/10 py-0.5 pl-2 pr-1 rounded-r",
+};
+const NAMES = "b|strong|i|em|u|ins|s|del|strike|code|pre|tg-spoiler|blockquote|a";
+const SPLIT = new RegExp(`(</?(?:${NAMES})(?: [^>]*)?>)`, "g");
+const TAG = new RegExp(`^<(/?)(${NAMES})((?: [^>]*)?)>$`);
 
-/** Mostra o texto com a formatação do Telegram (<b>, <i>, <u>, <s>, <code>, <tg-spoiler>) sem usar HTML cru. */
+/** Mostra o texto com a formatação do Telegram (negrito, itálico, sublinhado, riscado, código, bloco de código, spoiler, citação, link) sem usar HTML cru. */
 export function TgText({ text }: { text: string }) {
-  const parts = text.split(/(<\/?(?:b|i|u|s|code|tg-spoiler)>|<a href="[^"]*">|<\/a>)/g);
+  const parts = text.split(SPLIT);
   const stack: string[] = [];
   const out: ReactNode[] = [];
   parts.forEach((p, i) => {
-    const m = /^<(\/?)(b|i|u|s|code|tg-spoiler|a)(?: href="[^"]*")?>$/.exec(p);
-    if (m) { if (m[1]) stack.splice(stack.lastIndexOf(m[2]), 1); else stack.push(m[2]); return; }
+    const m = TAG.exec(p);
+    if (m) {
+      const name = m[2] === "blockquote" && /expandable/.test(m[3]) ? "expandable" : m[2];
+      if (m[1]) { const at = m[2] === "blockquote" ? Math.max(stack.lastIndexOf("blockquote"), stack.lastIndexOf("expandable")) : stack.lastIndexOf(m[2]); if (at >= 0) stack.splice(at, 1); } else stack.push(name);
+      return;
+    }
     if (!p) return;
     const cls = stack.map((t) => TAGS[t]).join(" ");
     out.push(cls ? <span key={i} className={cls}>{p}</span> : <Fragment key={i}>{p}</Fragment>);

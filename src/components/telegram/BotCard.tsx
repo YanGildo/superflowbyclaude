@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { TgBot } from "@/integrations/supabase/types";
 import { tgAdmin, useTgAdmin } from "@/hooks/useTelegram";
 import { Pill, SecretPanel, Steps } from "@/components/telegram/Bits";
+import { RemoveBot } from "@/components/telegram/RemoveBot";
 
 type Status = { connected: boolean; pending: number; last_error: string | null; last_error_at: string | null; mode?: string; elsewhere?: string | null };
 
@@ -60,6 +61,7 @@ export function BotCard({ bot, hasToken, onEdit }: { bot: TgBot; hasToken: boole
           </Button>
         )}
         <Button size="sm" variant="ghost" onClick={onEdit}><Pencil className="size-4" />Editar</Button>
+        <RemoveBot bot={bot} />
       </div>
       <SecretPanel open={tokenOpen} onOpenChange={setTokenOpen} title={`Token do ${bot.name}`}
         description={<Steps items={[

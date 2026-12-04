@@ -36,16 +36,16 @@ export const brl = (n: number) => Number(n).toLocaleString("pt-BR", { style: "cu
 type Any = any;
 const FIELD: Record<string, string> = { photo: "photo", video: "video", audio: "audio" };
 /** file_id que o Telegram devolveu para a mídia (foto: o maior tamanho). */
-const fileIdOf = (msg: Any, type: string): string | null =>
+export const fileIdOf = (msg: Any, type: string): string | null =>
   (type === "photo" ? msg?.photo?.at?.(-1)?.file_id : msg?.[FIELD[type] ?? "document"]?.file_id) ?? null;
 
 /** Cache de mídias: depois da 1ª vez, o robô reenvia pelo file_id (na hora, sem o Telegram baixar o arquivo de novo). */
-async function cachedIds(botKey: string, urls: string[]) {
+export async function cachedIds(botKey: string, urls: string[]) {
   if (!urls.length) return new Map<string, string>();
   const { data } = await db.from("tg_media_cache").select("url,file_id").eq("bot_key", botKey).in("url", urls);
   return new Map((data ?? []).map((r: Any) => [r.url as string, r.file_id as string]));
 }
-async function remember(botKey: string, url: string, fileId: string | null) {
+export async function remember(botKey: string, url: string, fileId: string | null) {
   if (fileId) await db.from("tg_media_cache").upsert({ bot_key: botKey, url, file_id: fileId }).then(() => undefined, () => undefined);
 }
 

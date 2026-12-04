@@ -1,0 +1,83 @@
+// Estado do quadro: blocos, setas, salvar sozinho, desfazer e as ações de editar.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { addEdge, useEdgesState, useNodesState, type Connection, type Edge } from "@xyflow/react";
+import { useCrmMutations } from "@/hooks/useCrm";
+import type { TgFlow } from "@/integrations/supabase/types";
+import { newNode, shortId, type TgBoard, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
+import type { BoardFlowNode } from "./BoardNode";
+import { useBoardHistory } from "./useBoardHistory";
+
+export const toFlow = (b?: TgBoard) => ({
+  nodes: (b?.nodes ?? []).map((n) => ({ id: n.id, type: n.type, position: n.position, data: n.data, width: n.width ?? (n.type === "start" || n.type === "delay" ? 240 : 300) })) as BoardFlowNode[],
+  edges: (b?.edges ?? []).map((e) => ({ id: e.id, source: e.source, sourceHandle: e.sourceHandle, target: e.target })) as Edge[],
+});
+const fromFlow = (nodes: BoardFlowNode[], edges: Edge[]): TgBoard => ({
+  nodes: nodes.map(({ id, type, position, data, width }) => ({ id, type: type as TgBoardKind, position, data: { ...data, stats: undefined } as TgBoardData, ...(width ? { width: Math.round(width) } : {}) })),
+  edges: edges.map(({ id, source, sourceHandle, target }) => ({ id, source, sourceHandle: sourceHandle ?? "out", target })),
+});
+const initial = (b?: TgBoard): TgBoard => (b?.nodes?.length ? b : { nodes: [newNode("start", { x: 0, y: 200 })], edges: [] });
+const boardKey = (b: TgBoard) => JSON.stringify(b);
+
+function useAutosave(flow: TgFlow, board: TgBoard) {
+  const m = useCrmMutations("bot_flows");
+  const [status, setStatus] = useState<"salvo" | "salvando">("salvo");
+  const first = useRef(true);
+  const latest = useRef(flow.settings);
+  latest.current = flow.settings;
+  const key = boardKey(board);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    setStatus("salvando");
+    const t = setTimeout(async () => {
+      await m.patch.mutateAsync({ id: flow.id, values: { settings: { ...(latest.current ?? {}), board }, updated_at: new Date().toISOString() } }).catch(() => undefined);
+      setStatus("salvo");
+    }, 900);
+    return () => clearTimeout(t);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setEngine = (on: boolean) => m.patch.mutate({ id: flow.id, values: { settings: { ...(flow.settings ?? {}), board, engine: on ? "quadro" : undefined } } });
+  return { status, setEngine };
+}
+
+const typing = (el: EventTarget | null) => { const t = el as HTMLElement | null; return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable); };
+
+/** Delete/Backspace: blocos pedem confirmação; ligações saem direto. */
+function useDeleteKey(nodes: BoardFlowNode[], edges: Edge[], ask: (ids: string[]) => void, dropEdges: (ids: string[]) => void) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== "Delete" && e.key !== "Backspace") || typing(e.target)) return;
+      const ids = nodes.filter((n) => n.selected && n.type !== "start").map((n) => n.id);
+      if (ids.length) { e.preventDefault(); ask(ids); return; }
+      const es = edges.filter((x) => x.selected).map((x) => x.id);
+      if (es.length) { e.preventDefault(); dropEdges(es); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [nodes, edges, ask, dropEdges]);
+}
+
+
+/** Tudo que mexe nos blocos e setas do quadro. */
+export function useBoardModel(flow: TgFlow, ask: (ids: string[]) => void) {
+  const start = useMemo(() => toFlow(initial((flow.settings as { board?: TgBoard })?.board)), [flow.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [nodes, setNodes, onNodesChange] = useNodesState<BoardFlowNode>(start.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(start.edges);
+  const board = useMemo(() => fromFlow(nodes, edges), [nodes, edges]);
+  const save = useAutosave(flow, board);
+  const apply = useCallback((b: TgBoard) => { const f = toFlow(b); setNodes(f.nodes); setEdges(f.edges); }, [setNodes, setEdges]);
+  const history = useBoardHistory(board, apply, boardKey);
+  const onConnect = useCallback((c: Connection) => setEdges((es) => addEdge({ ...c, id: `${c.source}-${c.sourceHandle}-${c.target}` }, es)), [setEdges]);
+  const patchNode = useCallback((id: string, p: Partial<TgBoardData>) => setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...p } } : n))), [setNodes]);
+  const dropEdges = useCallback((ids: string[]) => setEdges((es) => es.filter((e) => !ids.includes(e.id))), [setEdges]);
+  const removeNodes = (ids: string[]) => {
+    setNodes((ns) => ns.filter((n) => !ids.includes(n.id)));
+    setEdges((es) => es.filter((e) => !ids.includes(e.source) && !ids.includes(e.target)));
+  };
+  const insert = (n: BoardFlowNode) => setNodes((ns) => [...ns.map((x) => ({ ...x, selected: false })), { ...n, selected: true }]);
+  const addAt = (kind: TgBoardKind, pos: { x: number; y: number }) => { const n = { ...newNode(kind, pos), width: kind === "delay" ? 240 : 300 } as unknown as BoardFlowNode; insert(n); return n.id; };
+  const duplicate = (id: string) => {
+    const o = nodes.find((n) => n.id === id);
+    if (o) insert({ ...o, id: shortId(), position: { x: o.position.x + 40, y: o.position.y + 40 }, data: structuredClone({ ...o.data, stats: undefined }) });
+  };
+  useDeleteKey(nodes, edges, ask, dropEdges);
+  return { nodes, edges, onNodesChange, onEdgesChange, onConnect, apply, history, ...save, patchNode, dropEdges, removeNodes, addAt, duplicate };
+}

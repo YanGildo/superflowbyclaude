@@ -17,8 +17,22 @@ export type TgBoardData = {
   unpaid_min?: number;
   minutes?: number;
   only_if_not_bought?: boolean;
+  /** Várias mídias: "album" (juntas, como no Telegram) ou "soltas" (uma mensagem cada). */
+  media_mode?: "album" | "soltas";
+  /** Texto embaixo da mídia (padrão do Telegram) ou em cima. */
+  text_pos?: "abaixo" | "acima";
+  /** Mídia borrada até tocar (spoiler). */
+  media_spoiler?: boolean;
+  /** Proteger: a pessoa não consegue encaminhar nem salvar. */
+  protect?: boolean;
+  /** Não mostrar a prévia do link no texto. */
+  no_preview?: boolean;
+  /** Planos: texto e cor de cada botão (id do plano → botão). Em branco = "Nome · preço". */
+  plan_buttons?: Record<string, { text?: string; color?: TgBoardButton["color"] }>;
+  /** Cor do cabeçalho do bloco no quadro (só visual). */
+  color?: string;
 };
-export interface TgBoardNode { id: string; type: TgBoardKind; position: { x: number; y: number }; data: TgBoardData }
+export interface TgBoardNode { id: string; type: TgBoardKind; position: { x: number; y: number }; data: TgBoardData; width?: number; height?: number }
 export interface TgBoardEdge { id: string; source: string; sourceHandle?: string | null; target: string }
 export interface TgBoard { nodes: TgBoardNode[]; edges: TgBoardEdge[] }
 
@@ -35,6 +49,12 @@ export const TG_BLOCKS: TgBlockDef[] = [
   { kind: "downsell", label: "Downsell", hint: "Planos com desconto para quem não comprou.", color: "#dc2626", icon: TrendingDown, group: "Vendas" },
 ];
 export const tgBlock = (k: TgBoardKind) => TG_BLOCKS.find((b) => b.kind === k) ?? TG_BLOCKS[1];
+
+/** Cores do Telegram para os botões coloridos. */
+export const TG_BTN_COLORS: Record<NonNullable<TgBoardButton["color"]>, string> = { primary: "#3390ec", success: "#31b545", danger: "#e53935" };
+
+/** Cores para o cabeçalho dos blocos (menu do botão direito). */
+export const BLOCK_SWATCHES = ["#2563eb", "#7c3aed", "#db2777", "#dc2626", "#ea580c", "#ca8a04", "#16a34a", "#0f766e", "#0891b2", "#64748b", "#111827"];
 
 export const shortId = () => Math.random().toString(36).slice(2, 8);
 
@@ -73,7 +93,7 @@ const e = (source: string, sourceHandle: string, target: string): TgBoardEdge =>
  */
 export function saleTemplate(offerIds: string[], bumpOffer?: string, upsellOffer?: string): TgBoard {
   const plans = offerIds.slice(0, 3);
-  const N = (id: string, type: TgBoardKind, [x, y]: [number, number], data: TgBoardData): TgBoardNode => ({ id, type, position: { x, y }, data: { ...structuredClone(DEFAULTS[type]), ...data } });
+  const N = (id: string, type: TgBoardKind, [x, y]: [number, number], data: TgBoardData): TgBoardNode => ({ id, type, position: { x: x * 1.15, y: y * 1.7 }, data: { ...structuredClone(DEFAULTS[type]), ...data } });
   const nodes: TgBoardNode[] = [
     N("start", "start", [0, 260], {}),
     N("boas", "message", [260, 160], { label: "Boas-vindas", text: "{saudacao}, {nome}! 👋\nAqui você encontra o melhor conteúdo. Veja os planos abaixo 👇", media: [] }),
