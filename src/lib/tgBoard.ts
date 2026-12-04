@@ -1,0 +1,107 @@
+// Quadro do Telegram: tipos, blocos disponíveis e o modelo pronto. O robô segue exatamente este desenho.
+import { Clock, Gift, MessageSquare, PlayCircle, QrCode, Rocket, ShoppingBag, TrendingDown, type LucideIcon } from "lucide-react";
+import type { TgMedia } from "@/integrations/supabase/types";
+
+export type TgBoardKind = "start" | "message" | "plans" | "downsell" | "bump" | "pix" | "upsell" | "delay";
+export interface TgBoardButton { id: string; text: string; url?: string; color?: "primary" | "success" | "danger" }
+export type TgBoardData = {
+  label?: string;
+  text?: string;
+  media?: TgMedia[];
+  buttons?: TgBoardButton[];
+  offer_ids?: string[];
+  offer_id?: string;
+  discount?: number;
+  yes_text?: string;
+  no_text?: string;
+  unpaid_min?: number;
+  minutes?: number;
+  only_if_not_bought?: boolean;
+};
+export interface TgBoardNode { id: string; type: TgBoardKind; position: { x: number; y: number }; data: TgBoardData }
+export interface TgBoardEdge { id: string; source: string; sourceHandle?: string | null; target: string }
+export interface TgBoard { nodes: TgBoardNode[]; edges: TgBoardEdge[] }
+
+export interface TgBlockDef { kind: TgBoardKind; label: string; hint: string; color: string; icon: LucideIcon; group: string }
+
+export const TG_BLOCKS: TgBlockDef[] = [
+  { kind: "start", label: "Início (/start)", hint: "Onde tudo começa. Pode ligar em várias coisas ao mesmo tempo.", color: "#0f766e", icon: PlayCircle, group: "Começo" },
+  { kind: "message", label: "Mensagem", hint: "Texto, imagens/vídeos e botões. Cada botão tem sua seta.", color: "#2563eb", icon: MessageSquare, group: "Conversa" },
+  { kind: "delay", label: "Esperar", hint: "Espera X minutos (0 = na hora). Pode parar se a pessoa comprar.", color: "#64748b", icon: Clock, group: "Conversa" },
+  { kind: "plans", label: "Planos", hint: "Vitrine com os planos/combos. Cada plano tem sua seta.", color: "#7c3aed", icon: ShoppingBag, group: "Vendas" },
+  { kind: "bump", label: "Order bump", hint: "\"Quer levar também X?\" — Sim / Não.", color: "#db2777", icon: Gift, group: "Vendas" },
+  { kind: "pix", label: "Gerar PIX", hint: "Gera o PIX do que foi escolhido. Saídas: pagou / não pagou em X min.", color: "#16a34a", icon: QrCode, group: "Vendas" },
+  { kind: "upsell", label: "Upsell", hint: "Oferta depois da compra — Aceitou / Recusou.", color: "#ea580c", icon: Rocket, group: "Vendas" },
+  { kind: "downsell", label: "Downsell", hint: "Planos com desconto para quem não comprou.", color: "#dc2626", icon: TrendingDown, group: "Vendas" },
+];
+export const tgBlock = (k: TgBoardKind) => TG_BLOCKS.find((b) => b.kind === k) ?? TG_BLOCKS[1];
+
+export const shortId = () => Math.random().toString(36).slice(2, 8);
+
+const DEFAULTS: Record<TgBoardKind, TgBoardData> = {
+  start: {},
+  message: { text: "", media: [], buttons: [] },
+  plans: { text: "Escolha seu plano:", offer_ids: [] },
+  downsell: { text: "Ainda dá tempo, {nome}! Liberei um desconto para você:", offer_ids: [], discount: 20 },
+  bump: { text: "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?" },
+  pix: { unpaid_min: 30 },
+  upsell: { text: "Quer turbinar seu acesso? <b>{produto}</b> por apenas {valor}:", discount: 0 },
+  delay: { minutes: 45, only_if_not_bought: true },
+};
+export const newNode = (kind: TgBoardKind, position: { x: number; y: number }): TgBoardNode =>
+  ({ id: shortId(), type: kind, position, data: structuredClone(DEFAULTS[kind]) });
+
+type Out = { id: string; label: string };
+const OUTPUTS: Record<TgBoardKind, (d: TgBoardData, name: (id: string) => string) => Out[]> = {
+  start: () => [{ id: "out", label: "depois" }],
+  delay: () => [{ id: "out", label: "depois" }],
+  message: (d) => [...(d.buttons ?? []).filter((b) => !b.url).map((b) => ({ id: b.id, label: b.text || "botão" })), { id: "next", label: "em seguida" }],
+  plans: (d, name) => (d.offer_ids ?? []).map((id) => ({ id, label: name(id) })),
+  downsell: (d, name) => (d.offer_ids ?? []).map((id) => ({ id, label: name(id) })),
+  bump: () => [{ id: "yes", label: "Sim" }, { id: "no", label: "Não" }],
+  upsell: () => [{ id: "yes", label: "Aceitou" }, { id: "no", label: "Recusou" }],
+  pix: (d) => [{ id: "paid", label: "Pagou" }, { id: "unpaid", label: `Não pagou em ${d.unpaid_min ?? 30} min` }],
+};
+/** Saídas de cada bloco (bolinhas à direita). */
+export const outputsOf = (n: Pick<TgBoardNode, "type" | "data">, offerName: (id: string) => string): Out[] => OUTPUTS[n.type]?.(n.data, offerName) ?? [];
+
+const e = (source: string, sourceHandle: string, target: string): TgBoardEdge => ({ id: `${source}-${sourceHandle}-${target}`, source, sourceHandle, target });
+
+/**
+ * Modelo pronto: imagem + texto + planos → order bump → PIX → upsell.
+ * PIX não pago em 30 min → "teve algum problema?". /start sem compra → downsells a cada 45 min.
+ */
+export function saleTemplate(offerIds: string[], bumpOffer?: string, upsellOffer?: string): TgBoard {
+  const plans = offerIds.slice(0, 3);
+  const N = (id: string, type: TgBoardKind, [x, y]: [number, number], data: TgBoardData): TgBoardNode => ({ id, type, position: { x, y }, data: { ...structuredClone(DEFAULTS[type]), ...data } });
+  const nodes: TgBoardNode[] = [
+    N("start", "start", [0, 260], {}),
+    N("boas", "message", [260, 160], { label: "Boas-vindas", text: "{saudacao}, {nome}! 👋\nAqui você encontra o melhor conteúdo. Veja os planos abaixo 👇", media: [] }),
+    N("planos", "plans", [600, 160], { label: "Planos", offer_ids: plans }),
+    N("bump", "bump", [940, 120], { label: "Order bump", offer_id: bumpOffer }),
+    N("pix", "pix", [1260, 160], { label: "PIX", unpaid_min: 30 }),
+    N("up", "upsell", [1580, 40], { label: "Upsell", offer_id: upsellOffer, discount: 0 }),
+    N("pixup", "pix", [1900, 0], { label: "PIX do upsell", unpaid_min: 30 }),
+    N("problema", "message", [1580, 300], {
+      label: "Recuperação", text: "Oi {nome}, vi que o seu PIX ainda não foi pago. Teve algum problema?",
+      buttons: [{ id: "b1", text: "😕 Sim, tive problema" }, { id: "b2", text: "🔁 Gerar outro PIX" }, { id: "b3", text: "💬 Falar com o suporte", url: "https://t.me/seu_suporte" }, { id: "b4", text: "Desisti" }],
+    }),
+    N("ajuda", "message", [1900, 260], { label: "Ajuda", text: "Sem problema! Me conta aqui o que aconteceu que eu te ajudo 🙏", buttons: [{ id: "c1", text: "💬 Suporte", url: "https://t.me/seu_suporte" }] }),
+    N("espera1", "delay", [260, 480], { label: "45 min sem comprar", minutes: 45, only_if_not_bought: true }),
+    N("down1", "downsell", [600, 480], { label: "Downsell 1 (20%)", offer_ids: plans, discount: 20 }),
+    N("espera2", "delay", [940, 560], { label: "Mais 45 min", minutes: 45, only_if_not_bought: true }),
+    N("down2", "downsell", [1260, 560], { label: "Downsell 2 (30%)", offer_ids: plans, discount: 30, text: "Última chance, {nome}! 30% de desconto só agora:" }),
+  ];
+  const edges: TgBoardEdge[] = [
+    e("start", "out", "boas"), e("boas", "next", "planos"),
+    ...plans.map((id) => e("planos", id, "bump")),
+    e("bump", "yes", "pix"), e("bump", "no", "pix"),
+    e("pix", "paid", "up"), e("up", "yes", "pixup"),
+    e("pix", "unpaid", "problema"), e("problema", "b1", "ajuda"), e("problema", "b2", "pix"), e("problema", "b4", "down1"),
+    e("start", "out", "espera1"), e("espera1", "out", "down1"),
+    ...plans.map((id) => e("down1", id, "pix")),
+    e("espera1", "out", "espera2"), e("espera2", "out", "down2"),
+    ...plans.map((id) => e("down2", id, "pix")),
+  ];
+  return { nodes, edges };
+}
