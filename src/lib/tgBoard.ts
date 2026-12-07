@@ -35,6 +35,10 @@ export type TgBoardData = {
   exclusive?: string[];
   /** Combo: texto do botão de finalizar. */
   finish_text?: string;
+  /** Combo: "pct" = desconto por faixa; "fixed" = valor fechado por quantidade. */
+  price_mode?: "pct" | "fixed";
+  /** Combo com valor fechado: quantidade marcada → preço (ex.: 2 itens = R$34,90). */
+  prices?: { qty: number; price: number }[];
   /** Cor do cabeçalho do bloco no quadro (só visual). */
   color?: string;
 };
@@ -66,6 +70,19 @@ export const BLOCK_SWATCHES = ["#2563eb", "#7c3aed", "#db2777", "#dc2626", "#ea5
 /** Desconto do combo para a quantidade marcada (a maior faixa que vale). */
 export const comboPct = (tiers: TgBoardData["tiers"], count: number) => Math.max(0, ...(tiers ?? []).filter((t) => count >= t.min).map((t) => t.pct));
 
+/** Regras de preço do combo (iguais às do robô): % por faixa ou valor fechado para a quantidade exata. */
+export type ComboRulesData = Pick<TgBoardData, "price_mode" | "tiers" | "prices" | "exclusive" | "finish_text">;
+export function comboTotal(d: ComboRulesData, prices: number[]) {
+  const full = Math.round(prices.reduce((a, b) => a + b, 0) * 100) / 100;
+  if (d.price_mode === "fixed") {
+    const f = (d.prices ?? []).find((p) => p.qty === prices.length && p.price > 0);
+    const total = f ? Math.min(full, f.price) : full;
+    return { total, full, label: f && total < full ? "valor fechado" : "" };
+  }
+  const pct = Math.min(90, comboPct(d.tiers, prices.length));
+  return { total: pct ? Math.max(0.01, Math.round(full * (100 - pct)) / 100) : full, full, label: pct ? `-${pct}%` : "" };
+}
+
 export const shortId = () => Math.random().toString(36).slice(2, 8);
 
 const DEFAULTS: Record<TgBoardKind, TgBoardData> = {
@@ -87,7 +104,7 @@ const OUTPUTS: Record<TgBoardKind, (d: TgBoardData, name: (id: string) => string
   start: () => [{ id: "out", label: "depois" }],
   delay: () => [{ id: "out", label: "depois" }],
   message: (d) => [...(d.buttons ?? []).filter((b) => !b.url).map((b) => ({ id: b.id, label: b.text || "botão" })), { id: "next", label: "em seguida" }],
-  plans: (d, name) => (d.offer_ids ?? []).map((id) => ({ id, label: name(id) })),
+  plans: (d, name) => [...(d.offer_ids ?? []).map((id) => ({ id, label: name(id) })), ...(d.buttons ?? []).filter((b) => !b.url).map((b) => ({ id: b.id, label: b.text || "botão" }))],
   downsell: (d, name) => (d.offer_ids ?? []).map((id) => ({ id, label: name(id) })),
   combo: () => [{ id: "ok", label: "Finalizou" }],
   bump: () => [{ id: "yes", label: "Sim" }, { id: "no", label: "Não" }],

@@ -81,9 +81,9 @@ export function NotifyCard({ s, set, flow }: SectionProps & { flow: TgFlow }) {
     setBusy(false);
   };
   return (
-    <Card title="Canal de notificações e suporte" description="Recebe o aviso completo de cada venda. Com ele, as mídias também chegam mais rápido ao primeiro lead de cada robô (grupo de cache).">
+    <Card title="Canal de notificações e cache + suporte" description="É o mesmo canal para as duas coisas: recebe o aviso completo de cada venda e guarda as mídias do fluxo (grupo de cache). Com ele, fotos e vídeos saem direto do Telegram, na hora, em vez de baixar do Superflow.">
       <div className="space-y-1.5">
-        <Label htmlFor="notify" className="flex items-center gap-1.5"><Bell className="size-4 text-warning" />Canal de notificações <span className="text-xs font-normal text-muted-foreground">(opcional)</span></Label>
+        <Label htmlFor="notify" className="flex items-center gap-1.5"><Bell className="size-4 text-warning" />Canal de notificações e cache <span className="text-xs font-normal text-muted-foreground">(recomendado)</span></Label>
         <div className="flex gap-2">
           <select id="notify" value={current?.rows.find((r) => r.id === s.notify_group_id)?.id ?? ""} onChange={(e) => set({ notify_group_id: e.target.value || null })} className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm">
             <option value="">Não usar</option>

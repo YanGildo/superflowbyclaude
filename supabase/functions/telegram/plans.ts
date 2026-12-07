@@ -1,5 +1,5 @@
 // Planos do fluxo e a mensagem com os botões de compra (usada no /start, renovação e downsell).
-import { colorOf, db, paint, type Bot, type Flow } from "./db.ts";
+import { cached, colorOf, db, paint, type Bot, type Flow } from "./db.ts";
 import { brl, esc, tg } from "./tg.ts";
 
 export type Offer = {
@@ -10,10 +10,12 @@ const COLS = "id,name,description,price,access_days,gateway_id,business_id,role,
 
 /** Produtos ativos do fluxo do robô, do papel pedido (plano, pack, upsell, bump). Robôs antigos sem fluxo: os ligados ao robô. */
 export async function offersOf(bot: Bot, roles: string[] = ["plano"]): Promise<Offer[]> {
-  let q = db.from("offers").select(COLS).eq("active", true).in("role", roles);
-  q = bot.default_flow_id ? q.eq("flow_id", bot.default_flow_id) : q.eq("bot_id", bot.id);
-  const { data } = await q.order("position").order("price");
-  return (data ?? []) as Offer[];
+  return await cached(`offers:${bot.default_flow_id ?? bot.id}:${roles.join(",")}`, 15_000, async () => {
+    let q = db.from("offers").select(COLS).eq("active", true).in("role", roles);
+    q = bot.default_flow_id ? q.eq("flow_id", bot.default_flow_id) : q.eq("bot_id", bot.id);
+    const { data } = await q.order("position").order("price");
+    return (data ?? []) as Offer[];
+  });
 }
 
 export async function offerById(id: string | null | undefined): Promise<Offer | null> {

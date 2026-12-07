@@ -5,10 +5,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCrmMutations } from "@/hooks/useCrm";
-import { useOffers } from "@/hooks/useTelegram";
+import { tgAdmin, useOffers } from "@/hooks/useTelegram";
 import { useFlowSteps } from "@/hooks/useTgPanel";
 import type { TgFlow, TgFlowSettings } from "@/integrations/supabase/types";
 import { BotsSection, PlansSection } from "./DataSections";
+import { ComboCard } from "./ComboCard";
 import { NotifyCard } from "./NotifySection";
 import { PaymentPreview, PricingCard, WelcomeDeleteCard, WelcomePreview } from "./ExtraSections";
 import { ConversionsSection, FlowSummary, StageStrip } from "./Overview";
@@ -117,7 +118,7 @@ const SECTIONS: Record<string, (a: SectionArgs) => ReactNode> = {
   bump: ({ flow, props }) => <StepsSection flow={flow} kind="bump" wsId={props.wsId} />,
   previas: ({ flow, props }) => <StepsSection flow={flow} kind="preview" wsId={props.wsId} />,
   packs: ({ flow }) => <PlansSection flow={flow} role="pack" />,
-  planos: ({ flow, props }) => stack(<PlansSection key="p" flow={flow} />, <DefaultDeliveryCard key="d" {...props} />, <PricingCard key="v" {...props} />),
+  planos: ({ flow, props }) => stack(<PlansSection key="p" flow={flow} />, <ComboCard key="c" flow={flow} {...props} />, <DefaultDeliveryCard key="d" {...props} />, <PricingCard key="v" {...props} />),
   pagamentos: ({ props }) => withPreview(stack(<PaymentSection key="p" {...props} />, <PixOptionsCard key="o" {...props} />, <SocialProofCard key="s" {...props} />), <PaymentPreview {...props} />),
   assinatura: ({ props }) => stack(<RenewSection key="r" {...props} />, <RenewMediaCard key="m" {...props} />),
   top: ({ flow }) => <TopSection flow={flow} />,
@@ -142,6 +143,8 @@ export function FlowEditor({ flow, wsId, tab, setTab, onBack }: { flow: TgFlow; 
     const links = (draft.welcome_links ?? []).filter((l) => l.text.trim() && /^https?:\/\//.test(l.url));
     await m.patch.mutateAsync({ id: flow.id, values: { settings: { ...draft, welcome_links: links }, updated_at: new Date().toISOString() } });
     setDirty(false); toast.success("Fluxo salvo");
+    // Mídias novas vão já para o canal de cache (sem esperar o agendador).
+    if (draft.notify_group_id) void tgAdmin({ action: "cache_media", flow_id: flow.id }).catch(() => undefined);
   };
   const props = { s: draft, set, wsId };
   return (

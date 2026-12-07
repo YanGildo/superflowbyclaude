@@ -1,0 +1,2498 @@
+// GERADO a partir de supabase/functions/telegram (esbuild). Não editar à mão: rode scripts/build-edge.sh.
+// supabase/functions/telegram/db.ts
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+var SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+var db = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", {
+  auth: { persistSession: false }
+});
+var asUser = (authHeader) => createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
+  auth: { persistSession: false },
+  global: { headers: { Authorization: authHeader } }
+});
+async function readSecret(id) {
+  if (!id) return null;
+  const { data, error } = await db.rpc("tg_read_secret", { _secret: id });
+  if (error) throw new Error(error.message);
+  return data ?? null;
+}
+var memo = /* @__PURE__ */ new Map();
+async function cached(key, ms, fn) {
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < ms) return hit.v;
+  const v = await fn();
+  if (v != null) memo.set(key, { at: Date.now(), v });
+  if (memo.size > 2e3) memo.delete(memo.keys().next().value);
+  return v;
+}
+function later(p) {
+  const q = p.catch((e) => console.error("depois", e.message));
+  const rt = globalThis.EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(q);
+  return q;
+}
+async function loadBot(id) {
+  const { data } = await db.from("bots").select("*").eq("id", id).maybeSingle();
+  return data ?? null;
+}
+async function loadGateway(id) {
+  const { data } = await db.from("gateways").select("*").eq("id", id).maybeSingle();
+  return data ?? null;
+}
+async function botToken(bot) {
+  const t = await cached(`tok:${bot.token_secret_id}`, 3e5, () => readSecret(bot.token_secret_id));
+  if (!t) throw new Error("Bot sem token salvo.");
+  return t;
+}
+async function webhookSecret(botId) {
+  const { data } = await db.from("bot_secrets").select("webhook_secret").eq("bot_id", botId).maybeSingle();
+  if (data?.webhook_secret) return data.webhook_secret;
+  const { data: row, error } = await db.from("bot_secrets").insert({ bot_id: botId }).select("webhook_secret").single();
+  if (error) throw new Error(error.message);
+  return row.webhook_secret;
+}
+function sameText(a, b) {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
+}
+var paint = (b, s) => s ? { ...b, style: s } : b;
+var colorOf = (flow, key) => flow?.settings.button_colors?.[key] ?? null;
+async function loadFlow(bot) {
+  if (!bot.default_flow_id) return null;
+  const id = bot.default_flow_id;
+  return await cached(`flow:${id}`, 15e3, async () => {
+    const { data } = await db.from("bot_flows").select("id,name,settings").eq("id", id).maybeSingle();
+    return data ?? null;
+  });
+}
+async function logMessage(ws, leadId, direction, text, kind2 = "text", payload) {
+  if (!leadId) return;
+  later((async () => {
+    await db.from("bot_messages").insert({ workspace_id: ws, lead_id: leadId, direction, kind: kind2, text: text?.slice(0, 4e3) ?? null, payload: payload ?? null });
+  })());
+}
+function fill(text, vars2) {
+  const h = Number((/* @__PURE__ */ new Date()).toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }));
+  const all = { saudacao: h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite", ...vars2 };
+  return text.replace(/\{([\w.]+)\}/g, (m, k) => k in all ? all[k] : m);
+}
+
+// supabase/functions/telegram/nxgate.ts
+var base = (c) => c.sandbox ? "https://sandbox.nxgate.com.br" : "https://api.nxgate.com.br";
+async function post(c, path, body, headers = {}) {
+  const r = await fetch(base(c) + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify({ api_key: c.apiKey, ...body })
+  });
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok || b?.status === "error" || b?.error) {
+    throw new Error(`NXGate: ${b?.error ?? b?.message ?? `erro ${r.status}`}`);
+  }
+  return b;
+}
+var pixCode = (b) => {
+  const pi = b?.paymentInstruction ?? b?.payment_instruction;
+  if (typeof pi === "string") return pi || null;
+  return b?.paymentCode ?? pi?.pixCopyAndPaste ?? null;
+};
+async function createCharge(c, p) {
+  const b = await post(c, "/v2/cobranca", {
+    valor: Number(p.amount.toFixed(2)),
+    moeda: "BRL",
+    metodo: "PIX",
+    descricao: p.description.slice(0, 255),
+    magic_id: p.magicId,
+    webhook: p.webhook,
+    ...p.payerName ? { nome_pagador: p.payerName.slice(0, 255) } : {}
+  }, { "X-Idempotency-Key": crypto.randomUUID() });
+  let code = pixCode(b);
+  const externalId = String(b.idTransaction ?? "");
+  if (!externalId) throw new Error("NXGate n\xE3o devolveu o id da cobran\xE7a.");
+  for (let i = 0; !code && i < 3; i++) {
+    await new Promise((r) => setTimeout(r, 2e3));
+    code = pixCode(await post(c, "/v2/consultar", { transaction_id: externalId }));
+  }
+  return { externalId, code, status: String(b.status ?? "waiting"), raw: b };
+}
+async function isPaid(c, externalId) {
+  const b = await post(c, "/v2/consultar", { transaction_id: externalId });
+  return { paid: b?.status === "paid", raw: b };
+}
+async function validSignature(secret, timestamp, header, rawBody) {
+  if (!timestamp || !header?.startsWith("sha256=")) return false;
+  const ts = Number(timestamp);
+  if (!Number.isFinite(ts) || Math.abs(Date.now() / 1e3 - ts) > 300) return false;
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${timestamp}.${rawBody}`)));
+  const hex = [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const got = header.slice(7).toLowerCase();
+  let diff = hex.length ^ got.length;
+  for (let i = 0; i < Math.max(hex.length, got.length); i++) diff |= (hex.charCodeAt(i) || 0) ^ (got.charCodeAt(i) || 0);
+  return diff === 0;
+}
+function readWebhook(body) {
+  if (body?.type === "QR_CODE_COPY_AND_PASTE_PAID") {
+    return { externalId: body?.data?.tx_id ?? null, magicId: body?.data?.magic_id ?? null, event: "paid" };
+  }
+  return { externalId: body?.transaction_id ?? body?.data?.tx_id ?? null, magicId: body?.data?.magic_id ?? null, event: String(body?.type ?? body?.status ?? "desconhecido") };
+}
+
+// supabase/functions/telegram/simplepix.ts
+async function call(name, url, init) {
+  const r = await fetch(url, { ...init, headers: { Accept: "application/json", "Content-Type": "application/json", ...init.headers ?? {} } });
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok || b?.error) {
+    const why = b?.message ?? b?.error ?? b?.errors?.[0]?.message ?? `erro ${r.status}`;
+    const ip = r.status === 403 || /ip/i.test(String(why)) ? ` (confira se o IP est\xE1 liberado no painel da ${name})` : "";
+    throw new Error(`${name}: ${typeof why === "string" ? why : JSON.stringify(why)}${ip}`);
+  }
+  return b;
+}
+var first = (...v) => v.find((x) => x != null && x !== "");
+var pushBase = (c) => c.sandbox ? "https://api-sandbox.pushinpay.com.br/api" : "https://api.pushinpay.com.br/api";
+var pushAuth = (c) => ({ Authorization: `Bearer ${c.token}` });
+var pushinpay = {
+  async create(c, p) {
+    const cents = Math.round(p.amount * 100);
+    if (cents < 50) throw new Error("PushinPay: valor m\xEDnimo \xE9 R$ 0,50.");
+    const b = await call("PushinPay", `${pushBase(c)}/pix/cashIn`, { method: "POST", headers: pushAuth(c), body: JSON.stringify({ value: cents, webhook_url: p.webhook }) });
+    if (!b?.id) throw new Error("PushinPay n\xE3o devolveu o id da cobran\xE7a.");
+    return { externalId: String(b.id), code: b.qr_code ?? null, status: String(b.status ?? "created"), raw: b };
+  },
+  async check(c, id) {
+    const b = await call("PushinPay", `${pushBase(c)}/transactions/${encodeURIComponent(id)}`, { method: "GET", headers: pushAuth(c) });
+    return { paid: String(b?.status ?? "").toLowerCase() === "paid", raw: b, code: b?.qr_code ?? null };
+  },
+  async test(c) {
+    try {
+      await this.check(c, "00000000-0000-0000-0000-000000000000");
+      return { ok: true, message: "A PushinPay respondeu com o token salvo." };
+    } catch (e) {
+      const m = e.message;
+      const accepted = /n[aã]o encontrad|not found|404/i.test(m);
+      return { ok: accepted, message: accepted ? "Token aceito pela PushinPay." : m };
+    }
+  },
+  read(body) {
+    const id = first(body?.id, body?.transaction_id, body?.data?.id);
+    return { externalId: id ? String(id) : null, event: String(first(body?.status, "notificacao")).toLowerCase() };
+  }
+};
+var WIIN = "https://api-v2.wiinpay.com.br";
+var wiinpay = {
+  async create(c, p) {
+    if (p.amount < 3) throw new Error("WiinPay: valor m\xEDnimo \xE9 R$ 3,00.");
+    const b = await call("WiinPay", `${WIIN}/payment/create`, {
+      method: "POST",
+      body: JSON.stringify({
+        api_key: c.token,
+        value: Number(p.amount.toFixed(2)),
+        name: (p.payerName || "Cliente Telegram").slice(0, 80),
+        // O Telegram não informa e-mail: usamos um endereço de exemplo (domínio reservado, nunca recebe e-mail).
+        email: `cliente${Date.now()}@example.com`,
+        description: p.description.slice(0, 120),
+        webhook_url: p.webhook,
+        metadata: { origem: "superflow" }
+      })
+    });
+    const d = b?.data ?? b;
+    const id = first(d?.paymentId, d?.payment_id, d?.id, d?.payment?.id, b?.paymentId, b?.id);
+    if (!id) throw new Error("WiinPay n\xE3o devolveu o id da cobran\xE7a.");
+    const code = first(d?.qr_code, d?.qrCode, d?.pix_code, d?.pixCode, d?.copy_paste, d?.brcode, d?.payment?.qr_code, b?.qr_code) ?? null;
+    return { externalId: String(id), code: typeof code === "string" ? code : null, status: "waiting", raw: b };
+  },
+  async check(c, id) {
+    const b = await call("WiinPay", `${WIIN}/payment/list/${encodeURIComponent(id)}`, { method: "GET", headers: { Authorization: `Bearer ${c.token}` } });
+    const pay = b?.data?.payment ?? b?.data ?? b;
+    const st = String(first(pay?.status, b?.status, "")).toUpperCase();
+    return { paid: ["PAID", "APPROVED", "COMPLETED"].includes(st), raw: b, code: first(pay?.qr_code, pay?.qrCode) ?? null };
+  },
+  async test(c) {
+    try {
+      await this.check(c, "pay_teste_superflow");
+      return { ok: true, message: "A WiinPay respondeu com a chave salva." };
+    } catch (e) {
+      const m = e.message;
+      const accepted = /n[aã]o encontrad|not found|404/i.test(m);
+      return { ok: accepted, message: accepted ? "Chave aceita pela WiinPay." : m };
+    }
+  },
+  read(body) {
+    const d = body?.data ?? body;
+    const id = first(d?.payment_id, d?.paymentId, d?.id, d?.payment?.id, body?.payment_id);
+    return { externalId: id ? String(id) : null, event: String(first(d?.status, body?.status, "notificacao")).toLowerCase() };
+  }
+};
+
+// supabase/functions/telegram/syncpay.ts
+var BASE = "https://api.syncpayments.com.br";
+var PAID = /* @__PURE__ */ new Set(["paid", "completed", "approved", "confirmed", "success", "succeeded", "pago", "aprovado", "concluido"]);
+var tokens = /* @__PURE__ */ new Map();
+async function call2(path, init) {
+  const r = await fetch(BASE + path, init);
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok || b?.error) {
+    const why = b?.message ?? b?.error ?? `erro ${r.status}`;
+    const ip = /ip|forbidden|n[aã]o autorizad/i.test(String(why)) || r.status === 403 ? " (confira se o IP est\xE1 liberado no painel da SyncPay)" : "";
+    throw new Error(`SyncPay: ${why}${ip}`);
+  }
+  return b;
+}
+async function token(c) {
+  const hit = tokens.get(c.gatewayId);
+  if (hit && hit.exp > Date.now() + 6e4) return hit.token;
+  const b = await call2("/api/partner/v1/auth-token", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ client_id: c.clientId, client_secret: c.clientSecret })
+  });
+  if (!b?.access_token) throw new Error("SyncPay n\xE3o devolveu o token de acesso.");
+  const secs = Number(b.expires_in ?? 3e3);
+  tokens.set(c.gatewayId, { token: b.access_token, exp: Date.now() + Math.max(300, secs) * 1e3 });
+  return b.access_token;
+}
+var auth = async (c) => ({ "Content-Type": "application/json", Authorization: `Bearer ${await token(c)}` });
+async function createCharge2(c, p) {
+  const b = await call2("/api/partner/v1/cash-in", {
+    method: "POST",
+    headers: await auth(c),
+    body: JSON.stringify({ amount: Number(p.amount.toFixed(2)), description: p.description.slice(0, 120), webhook_url: p.webhook })
+  });
+  const id = String(b?.identifier ?? b?.data?.identifier ?? b?.id ?? "");
+  if (!id) throw new Error("SyncPay n\xE3o devolveu o id da cobran\xE7a.");
+  return { externalId: id, code: b?.pix_code ?? b?.data?.pix_code ?? null, status: "waiting", raw: b };
+}
+function statusOf(raw) {
+  return String(raw?.data?.status ?? raw?.status ?? "").toLowerCase();
+}
+async function check(c, id) {
+  const b = await call2(`/api/partner/v1/transaction/${encodeURIComponent(id)}`, { method: "GET", headers: await auth(c) });
+  return { paid: PAID.has(statusOf(b)), raw: b, code: b?.data?.pix_code ?? null };
+}
+async function testAuth(c) {
+  tokens.delete(c.gatewayId);
+  await token(c);
+}
+function readWebhook2(body) {
+  const d = body?.data ?? body ?? {};
+  const id = d.identifier ?? d.id ?? d.reference_id ?? d.transaction_id ?? body?.identifier ?? null;
+  return { externalId: id ? String(id) : null, event: statusOf(body) || "notificacao" };
+}
+
+// supabase/functions/telegram/gateways.ts
+var PROVIDERS = ["nxgate", "syncpay", "pushinpay", "wiinpay"];
+var SIMPLE = { pushinpay, wiinpay };
+async function configOf(g) {
+  const secret = await readSecret(g.secret_id);
+  if (!secret) throw new Error(`${g.name}: falta salvar a chave.`);
+  if (g.provider === "nxgate") return { kind: "nxgate", nx: { apiKey: secret, sandbox: g.sandbox } };
+  if (g.provider === "pushinpay" || g.provider === "wiinpay") return { kind: g.provider, tk: { token: secret, sandbox: g.sandbox } };
+  if (g.provider === "syncpay") {
+    let j = {};
+    try {
+      j = JSON.parse(secret);
+    } catch {
+    }
+    if (!j.client_id || !j.client_secret) throw new Error(`${g.name}: credenciais da SyncPay incompletas.`);
+    return { kind: "syncpay", sync: { gatewayId: g.id, clientId: j.client_id, clientSecret: j.client_secret } };
+  }
+  throw new Error(`Gateway ${g.provider} ainda n\xE3o suportado.`);
+}
+async function createCharge3(g, p) {
+  const c = await configOf(g);
+  if (c.kind === "nxgate") return await createCharge(c.nx, p);
+  if (c.kind === "syncpay") return await createCharge2(c.sync, p);
+  return await SIMPLE[c.kind].create(c.tk, p);
+}
+async function check2(g, externalId) {
+  const c = await configOf(g);
+  if (c.kind === "syncpay") return await check(c.sync, externalId);
+  if (c.kind !== "nxgate") return await SIMPLE[c.kind].check(c.tk, externalId);
+  const r = await isPaid(c.nx, externalId);
+  const raw = r.raw;
+  const pi = raw?.payment_instruction ?? raw?.paymentInstruction;
+  return { ...r, code: typeof pi === "string" ? pi || null : pi?.pixCopyAndPaste ?? raw?.paymentCode ?? null };
+}
+async function test(g) {
+  const c = await configOf(g);
+  if (c.kind === "pushinpay" || c.kind === "wiinpay") return await SIMPLE[c.kind].test(c.tk);
+  if (c.kind === "syncpay") {
+    try {
+      await testAuth(c.sync);
+      return { ok: true, message: "A SyncPay aceitou as credenciais." };
+    } catch (e) {
+      return { ok: false, message: e.message };
+    }
+  }
+  if (c.kind !== "nxgate") throw new Error("Gateway n\xE3o suportado.");
+  try {
+    await isPaid(c.nx, "00000000-0000-0000-0000-000000000000");
+    return { ok: true, message: "A NXGate respondeu com a chave salva." };
+  } catch (e) {
+    const m = e.message;
+    const accepted = /n[aã]o encontrad|not found/i.test(m);
+    return { ok: accepted, message: accepted ? "Chave aceita pela NXGate." : m };
+  }
+}
+async function candidates(ws, preferred) {
+  const { data } = await db.from("gateways").select("*").eq("workspace_id", ws).eq("active", true).in("provider", PROVIDERS).not("secret_id", "is", null).order("priority").order("created_at");
+  const list = data ?? [];
+  const first2 = preferred.filter(Boolean);
+  return [...first2.map((id) => list.find((g) => g.id === id)).filter(Boolean), ...list.filter((g) => !first2.includes(g.id))];
+}
+async function markFailure(g, message) {
+  await db.from("gateways").update({ last_error: message.slice(0, 300), last_error_at: (/* @__PURE__ */ new Date()).toISOString(), fail_count: (g.fail_count ?? 0) + 1 }).eq("id", g.id);
+}
+async function markSuccess(g) {
+  if (g.fail_count) await db.from("gateways").update({ fail_count: 0 }).eq("id", g.id);
+}
+async function chargeWithFallback(list, p) {
+  let last = null;
+  const tried = [];
+  for (const g of list) {
+    try {
+      const charge = await createCharge3(g, { ...p, webhook: p.webhookFor(g) });
+      await markSuccess(g);
+      return { gateway: g, charge, tried };
+    } catch (e) {
+      last = e;
+      tried.push(g.name);
+      console.error("gateway falhou", g.name, last.message);
+      await markFailure(g, last.message);
+    }
+  }
+  throw last ?? new Error("Nenhum gateway ligado com chave salva.");
+}
+function readWebhook3(provider, body) {
+  if (provider === "syncpay" || provider === "pushinpay" || provider === "wiinpay") {
+    const w2 = provider === "syncpay" ? readWebhook2(body) : SIMPLE[provider].read(body);
+    return { externalId: w2.externalId, magicId: null, event: w2.event, shouldCheck: !!w2.externalId };
+  }
+  const w = readWebhook(body);
+  return { ...w, shouldCheck: w.event === "paid" && !!(w.externalId || w.magicId) };
+}
+async function verifySignature(provider, secret, req, raw) {
+  if (!secret || provider !== "nxgate") return null;
+  return await validSignature(secret, req.headers.get("x-nxgate-timestamp"), req.headers.get("x-nxgate-signature"), raw);
+}
+
+// supabase/functions/telegram/tg.ts
+// QRCode vem do arquivo de entrada da função (npm: só funciona lá).
+var QRCode = { toBuffer: (...a) => globalThis.__SF_QR.toBuffer(...a) };
+var API = "https://api.telegram.org";
+async function tg(token2, method, payload = {}) {
+  const r = await fetch(`${API}/bot${token2}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const b = await r.json().catch(() => ({}));
+  if (!b?.ok) throw new Error(b?.description ?? `Telegram ${method} falhou (${r.status})`);
+  return b.result;
+}
+async function sendQr(token2, chatId, code, caption, extra = {}) {
+  const png = await QRCode.toBuffer(code, { type: "png", width: 480, margin: 2 });
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", caption);
+  for (const [k, v] of Object.entries(extra)) form.append(k, typeof v === "string" ? v : JSON.stringify(v));
+  form.append("photo", new Blob([new Uint8Array(png)], { type: "image/png" }), "pix.png");
+  const r = await fetch(`${API}/bot${token2}/sendPhoto`, { method: "POST", body: form });
+  const b = await r.json().catch(() => ({}));
+  if (!b?.ok) throw new Error(b?.description ?? "sendPhoto falhou");
+}
+var esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+var brl = (n) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+var FIELD = { photo: "photo", video: "video", audio: "audio" };
+var fileIdOf = (msg, type) => (type === "photo" ? msg?.photo?.at?.(-1)?.file_id : msg?.[FIELD[type] ?? "document"]?.file_id) ?? null;
+async function cachedIds(botKey, urls) {
+  if (!urls.length) return /* @__PURE__ */ new Map();
+  const { data } = await db.from("tg_media_cache").select("url,file_id").eq("bot_key", botKey).in("url", urls);
+  return new Map((data ?? []).map((r) => [r.url, r.file_id]));
+}
+async function remember(botKey, url, fileId) {
+  if (fileId) await db.from("tg_media_cache").upsert({ bot_key: botKey, url, file_id: fileId }).then(() => void 0, () => void 0);
+}
+async function sendMedia(token2, chatId, media, extra = {}) {
+  const list = media.filter((m) => m?.url).slice(0, 3);
+  const key = token2.split(":")[0];
+  const ids = await cachedIds(key, list.map((m) => m.url)).catch(() => /* @__PURE__ */ new Map());
+  const src = (m) => ids.get(m.url) ?? m.url;
+  const sent = [];
+  const visual = list.filter((m) => m.type !== "audio");
+  if (visual.length > 1) {
+    const r = await tg(token2, "sendMediaGroup", { chat_id: chatId, ...extra, media: visual.map((m) => ({ type: m.type === "video" ? "video" : "photo", media: src(m) })) });
+    for (const [i, msg] of (r ?? []).entries()) {
+      sent.push(msg.message_id);
+      if (!ids.has(visual[i].url)) await remember(key, visual[i].url, fileIdOf(msg, visual[i].type === "video" ? "video" : "photo"));
+    }
+  } else if (visual.length === 1) {
+    const m = visual[0], type = m.type === "video" ? "video" : "photo";
+    const r = await tg(token2, type === "video" ? "sendVideo" : "sendPhoto", { chat_id: chatId, ...extra, [type]: src(m) });
+    sent.push(r.message_id);
+    if (!ids.has(m.url)) await remember(key, m.url, fileIdOf(r, type));
+  }
+  for (const a of list.filter((m) => m.type === "audio")) {
+    const r = await tg(token2, "sendAudio", { chat_id: chatId, ...extra, audio: src(a) });
+    sent.push(r.message_id);
+    if (!ids.has(a.url)) await remember(key, a.url, fileIdOf(r, "audio"));
+  }
+  return sent;
+}
+
+// supabase/functions/telegram/webhooks.ts
+var MAX_TRIES = 4;
+var MAX_FAILS = 5;
+async function sign(secret, ts, body) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${ts}.${body}`)));
+  return [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function deliver(hook, event, payload) {
+  const body = JSON.stringify(payload);
+  const ts = String(Math.floor(Date.now() / 1e3));
+  try {
+    const r = await fetch(hook.url, {
+      method: "POST",
+      signal: AbortSignal.timeout(8e3),
+      headers: { "Content-Type": "application/json", "User-Agent": "Superflow-Webhooks/1", "X-Superflow-Event": event, "X-Superflow-Timestamp": ts, "X-Superflow-Signature": `sha256=${await sign(hook.signing_secret, ts, body)}` },
+      body
+    });
+    return { ok: r.ok, code: r.status, text: (await r.text().catch(() => "")).slice(0, 500) };
+  } catch (e) {
+    return { ok: false, code: 0, text: e.message.slice(0, 500) };
+  }
+}
+async function after(hook, ok2, code) {
+  const fails = ok2 ? 0 : (hook.fail_count ?? 0) + 1;
+  await db.from("outgoing_webhooks").update({ fail_count: fails, last_status: code, last_at: (/* @__PURE__ */ new Date()).toISOString(), ...fails >= MAX_FAILS ? { active: false } : {} }).eq("id", hook.id);
+  hook.fail_count = fails;
+}
+async function runWebhooks() {
+  const { data: due } = await db.from("webhook_deliveries").select("id").eq("status", "pendente").lte("next_at", (/* @__PURE__ */ new Date()).toISOString()).order("next_at").limit(60);
+  if (!due?.length) return 0;
+  const { data: rows } = await db.from("webhook_deliveries").update({ status: "enviando" }).in("id", due.map((d) => d.id)).eq("status", "pendente").select("*");
+  const hooks = /* @__PURE__ */ new Map();
+  let sent = 0;
+  for (const d of rows ?? []) {
+    if (!hooks.has(d.webhook_id)) {
+      const { data } = await db.from("outgoing_webhooks").select("*").eq("id", d.webhook_id).maybeSingle();
+      hooks.set(d.webhook_id, data);
+    }
+    const hook = hooks.get(d.webhook_id);
+    if (!hook?.active) {
+      await db.from("webhook_deliveries").update({ status: "falhou", response_body: "webhook desligado" }).eq("id", d.id);
+      continue;
+    }
+    const r = await deliver(hook, d.event, d.payload);
+    const attempts = d.attempts + 1;
+    const retry = !r.ok && attempts < MAX_TRIES;
+    await db.from("webhook_deliveries").update({
+      status: r.ok ? "ok" : retry ? "pendente" : "falhou",
+      attempts,
+      response_code: r.code,
+      response_body: r.text,
+      ...retry ? { next_at: new Date(Date.now() + 2 ** (attempts - 1) * 6e4).toISOString() } : {}
+    }).eq("id", d.id);
+    await after(hook, r.ok, r.code);
+    if (r.ok) sent++;
+  }
+  return sent;
+}
+async function testWebhook(id) {
+  const { data: hook } = await db.from("outgoing_webhooks").select("*").eq("id", id).maybeSingle();
+  if (!hook) throw new Error("Webhook n\xE3o encontrado.");
+  const payload = { event: "teste", created_at: (/* @__PURE__ */ new Date()).toISOString(), data: { mensagem: "Aviso de teste do Superflow" } };
+  const r = await deliver(hook, "teste", payload);
+  await db.from("webhook_deliveries").insert({ workspace_id: hook.workspace_id, webhook_id: hook.id, event: "teste", payload, status: r.ok ? "ok" : "falhou", attempts: 1, response_code: r.code, response_body: r.text });
+  await after(hook, r.ok, r.code);
+  return { ok: r.ok, message: r.ok ? `Recebido (HTTP ${r.code}).` : r.code ? `O endere\xE7o respondeu HTTP ${r.code}.` : `N\xE3o consegui chegar no endere\xE7o: ${r.text}` };
+}
+
+// supabase/functions/telegram/cache.ts
+var MAX = 50 * 1024 * 1024;
+var PHOTO_MAX = 10 * 1024 * 1024;
+async function flowMedia(flowId) {
+  const { data: f } = await db.from("bot_flows").select("settings").eq("id", flowId).maybeSingle();
+  const s = f?.settings ?? {};
+  const lists = [s.welcome_media, s.pix_media, s.renew_media, s.default_delivery?.media, s.intl?.media, ...(s.board?.nodes ?? []).map((n) => n?.data?.media)];
+  const { data: steps } = await db.from("flow_steps").select("media").eq("flow_id", flowId);
+  const { data: offers } = await db.from("offers").select("delivery").eq("flow_id", flowId);
+  lists.push(...(steps ?? []).map((x) => x.media), ...(offers ?? []).map((o) => o.delivery?.media));
+  const all = lists.flat().filter((m) => m?.url && /^https:\/\//.test(m.url));
+  return [...new Map(all.map((m) => [m.url, m])).values()];
+}
+async function chatFor(bot, groupId) {
+  const { data: g } = await db.from("vip_groups").select("chat_id").eq("id", groupId).maybeSingle();
+  if (!g) return null;
+  const { data: mine } = await db.from("vip_groups").select("chat_id,can_post,bot_is_admin,kind").eq("bot_id", bot.id).eq("chat_id", g.chat_id).maybeSingle();
+  const ok2 = mine && (mine.can_post || mine.kind === "grupo" && mine.bot_is_admin);
+  return ok2 ? Number(g.chat_id) : null;
+}
+var nameOf = (url) => {
+  try {
+    return decodeURIComponent(new URL(url).pathname.split("/").pop() || "midia");
+  } catch {
+    return "midia";
+  }
+};
+async function upload(token2, chatId, m) {
+  const r = await fetch(m.url);
+  if (!r.ok) throw new Error(`n\xE3o consegui baixar (${r.status})`);
+  const blob = await r.blob();
+  if (blob.size > MAX) throw new Error("acima de 50 MB");
+  if (m.type === "photo" && blob.size > PHOTO_MAX) throw new Error("foto acima de 10 MB");
+  const field = m.type === "video" ? "video" : m.type === "audio" ? "audio" : "photo";
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", `CDN: ${nameOf(m.url)}`.slice(0, 1024));
+  form.append("disable_notification", "true");
+  form.append(field, blob, nameOf(m.url));
+  const res = await fetch(`https://api.telegram.org/bot${token2}/send${field[0].toUpperCase()}${field.slice(1)}`, { method: "POST", body: form });
+  const b = await res.json().catch(() => ({}));
+  if (!b?.ok) throw new Error(b?.description ?? `Telegram recusou (${res.status})`);
+  return fileIdOf(b.result, field);
+}
+async function cacheFlow(flowId, budget = 4, force = false) {
+  const out = { enviadas: 0, ja_estavam: 0, falhas: [], sem_permissao: [] };
+  const { data: f } = await db.from("bot_flows").select("settings").eq("id", flowId).maybeSingle();
+  const groupId = f?.settings?.notify_group_id;
+  if (!groupId) return out;
+  const media = await flowMedia(flowId);
+  const { data: bots } = await db.from("bots").select("*").eq("default_flow_id", flowId).not("token_secret_id", "is", null);
+  for (const bot of bots ?? []) {
+    const chat = await chatFor(bot, groupId);
+    if (!chat) {
+      out.sem_permissao.push(bot.username ? `@${bot.username}` : bot.name);
+      continue;
+    }
+    const token2 = await botToken(bot);
+    const key = token2.split(":")[0];
+    const have = await cachedIds(key, media.map((m) => m.url));
+    for (const m of media) {
+      if (have.has(m.url)) {
+        out.ja_estavam++;
+        continue;
+      }
+      if (out.enviadas >= budget) break;
+      if (!force) {
+        const { data: ok2 } = await db.rpc("rate_ok", { _key: `cache:${key}:${m.url}`.slice(0, 200), _max: 1, _secs: 21600 });
+        if (ok2 === false) continue;
+      }
+      try {
+        await remember(key, m.url, await upload(token2, chat, m));
+        out.enviadas++;
+      } catch (e) {
+        out.falhas.push(`${nameOf(m.url)}: ${e.message}`);
+      }
+    }
+  }
+  return out;
+}
+async function runMediaCache() {
+  const { data: flows } = await db.from("bot_flows").select("id,settings").not("settings->>notify_group_id", "is", null).limit(50);
+  let budget = 4, sent = 0;
+  for (const f of flows ?? []) {
+    if (budget <= 0) break;
+    const r = await cacheFlow(f.id, budget).catch(() => null);
+    if (r) {
+      sent += r.enviadas;
+      budget -= r.enviadas;
+    }
+  }
+  return sent;
+}
+
+// supabase/functions/telegram/admin.ts
+var UPDATES = ["message", "callback_query", "my_chat_member", "chat_member"];
+async function canManage(auth2, ws) {
+  const { data, error } = await asUser(auth2).rpc("is_manager", { _ws: ws });
+  if (error || data !== true) throw new Error("S\xF3 quem administra o espa\xE7o pode fazer isso.");
+}
+async function setWebhook(bot, token2) {
+  await tg(token2, "setWebhook", {
+    url: `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`,
+    secret_token: await webhookSecret(bot.id),
+    allowed_updates: UPDATES,
+    drop_pending_updates: true
+  });
+  await db.from("bots").update({ webhook_set_at: (/* @__PURE__ */ new Date()).toISOString(), status: "ativo", last_error: null }).eq("id", bot.id);
+}
+var TOKEN_RE = /^\d+:[\w-]{20,}$/;
+async function notTaken(me, ws, selfId) {
+  let q = db.from("bots").select("id,name,workspace_id").eq("telegram_bot_id", me.id);
+  if (selfId) q = q.neq("id", selfId);
+  const { data: other } = await q.limit(1).maybeSingle();
+  if (!other) return;
+  if (other.workspace_id === ws) throw new Error(`Esse token \xE9 do @${me.username}, que j\xE1 est\xE1 cadastrado aqui como "${other.name}". Para vender com ele, abra esse rob\xF4 em Meus rob\xF4s \u203A Editar \u203A "Vender pelo Superflow". Para um rob\xF4 novo, crie outro bot no @BotFather.`);
+  throw new Error(`O @${me.username} j\xE1 est\xE1 ligado a outro espa\xE7o do Superflow. Use um bot novo do @BotFather.`);
+}
+async function createBot(auth2, b) {
+  const token2 = String(b.token ?? "").trim();
+  if (!TOKEN_RE.test(token2)) throw new Error("Esse n\xE3o parece um token do BotFather (formato 123456:ABC...).");
+  const me = await tg(token2, "getMe").catch(() => {
+    throw new Error("O Telegram recusou esse token. Copie de novo do @BotFather.");
+  });
+  await notTaken(me, b.workspace_id, null);
+  const { data: row, error } = await asUser(auth2).from("bots").insert({
+    workspace_id: b.workspace_id,
+    business_id: b.business_id ?? null,
+    name: String(b.name ?? "").trim() || me.first_name || me.username,
+    default_flow_id: b.default_flow_id || null,
+    gateway_id: b.gateway_id || null,
+    mode: "registro"
+  }).select("*").single();
+  if (error) throw new Error(error.message);
+  try {
+    await saveBotToken(auth2, { bot_id: row.id, token: token2 });
+  } catch (e) {
+    await db.from("bots").delete().eq("id", row.id);
+    throw e;
+  }
+  const fresh = b.mode === "ativo" ? await loadBot(row.id) : null;
+  if (fresh) await setMode(fresh, "ativo");
+  return { id: row.id, username: me.username, mode: b.mode === "ativo" ? "ativo" : "registro" };
+}
+async function saveBotToken(auth2, b) {
+  const bot = await loadBot(b.bot_id);
+  if (!bot) throw new Error("Rob\xF4 n\xE3o encontrado.");
+  const token2 = String(b.token ?? "").trim();
+  if (!TOKEN_RE.test(token2)) throw new Error("Esse n\xE3o parece um token do BotFather (formato 123456:ABC...).");
+  const me = await tg(token2, "getMe").catch(() => {
+    throw new Error("O Telegram recusou esse token. Copie de novo do @BotFather.");
+  });
+  await notTaken(me, bot.workspace_id, bot.id);
+  const { error } = await asUser(auth2).rpc("tg_store_secret", { _kind: "bot_token", _id: bot.id, _value: token2 });
+  if (error) throw new Error(error.message);
+  const { error: upErr } = await db.from("bots").update({ username: me.username, telegram_bot_id: me.id, name: bot.name || me.first_name }).eq("id", bot.id);
+  if (upErr) throw new Error(upErr.message);
+  if (bot.mode === "ativo") await setWebhook({ ...bot }, token2);
+  return { username: me.username, mode: bot.mode ?? "registro" };
+}
+var ourUrl = (bot) => `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`;
+var hostOf = (url) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+};
+async function setMode(bot, mode) {
+  if (mode !== "ativo" && mode !== "registro") throw new Error("Modo inv\xE1lido.");
+  await db.from("bots").update({ mode }).eq("id", bot.id);
+  const token2 = bot.token_secret_id ? await botToken(bot) : null;
+  if (!token2) return { mode };
+  if (mode === "ativo") {
+    await setWebhook(bot, token2);
+    return { mode };
+  }
+  const info = await tg(token2, "getWebhookInfo");
+  if (info.url === ourUrl(bot)) await tg(token2, "deleteWebhook", { drop_pending_updates: false });
+  await db.from("bots").update({ webhook_set_at: null, status: "inativo" }).eq("id", bot.id);
+  return { mode, released: info.url === ourUrl(bot) };
+}
+async function deleteBot(bot) {
+  if (bot.token_secret_id) await setMode(bot, "registro").catch((e) => console.error("remover rob\xF4", e.message));
+  await db.from("bot_flows").update({ bot_id: null }).eq("bot_id", bot.id);
+  const { error } = await db.from("bots").delete().eq("id", bot.id);
+  if (error) throw new Error(error.message);
+  return { ok: true };
+}
+async function botStatus(bot) {
+  const token2 = await botToken(bot);
+  const info = await tg(token2, "getWebhookInfo");
+  const connected = info.url === ourUrl(bot);
+  return {
+    connected,
+    pending: info.pending_update_count ?? 0,
+    mode: bot.mode ?? "registro",
+    // Onde o robô está ligado hoje (só o endereço do site, sem o resto do link).
+    elsewhere: !connected && info.url ? hostOf(info.url) : null,
+    last_error: info.last_error_message ?? null,
+    last_error_at: info.last_error_date ? new Date(info.last_error_date * 1e3).toISOString() : null
+  };
+}
+async function refreshGroups(bot) {
+  const token2 = await botToken(bot);
+  const { data: groups } = await db.from("vip_groups").select("id,chat_id").eq("bot_id", bot.id);
+  let ok2 = 0;
+  for (const g of groups ?? []) {
+    try {
+      const m = await tg(token2, "getChatMember", { chat_id: g.chat_id, user_id: bot.telegram_bot_id });
+      const admin = m.status === "administrator";
+      const { data: chat } = await db.from("vip_groups").select("kind").eq("id", g.id).maybeSingle();
+      await db.from("vip_groups").update({
+        bot_is_admin: admin,
+        can_invite: admin && !!m.can_invite_users,
+        can_ban: admin && !!m.can_restrict_members,
+        can_post: admin && (chat?.kind !== "canal" || !!m.can_post_messages),
+        updated_at: (/* @__PURE__ */ new Date()).toISOString()
+      }).eq("id", g.id);
+      if (admin) ok2++;
+    } catch {
+      await db.from("vip_groups").update({ bot_is_admin: false, can_invite: false, can_ban: false, can_post: false }).eq("id", g.id);
+    }
+  }
+  return { total: groups?.length ?? 0, admin: ok2 };
+}
+async function saveGatewayKeys(auth2, b) {
+  const gw = await loadGateway(b.gateway_id);
+  if (!gw) throw new Error("Gateway n\xE3o encontrado.");
+  const user = asUser(auth2);
+  const key = gw.provider === "syncpay" ? b.client_id || b.client_secret ? JSON.stringify({ client_id: String(b.client_id ?? "").trim(), client_secret: String(b.client_secret ?? "").trim() }) : null : b.api_key;
+  if (gw.provider === "syncpay" && key && (!b.client_id?.trim() || !b.client_secret?.trim())) throw new Error("Cole o Client ID e o Client Secret juntos.");
+  for (const [kind2, value] of [["gateway_key", key], ["gateway_webhook", b.hmac]]) {
+    if (!value || !String(value).trim()) continue;
+    const { error } = await user.rpc("tg_store_secret", { _kind: kind2, _id: gw.id, _value: String(value).trim() });
+    if (error) throw new Error(error.message);
+  }
+  return { webhook_url: `${SUPABASE_URL}/functions/v1/telegram/pay/${gw.id}` };
+}
+async function testGateway(b) {
+  const gw = await loadGateway(b.gateway_id);
+  if (!gw) throw new Error("Gateway n\xE3o encontrado.");
+  return await test(gw);
+}
+async function saveTrackingKeys(auth2, b) {
+  const user = asUser(auth2);
+  let saved = 0;
+  for (const [kind2, value] of [["meta_token", b.meta_token], ["tiktok_token", b.tiktok_token], ["utmify_token", b.utmify_token]]) {
+    if (!value || !String(value).trim()) continue;
+    const { error } = await user.rpc("tg_store_secret", { _kind: kind2, _id: b.profile_id, _value: String(value).trim() });
+    if (error) throw new Error(error.message);
+    saved++;
+  }
+  return { saved };
+}
+async function ownerOf(b) {
+  if (b.bot_id) return (await loadBot(b.bot_id))?.workspace_id ?? null;
+  if (b.gateway_id) return (await loadGateway(b.gateway_id))?.workspace_id ?? null;
+  const [table, id] = b.profile_id ? ["tracking_profiles", b.profile_id] : b.webhook_id ? ["outgoing_webhooks", b.webhook_id] : b.flow_id ? ["bot_flows", b.flow_id] : [null, null];
+  if (!table) return null;
+  const { data } = await db.from(table).select("workspace_id").eq("id", id).maybeSingle();
+  return data?.workspace_id ?? null;
+}
+async function sendToLead(auth2, b) {
+  const { data: lead } = await db.from("bot_leads").select("id,workspace_id,bot_id,chat_id").eq("id", b.lead_id).maybeSingle();
+  if (!lead) throw new Error("Lead n\xE3o encontrado.");
+  const { data: lvl } = await asUser(auth2).rpc("member_level", { _ws: lead.workspace_id, _module: "telegram" });
+  if (Number(lvl) < 2) throw new Error("Voc\xEA n\xE3o tem permiss\xE3o para mandar mensagens.");
+  const text = String(b.text ?? "").trim().slice(0, 4e3);
+  if (!text) throw new Error("Escreva a mensagem.");
+  const bot = await loadBot(lead.bot_id);
+  if (!bot) throw new Error("Rob\xF4 n\xE3o encontrado.");
+  try {
+    await tg(await botToken(bot), "sendMessage", { chat_id: lead.chat_id, text });
+  } catch (e) {
+    const m = e.message;
+    if (/blocked|deactivated/i.test(m)) {
+      await db.from("bot_leads").update({ is_blocked: true }).eq("id", lead.id);
+      throw new Error("Esse lead bloqueou o rob\xF4.");
+    }
+    throw e;
+  }
+  await logMessage(lead.workspace_id, lead.id, "out", text, "painel");
+  return { ok: true };
+}
+async function handleAdmin(req) {
+  const auth2 = req.headers.get("authorization") ?? "";
+  const json = (b2, status = 200) => new Response(JSON.stringify(b2), { status, headers: { "Content-Type": "application/json", ...corsFor(req) } });
+  const { data: who } = await asUser(auth2).auth.getUser();
+  if (!who?.user) return json({ error: "Fa\xE7a login de novo." }, 401);
+  const { data: okRate } = await db.rpc("rate_ok", { _key: `admin:${who.user.id}`, _max: 60, _secs: 60 });
+  if (okRate === false) return json({ error: "Muitas a\xE7\xF5es seguidas. Espere um minuto e tente de novo." }, 429);
+  const b = await req.json().catch(() => ({}));
+  try {
+    if (b.action === "send_message") return json(await sendToLead(auth2, b));
+    const ws = b.action === "create_bot" ? String(b.workspace_id ?? "") : await ownerOf(b);
+    if (!ws) throw new Error("Cadastro n\xE3o encontrado.");
+    await canManage(auth2, ws);
+    if (b.action === "create_bot") return json(await createBot(auth2, b));
+    if (b.action === "save_tracking_keys") return json(await saveTrackingKeys(auth2, b));
+    if (b.action === "test_webhook") return json(await testWebhook(b.webhook_id));
+    if (b.action === "cache_media") return json(await cacheFlow(String(b.flow_id), 12, true));
+    const target = b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id);
+    if (b.action === "save_bot_token") return json(await saveBotToken(auth2, b));
+    if (b.action === "set_mode") return json(await setMode(target, String(b.mode)));
+    if (b.action === "reset_webhook") {
+      if (target.mode !== "ativo") throw new Error('Esse rob\xF4 est\xE1 como "S\xF3 registro". Mude para "Vender pelo Superflow" antes de reconectar.');
+      await setWebhook(target, await botToken(target));
+      return json({ ok: true });
+    }
+    if (b.action === "bot_status") return json(await botStatus(target));
+    if (b.action === "delete_bot") return json(await deleteBot(target));
+    if (b.action === "refresh_groups") return json(await refreshGroups(target));
+    if (b.action === "save_gateway_keys") return json(await saveGatewayKeys(auth2, b));
+    if (b.action === "test_gateway") return json(await testGateway(b));
+    throw new Error("A\xE7\xE3o desconhecida.");
+  } catch (e) {
+    return json({ error: publicMessage(e) }, 400);
+  }
+}
+var EXTRA = (Deno.env.get("ALLOWED_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+function allowedOrigin(origin) {
+  if (!origin) return null;
+  if (EXTRA.includes(origin)) return origin;
+  if (/^https:\/\/superflowbyclaude(-[a-z0-9-]+)?\.vercel\.app$/.test(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return null;
+}
+function corsFor(req) {
+  const o = allowedOrigin(req.headers.get("origin"));
+  return {
+    ...o ? { "Access-Control-Allow-Origin": o } : {},
+    Vary: "Origin",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS"
+  };
+}
+var INTERNAL = /violates|relation |column |syntax error|duplicate key|permission denied for|function .* does not exist|null value in|invalid input syntax|JWT|PGRST/i;
+function publicMessage(e) {
+  const m = e?.message ?? "Erro";
+  if (INTERNAL.test(m)) {
+    console.error("interno", m);
+    return "N\xE3o consegui concluir agora. Tente de novo em instantes.";
+  }
+  return m;
+}
+
+// supabase/functions/telegram/plans.ts
+var COLS = "id,name,description,price,access_days,gateway_id,business_id,role,delivery";
+async function offersOf(bot, roles = ["plano"]) {
+  return await cached(`offers:${bot.default_flow_id ?? bot.id}:${roles.join(",")}`, 15e3, async () => {
+    let q = db.from("offers").select(COLS).eq("active", true).in("role", roles);
+    q = bot.default_flow_id ? q.eq("flow_id", bot.default_flow_id) : q.eq("bot_id", bot.id);
+    const { data } = await q.order("position").order("price");
+    return data ?? [];
+  });
+}
+async function offerById(id) {
+  if (!id) return null;
+  const { data } = await db.from("offers").select(COLS).eq("id", id).maybeSingle();
+  return data ?? null;
+}
+var period = (d) => d == null ? "vital\xEDcio" : d === 1 ? "1 dia" : `${d} dias`;
+var discounted = (price, pct) => pct > 0 ? Math.max(0.01, Math.round(price * (100 - pct)) / 100) : Number(price);
+var clampPct = (n) => Math.min(90, Math.max(0, Number(n ?? 0) || 0));
+async function sendPlans(bot, flow, token2, chatId, intro, opts = {}) {
+  const offers = opts.offers ?? await offersOf(bot);
+  if (!offers.length) {
+    const r2 = await tg(token2, "sendMessage", { chat_id: chatId, text: `${intro}
+
+(Nenhum plano dispon\xEDvel no momento.)`, parse_mode: "HTML" });
+    opts.sent?.(r2.message_id);
+    return intro;
+  }
+  const pct = clampPct(opts.pct);
+  const cb = opts.cb ?? ((_i, o) => `buy:${o.id}`);
+  const lines = offers.map((o) => {
+    const now = discounted(o.price, pct);
+    const was = pct ? `<s>${brl(o.price)}</s> ` : "";
+    return `\u2022 <b>${esc(o.name)}</b> \u2014 ${was}${brl(now)} (${period(o.access_days)})${o.description ? `
+  ${esc(o.description)}` : ""}`;
+  });
+  const text = `${intro}
+
+${lines.join("\n")}`;
+  const r = await tg(token2, "sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: [
+      ...offers.map((o, i) => [paint({ text: `${o.name} \xB7 ${brl(discounted(o.price, pct))}`, callback_data: cb(i, o) }, flow?.settings.button_colors?.plan?.[o.id] ?? colorOf(flow, "plans"))]),
+      ...opts.extra ?? []
+    ] }
+  });
+  opts.sent?.(r.message_id);
+  return text;
+}
+
+// supabase/functions/telegram/steps.ts
+async function stepsOf(flowId, kind2) {
+  if (!flowId) return [];
+  return await cached(`steps:${flowId}:${kind2}`, 15e3, async () => {
+    const { data } = await db.from("flow_steps").select("*").eq("flow_id", flowId).eq("kind", kind2).eq("enabled", true).order("position").order("created_at");
+    return data ?? [];
+  });
+}
+async function stepById(id) {
+  const { data } = await db.from("flow_steps").select("*").eq("id", id).maybeSingle();
+  return data ?? null;
+}
+var later2 = (min) => new Date(Date.now() + min * 6e4).toISOString();
+async function enqueue(rows) {
+  for (const r of rows) await db.from("step_sends").insert(r);
+}
+async function scheduleDownsells(bot, leadId) {
+  const steps = await stepsOf(bot.default_flow_id, "downsell");
+  await enqueue(steps.map((s) => ({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, due_at: later2(s.delay_min) })));
+}
+async function scheduleUpsell(p, afterStep) {
+  if (!p.bot_id || !p.lead_id || !["inicial", "downsell", "upsell"].includes(p.kind ?? "inicial")) return;
+  const bot = await loadBot(p.bot_id);
+  const steps = await stepsOf(bot?.default_flow_id, "upsell");
+  const ref = afterStep ?? (p.kind === "upsell" ? p.step_id : null);
+  const idx = ref ? steps.findIndex((s) => s.id === ref) + 1 : 0;
+  const next = steps[idx];
+  if (!next || ref && idx === 0) return;
+  await enqueue([{ workspace_id: p.workspace_id, step_id: next.id, lead_id: p.lead_id, bot_id: p.bot_id, payment_id: p.id || null, due_at: later2(next.delay_min) }]);
+}
+async function leadOf(id) {
+  const { data } = await db.from("bot_leads").select("id,workspace_id,first_name,chat_id,is_blocked,total_spent").eq("id", id).maybeSingle();
+  return data;
+}
+async function deleteLater(botId, chatId, ids, s) {
+  const h = Math.min(47.9, Math.max(0, Number(s.options?.delete_hours ?? 0)));
+  if (h > 0 && ids.length) await db.from("tg_scheduled_deletes").insert({ bot_id: botId, chat_id: chatId, message_ids: ids, due_at: new Date(Date.now() + h * 36e5).toISOString() });
+}
+async function sendDownsell(bot, flow, token2, lead, s) {
+  const ids = [];
+  if (s.media?.length) ids.push(...await sendMedia(token2, lead.chat_id, s.media).catch((e) => {
+    console.error("m\xEDdia", e.message);
+    return [];
+  }));
+  const intro = fill(s.message || "Ainda d\xE1 tempo! Liberei um desconto especial para voc\xEA:", { nome: esc(lead.first_name ?? "") });
+  const text = await sendPlans(bot, flow, token2, lead.chat_id, intro, { pct: clampPct(s.discount), cb: (i) => `dwn:${s.id}:${i}`, sent: (id) => ids.push(id) });
+  await deleteLater(bot.id, lead.chat_id, ids, s);
+  return text;
+}
+async function sendUpsell(botId, flow, token2, lead, s) {
+  const offer = await offerById(s.offer_id);
+  if (!offer) return null;
+  const ids = [];
+  if (s.media?.length) ids.push(...await sendMedia(token2, lead.chat_id, s.media).catch((e) => {
+    console.error("m\xEDdia", e.message);
+    return [];
+  }));
+  const price = discounted(offer.price, clampPct(s.discount));
+  const text = fill(s.message || "Quer turbinar seu acesso? <b>{produto}</b> por apenas {valor}:", { nome: esc(lead.first_name ?? ""), produto: esc(offer.name), valor: brl(price) });
+  const kb = [[paint({ text: s.options.accept_text || `\u2705 Quero (${brl(price)})`, callback_data: `up:${s.id}:y` }, flow ? colorOf(flow, "accept") : null)]];
+  if (!s.options.hide_decline) kb.push([paint({ text: s.options.decline_text || "N\xE3o, obrigado", callback_data: `up:${s.id}:n` }, flow ? colorOf(flow, "decline") : null)]);
+  const r = await tg(token2, "sendMessage", { chat_id: lead.chat_id, text, parse_mode: "HTML", reply_markup: { inline_keyboard: kb } });
+  await deleteLater(botId, lead.chat_id, [...ids, r.message_id], s);
+  return text;
+}
+async function boughtSince(leadId, since2) {
+  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId).eq("status", "pago").gte("created_at", since2);
+  return (count ?? 0) > 0;
+}
+async function hasPix(leadId) {
+  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId);
+  return (count ?? 0) > 0;
+}
+async function runQueue() {
+  const { data: due } = await db.from("step_sends").select("id").eq("status", "agendado").lte("due_at", (/* @__PURE__ */ new Date()).toISOString()).order("due_at").limit(100);
+  if (!due?.length) return 0;
+  const { data } = await db.from("step_sends").update({ status: "enviando" }).in("id", due.map((d) => d.id)).eq("status", "agendado").select("*");
+  let sent = 0;
+  for (const row of data ?? []) {
+    let status = "enviado";
+    try {
+      const [s, lead, bot] = await Promise.all([stepById(row.step_id), leadOf(row.lead_id), loadBot(row.bot_id)]);
+      if (!s || !lead || !bot || lead.is_blocked) status = "pulado";
+      else if (s.kind === "downsell" && (await boughtSince(lead.id, row.created_at) || s.options.only_pix && !await hasPix(lead.id))) status = "pulado";
+      else {
+        const token2 = await botToken(bot);
+        const text = s.kind === "downsell" ? await sendDownsell(bot, await loadFlow(bot), token2, lead, s) : await sendUpsell(bot.id, await loadFlow(bot), token2, lead, s);
+        if (text) {
+          await logMessage(lead.workspace_id, lead.id, "out", text, s.kind);
+          sent++;
+        } else status = "pulado";
+      }
+    } catch (e) {
+      status = "erro";
+      console.error("fila", e.message);
+      if (/blocked|deactivated/i.test(e.message)) await db.from("bot_leads").update({ is_blocked: true }).eq("id", row.lead_id);
+    }
+    await db.from("step_sends").update({ status, sent_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", row.id);
+  }
+  return sent;
+}
+async function markAnswer(stepId, leadId, status) {
+  const { data } = await db.from("step_sends").select("id,payment_id").eq("step_id", stepId).eq("lead_id", leadId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (data) await db.from("step_sends").update({ status }).eq("id", data.id);
+  return data;
+}
+async function bumpOf(flowId, stage = "inicial") {
+  const all = (await stepsOf(flowId, "bump")).filter((x) => x.offer_id);
+  const stageOf = (x) => x.options?.stage || "inicial";
+  const s = all.find((x) => stageOf(x) === stage) ?? (stage !== "inicial" ? all.find((x) => stageOf(x) === "inicial" && x.options?.all_stages) : void 0);
+  if (!s) return null;
+  const offer = await offerById(s.offer_id);
+  return offer ? { step: s, offer } : null;
+}
+async function runPreview(bot, flow, token2, chatId, leadId, firstName, s) {
+  const { error } = await db.from("step_sends").insert({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, status: "enviado", sent_at: (/* @__PURE__ */ new Date()).toISOString() });
+  if (error) return "Voc\xEA j\xE1 viu a pr\xE9via \u{1F609}";
+  const ids = [];
+  for (const m of (s.media ?? []).slice(0, 4)) {
+    const method = m.type === "video" ? "sendVideo" : m.type === "audio" ? "sendAudio" : "sendPhoto";
+    const field = m.type === "video" ? "video" : m.type === "audio" ? "audio" : "photo";
+    const r = await tg(token2, method, { chat_id: chatId, [field]: m.url, protect_content: true }).catch(() => null);
+    if (r) ids.push(r.message_id);
+  }
+  const secs = Math.min(60, Math.max(3, Number(s.options.seconds ?? 15)));
+  const finish2 = (async () => {
+    await new Promise((r) => setTimeout(r, secs * 1e3));
+    for (const id of ids) await tg(token2, "deleteMessage", { chat_id: chatId, message_id: id }).catch(() => {
+    });
+    const intro = fill(s.message || "A pr\xE9via acabou \u{1F440} Quer ver tudo? Escolha seu plano:", { nome: esc(firstName) });
+    const text = await sendPlans(bot, flow, token2, chatId, intro);
+    await logMessage(bot.workspace_id, leadId, "out", text, "previa");
+  })();
+  const rt = globalThis.EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(finish2);
+  else await finish2;
+  return `A pr\xE9via some em ${secs} segundos`;
+}
+
+// supabase/functions/telegram/tracking.ts
+var META = { start: "Lead", pix: "InitiateCheckout", paid: "Purchase" };
+var TIKTOK = { start: "Contact", pix: "InitiateCheckout", paid: "CompletePayment" };
+async function sha(v) {
+  const s = String(v ?? "").trim().toLowerCase();
+  if (!s) return void 0;
+  const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+var utc = (iso) => iso ? new Date(iso).toISOString().slice(0, 19).replace("T", " ") : null;
+async function profileOf(bot) {
+  if (!bot.default_flow_id) return null;
+  const { data: f } = await db.from("bot_flows").select("tracking_profile_id").eq("id", bot.default_flow_id).maybeSingle();
+  if (!f?.tracking_profile_id) return null;
+  const { data } = await db.from("tracking_profiles").select("*").eq("id", f.tracking_profile_id).eq("active", true).maybeSingle();
+  return data;
+}
+async function leadData(leadId) {
+  if (!leadId) return { lead: null, click: null };
+  const { data: lead } = await db.from("bot_leads").select("id,telegram_user_id,first_name,last_name,username,click_id,start_param").eq("id", leadId).maybeSingle();
+  const { data: click2 } = lead?.click_id ? await db.from("tracking_clicks").select("params,ip,user_agent,created_at").eq("id", lead.click_id).maybeSingle() : { data: null };
+  return { lead, click: click2 };
+}
+async function paymentData(id) {
+  if (!id) return null;
+  const { data } = await db.from("payments").select("id,amount,fee,status,created_at,paid_at,offer_id,offers(name)").eq("id", id).maybeSingle();
+  return data;
+}
+async function reserve(ws, profile, platform, kind2, key, leadId, paymentId) {
+  const { data, error } = await db.from("tracking_events").insert({ workspace_id: ws, profile_id: profile, platform, event: kind2, event_key: `${kind2}:${key}`, lead_id: leadId, payment_id: paymentId }).select("id").maybeSingle();
+  return error ? null : data?.id;
+}
+async function finish(id, ok2, response) {
+  await db.from("tracking_events").update({ status: ok2 ? "ok" : "erro", response: response.slice(0, 500) }).eq("id", id);
+}
+async function post2(url, body, headers = {}) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+  const text = await r.text();
+  return { ok: r.ok, status: r.status, text };
+}
+async function sendMeta(tp, token2, kind2, eventId, d) {
+  const p = d.click?.params ?? {};
+  const clickMs = d.click?.created_at ? new Date(d.click.created_at).getTime() : Date.now();
+  const user = {
+    external_id: [await sha(String(d.lead?.telegram_user_id ?? ""))].filter(Boolean),
+    fn: [await sha(d.lead?.first_name)].filter(Boolean),
+    ln: [await sha(d.lead?.last_name)].filter(Boolean),
+    client_ip_address: d.click?.ip || void 0,
+    client_user_agent: d.click?.user_agent || void 0,
+    fbc: p.fbc || (p.fbclid ? `fb.1.${clickMs}.${p.fbclid}` : void 0),
+    fbp: p.fbp || void 0
+  };
+  const ev = {
+    event_name: META[kind2],
+    event_time: Math.floor(Date.now() / 1e3),
+    event_id: eventId,
+    action_source: user.client_user_agent ? "website" : "chat",
+    event_source_url: p.page || void 0,
+    user_data: user
+  };
+  if (d.pay) ev.custom_data = { currency: "BRL", value: Number(d.pay.amount), content_name: d.pay.offers?.name ?? void 0, content_ids: d.pay.offer_id ? [d.pay.offer_id] : void 0, order_id: d.pay.id };
+  const r = await post2(`https://graph.facebook.com/v21.0/${encodeURIComponent(tp.meta_pixel_id)}/events`, { data: [ev], access_token: token2, ...tp.meta_test_code ? { test_event_code: tp.meta_test_code } : {} });
+  return { ok: r.ok, text: `${r.status} ${r.text}` };
+}
+async function sendTikTok(tp, token2, kind2, eventId, d) {
+  const p = d.click?.params ?? {};
+  const ev = {
+    event: TIKTOK[kind2],
+    event_time: Math.floor(Date.now() / 1e3),
+    event_id: eventId,
+    user: { external_id: await sha(String(d.lead?.telegram_user_id ?? "")), ttclid: p.ttclid || void 0, ttp: p.ttp || void 0, ip: d.click?.ip || void 0, user_agent: d.click?.user_agent || void 0 },
+    ...p.page ? { page: { url: p.page } } : {}
+  };
+  if (d.pay) ev.properties = { currency: "BRL", value: Number(d.pay.amount), content_type: "product", contents: [{ content_id: d.pay.offer_id ?? d.pay.id, content_name: d.pay.offers?.name ?? "Produto", price: Number(d.pay.amount), quantity: 1 }] };
+  const r = await post2("https://business-api.tiktok.com/open_api/v1.3/event/track/", { event_source: "web", event_source_id: tp.tiktok_pixel_id, data: [ev] }, { "Access-Token": token2 });
+  let code = -1;
+  try {
+    code = JSON.parse(r.text)?.code ?? -1;
+  } catch {
+  }
+  return { ok: r.ok && code === 0, text: `${r.status} ${r.text}` };
+}
+async function sendUtmify(token2, kind2, d) {
+  const p = d.click?.params ?? {};
+  const pay = d.pay;
+  const cents = Math.round(Number(pay.amount) * 100), fee = Math.round(Number(pay.fee ?? 0) * 100);
+  const name = [d.lead?.first_name, d.lead?.last_name].filter(Boolean).join(" ") || d.lead?.username || "Cliente Telegram";
+  const body = {
+    orderId: pay.id,
+    platform: "Superflow",
+    paymentMethod: "pix",
+    status: kind2 === "paid" ? "paid" : "waiting_payment",
+    createdAt: utc(pay.created_at),
+    approvedDate: kind2 === "paid" ? utc(pay.paid_at ?? (/* @__PURE__ */ new Date()).toISOString()) : null,
+    refundedAt: null,
+    // O Telegram não informa e-mail: usamos um endereço técnico com o id do usuário (domínio reservado, nunca recebe e-mail).
+    customer: { name, email: `tg${d.lead?.telegram_user_id ?? "0"}@telegram.invalid`, phone: null, document: null, country: "BR", ip: d.click?.ip || void 0 },
+    products: [{ id: pay.offer_id ?? pay.id, name: pay.offers?.name ?? "Produto", planId: null, planName: null, quantity: 1, priceInCents: cents }],
+    trackingParameters: { src: p.src ?? null, sck: p.sck ?? null, utm_source: p.utm_source ?? null, utm_campaign: p.utm_campaign ?? null, utm_medium: p.utm_medium ?? null, utm_content: p.utm_content ?? null, utm_term: p.utm_term ?? null },
+    commission: { totalPriceInCents: cents, gatewayFeeInCents: fee, userCommissionInCents: Math.max(0, cents - fee), currency: "BRL" }
+  };
+  const r = await post2("https://api.utmify.com.br/api-credentials/orders", body, { "x-api-token": token2 });
+  return { ok: r.ok, text: `${r.status} ${r.text}` };
+}
+async function run(kind2, c) {
+  const tp = await profileOf(c.bot);
+  if (!tp || tp.events?.[kind2] === false) return;
+  const [ld, pay] = await Promise.all([leadData(c.leadId), paymentData(c.payment?.id)]);
+  const d = { ...ld, pay };
+  const key = kind2 === "start" ? c.leadId ?? "" : c.payment?.id ?? "";
+  if (!key) return;
+  const eventId = `${kind2}_${key}`;
+  const jobs = [];
+  if (tp.meta_pixel_id && tp.meta_token_secret_id) jobs.push({ platform: "meta", go: async () => sendMeta(tp, await readSecret(tp.meta_token_secret_id), kind2, eventId, d) });
+  if (tp.tiktok_pixel_id && tp.tiktok_token_secret_id) jobs.push({ platform: "tiktok", go: async () => sendTikTok(tp, await readSecret(tp.tiktok_token_secret_id), kind2, eventId, d) });
+  if (tp.utmify_token_secret_id && kind2 !== "start" && pay) jobs.push({ platform: "utmify", go: async () => sendUtmify(await readSecret(tp.utmify_token_secret_id), kind2, d) });
+  await Promise.all(jobs.map(async (j) => {
+    const id = await reserve(c.bot.workspace_id, tp.id, j.platform, kind2, key, c.leadId, c.payment?.id ?? null);
+    if (!id) return;
+    try {
+      const r = await j.go();
+      await finish(id, r.ok, r.text);
+    } catch (e) {
+      await finish(id, false, e.message);
+    }
+  }));
+}
+async function track(kind2, c) {
+  const work = run(kind2, c).catch((e) => console.error("rastreio", e.message));
+  const rt = globalThis.EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(work);
+  else await work;
+}
+async function attachOrigin(ws, leadId, param) {
+  if (!param) return;
+  if (/^c[0-9a-f]{32}$/.test(param)) {
+    const h = param.slice(1);
+    const id = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+    const { data: click2 } = await db.from("tracking_clicks").select("id,link_id").eq("id", id).eq("workspace_id", ws).maybeSingle();
+    if (click2) await db.from("bot_leads").update({ click_id: click2.id, link_id: click2.link_id }).eq("id", leadId).is("click_id", null);
+    return;
+  }
+  const { data: link } = await db.from("tracking_links").select("id").eq("slug", param).eq("workspace_id", ws).maybeSingle();
+  if (link) await db.from("bot_leads").update({ link_id: link.id }).eq("id", leadId).is("link_id", null);
+}
+
+// supabase/functions/telegram/alerts.ts
+async function alert(bot, what, detail = "") {
+  try {
+    const flow = await loadFlow(bot);
+    const gid = flow?.settings.alert_group_id;
+    if (!gid) return;
+    const { data: ok2 } = await db.rpc("rate_ok", { _key: `alert:${bot.id}:${what}:${detail.slice(0, 80)}`, _max: 1, _secs: 900 });
+    if (ok2 === false) return;
+    const { data: grp } = await db.from("vip_groups").select("chat_id").eq("id", gid).maybeSingle();
+    if (!grp) return;
+    const text = `\u26A0\uFE0F <b>Alerta \xB7 @${esc(bot.username ?? bot.name)}</b>
+${esc(what)}${detail ? `
+<code>${esc(detail.slice(0, 500))}</code>` : ""}`;
+    await tg(await botToken(bot), "sendMessage", { chat_id: grp.chat_id, text, parse_mode: "HTML" });
+  } catch (e) {
+    console.error("alerta", e.message);
+  }
+}
+
+// supabase/functions/telegram/pix.ts
+var DEFAULT_PIX = "\u{1F4B8} <b>{plano}</b> \u2014 {valor}\n\nCopie o c\xF3digo abaixo e pague no app do seu banco (PIX copia e cola):";
+var NAMES = ["Lucas", "Ana", "Pedro", "Julia", "Rafael", "Bruna", "Gabriel", "Camila", "Mateus", "Larissa", "Felipe", "Beatriz"];
+async function socialProof(flow, token2, chatId, label) {
+  const sp = flow?.settings.social_proof;
+  const list = (sp?.messages ?? []).map((m) => m.trim()).filter(Boolean);
+  if (!sp?.enabled || !list.length) return;
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: fill(pick(list), { nome: pick(NAMES), plano: esc(label) }) }).catch(() => {
+  });
+}
+async function sendPix(bot, flow, token2, chatId, p, label, firstName) {
+  const s = flow?.settings ?? {};
+  const buttons = { inline_keyboard: [[paint({ text: "\u2705 J\xE1 paguei", callback_data: `check:${p.id}` }, colorOf(flow, "pay"))]] };
+  if (s.pix_media?.length) await sendMedia(token2, chatId, s.pix_media).catch((e) => console.error("m\xEDdia pix", e.message));
+  const head = fill(s.pix_text || DEFAULT_PIX, { nome: esc(firstName), plano: esc(label), valor: brl(p.amount) });
+  const tail = "Assim que o pagamento cair, eu libero seu acesso aqui. Se demorar, toque em <b>J\xE1 paguei</b>.";
+  const showQr = s.pix_show_qr !== false;
+  let text;
+  if (!p.pix_code) {
+    text = `\u{1F4B8} Seu PIX de ${brl(p.amount)} est\xE1 sendo gerado. Toque em <b>J\xE1 paguei</b> depois de pagar, ou em alguns segundos para ver o c\xF3digo.`;
+    await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: buttons, text });
+  } else if (s.pix_layout === "compacto" && showQr) {
+    text = `${head}
+
+<code>${esc(p.pix_code)}</code>`;
+    const ok2 = await sendQr(token2, chatId, p.pix_code, text.slice(0, 1024), { parse_mode: "HTML", reply_markup: buttons }).then(() => true, () => false);
+    if (!ok2) await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: buttons, text: `${text}
+
+${tail}` });
+  } else {
+    if (showQr) await sendQr(token2, chatId, p.pix_code, `PIX de ${brl(p.amount)} \u2014 ${label}`).catch((e) => console.error("qr", e.message));
+    if (s.pix_code_separate) {
+      text = `${head}
+
+${tail}`;
+      await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text });
+      await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: buttons, text: `<code>${esc(p.pix_code)}</code>` });
+    } else {
+      text = `${head}
+
+<code>${esc(p.pix_code)}</code>
+
+${tail}`;
+      await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: buttons, text });
+    }
+  }
+  await logMessage(bot.workspace_id, p.lead_id, "out", text, "pix");
+  await socialProof(flow, token2, chatId, label);
+}
+async function createPix(bot, flow, token2, chatId, leadId, from, o) {
+  const extras = o.extras ?? [];
+  const cents = flow?.settings.price_variation ? parseInt(leadId.replace(/-/g, "").slice(-6), 16) % 9 + 1 : 0;
+  const base2 = o.total != null ? o.total : o.amount + extras.reduce((s, x) => s + Number(x.price), 0);
+  const total = Math.round(base2 * 100 + cents) / 100;
+  const label = [o.offer.name, ...extras.map((x) => x.name)].join(" + ");
+  const since2 = new Date(Date.now() - 20 * 6e4).toISOString();
+  const { data: recent } = await db.from("payments").select("*").eq("lead_id", leadId).eq("offer_id", o.offer.id).eq("kind", o.kind).eq("amount", total).eq("status", "gerado").gte("created_at", since2).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (recent) {
+    await sendPix(bot, flow, token2, chatId, recent, label, from.first_name ?? "");
+    return "Reenviei o seu PIX.";
+  }
+  const list = await candidates(bot.workspace_id, [o.offer.gateway_id, bot.gateway_id]);
+  if (!list.length) return "Pagamento indispon\xEDvel no momento.";
+  const id = crypto.randomUUID();
+  const { gateway: gw, charge, tried } = await chargeWithFallback(list, {
+    amount: total,
+    description: label.slice(0, 255),
+    magicId: id,
+    webhookFor: (g) => `${SUPABASE_URL}/functions/v1/telegram/pay/${g.id}`,
+    payerName: [from.first_name, from.last_name].filter(Boolean).join(" ") || void 0
+  });
+  const { data: p, error } = await db.from("payments").insert({
+    id,
+    workspace_id: bot.workspace_id,
+    bot_id: bot.id,
+    lead_id: leadId,
+    offer_id: o.offer.id,
+    gateway_id: gw.id,
+    kind: o.kind,
+    extra_offer_ids: extras.map((x) => x.id),
+    step_id: o.stepId ?? null,
+    campaign_id: o.campaignId ?? null,
+    external_id: charge.externalId,
+    amount: total,
+    pix_code: charge.code,
+    raw: tried.length ? { gateway: charge.raw, fallback_de: tried } : charge.raw,
+    qr_sent: !!charge.code
+  }).select("*").single();
+  if (error) throw new Error(error.message);
+  if (o.onCreated) await o.onCreated(p).catch((e) => console.error("quadro pix", e.message));
+  await sendPix(bot, flow, token2, chatId, p, label, from.first_name ?? "");
+  await track("pix", { bot, leadId, payment: p, label });
+  return "PIX gerado!";
+}
+
+// supabase/functions/telegram/combo.ts
+var fixedFor = (cfg, n) => (cfg.prices ?? []).find((p) => Number(p.qty) === n && Number(p.price) > 0);
+var comboPct = (cfg, n) => Math.min(90, Math.max(0, ...(cfg.tiers ?? []).filter((t) => n >= Number(t.min)).map((t) => Number(t.pct))));
+function comboPrice(cfg, sel) {
+  const full = Math.round(sel.reduce((t, o) => t + Number(o.price), 0) * 100) / 100;
+  if (cfg.price_mode === "fixed") {
+    const f = fixedFor(cfg, sel.length);
+    const total = f ? Math.min(full, Number(f.price)) : full;
+    return { total, full, label: f && total < full ? ` (de ${brl(full)})` : "" };
+  }
+  const pct = comboPct(cfg, sel.length);
+  return { total: discounted(full, pct), full, label: pct ? ` (-${pct}%)` : "" };
+}
+function comboRules(cfg) {
+  if (cfg.price_mode === "fixed") {
+    return (cfg.prices ?? []).filter((p) => Number(p.price) > 0).sort((a, b) => a.qty - b.qty).map((p) => `${p.qty} ${p.qty === 1 ? "item" : "itens"}: <b>${brl(Number(p.price))}</b>`).join("\n");
+  }
+  return (cfg.tiers ?? []).filter((t) => t.pct > 0).map((t) => `${t.min}+ itens: <b>-${t.pct}%</b>`).join("\n");
+}
+function toggle(cfg, picked, id) {
+  const ex = cfg.exclusive ?? [];
+  return picked.includes(id) ? picked.filter((x) => x !== id) : [...picked.filter((x) => !(ex.includes(id) && ex.includes(x))), id];
+}
+function comboKeyboard(cfg, offers, picked, cb, ok2, paint2) {
+  const custom = cfg.plan_buttons ?? {};
+  const rows = offers.map((o) => [paint2({ text: `${picked.includes(o.id) ? "\u2705" : "\u2B1C"} ${custom[o.id]?.text || `${o.name} \xB7 ${brl(Number(o.price))}`}`.slice(0, 64), callback_data: cb(o.id) }, custom[o.id]?.color ?? null)]);
+  const sel = offers.filter((o) => picked.includes(o.id));
+  if (sel.length) {
+    const p = comboPrice(cfg, sel);
+    rows.push([paint2({ text: `${cfg.finish_text || "\u{1F4B0} Finalizar"} \xB7 ${brl(p.total)}${p.label}`.slice(0, 64), callback_data: ok2 }, "success")]);
+  }
+  return rows;
+}
+var comboOffers = (cfg, all) => (cfg.offer_ids ?? []).map((id) => all.find((o) => o.id === id)).filter(Boolean);
+
+// supabase/functions/telegram/board.ts
+function boardOf(flow) {
+  const b = flow?.settings?.board;
+  return flow?.settings?.engine === "quadro" && b?.nodes?.length ? b : null;
+}
+var nodeOf = (c, id) => c.board.nodes.find((n) => n.id === id) ?? null;
+var targets = (c, id, handle) => c.board.edges.filter((e) => e.source === id && (e.sourceHandle ?? "out") === handle).map((e) => e.target);
+async function getState(c) {
+  const { data } = await db.from("tg_board_state").select("ctx").eq("lead_id", c.leadId).eq("flow_id", c.flow.id).maybeSingle();
+  return data?.ctx ?? {};
+}
+async function setState(c, s) {
+  await db.from("tg_board_state").upsert({ lead_id: c.leadId, flow_id: c.flow.id, ctx: s, updated_at: (/* @__PURE__ */ new Date()).toISOString() });
+}
+async function follow(c, id, handle) {
+  for (const t of targets(c, id, handle)) await run2(c, t);
+}
+var kind = (m) => m.type === "video" ? "video" : "photo";
+async function sendRich(c, d, text, kb) {
+  const media = (d.media ?? []).filter((m) => m?.url).slice(0, 10);
+  const vis = media.filter((m) => m.type !== "audio");
+  const base2 = { chat_id: c.chatId, ...d.protect ? { protect_content: true } : {} };
+  const markup = kb.length ? { reply_markup: { inline_keyboard: kb } } : {};
+  const key = c.token.split(":")[0];
+  const ids = await cachedIds(key, media.map((m) => m.url)).catch(() => /* @__PURE__ */ new Map());
+  const src = (m) => ids.get(m.url) ?? m.url;
+  const keep = async (m, msg) => {
+    if (!ids.has(m.url)) await remember(key, m.url, fileIdOf(msg, m.type === "audio" ? "audio" : kind(m)));
+  };
+  const spoiler = d.media_spoiler ? { has_spoiler: true } : {};
+  const audios = async () => {
+    for (const a of media.filter((m) => m.type === "audio")) await keep(a, await tg(c.token, "sendAudio", { ...base2, audio: src(a) }));
+  };
+  const textMsg = async () => {
+    if (!text && !kb.length) return;
+    await tg(c.token, "sendMessage", { ...base2, text: text || "\u{1F447}", parse_mode: "HTML", ...markup, ...d.no_preview ? { link_preview_options: { is_disabled: true } } : {} });
+  };
+  if (vis.length === 1 && text.length <= 1024) {
+    const m = vis[0];
+    const msg = await tg(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", {
+      ...base2,
+      [kind(m)]: src(m),
+      ...spoiler,
+      ...markup,
+      ...text ? { caption: text, parse_mode: "HTML" } : {},
+      ...d.text_pos === "acima" ? { show_caption_above_media: true } : {}
+    });
+    await keep(m, msg);
+    return await audios();
+  }
+  const above = d.text_pos === "acima";
+  if (above) await textMsg();
+  if (vis.length > 1 && d.media_mode !== "soltas") {
+    const r = await tg(c.token, "sendMediaGroup", { ...base2, media: vis.map((m) => ({ type: kind(m), media: src(m), ...spoiler })) });
+    for (const [i, msg] of (r ?? []).entries()) await keep(vis[i], msg);
+  } else {
+    for (const m of vis) await keep(m, await tg(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", { ...base2, [kind(m)]: src(m), ...spoiler }));
+  }
+  await audios();
+  if (!above) await textMsg();
+}
+var vars = (c) => ({ nome: esc(c.from.first_name ?? ""), "bot.nome": esc(c.bot.name), "bot.username": c.bot.username ?? "" });
+async function runMessage(c, n) {
+  const d = n.data ?? {};
+  const btns = (d.buttons ?? []).filter((b) => b.text);
+  const text = d.text ? fill(d.text, vars(c)) : "";
+  const kb = btns.map((b) => [paint(/^https?:\/\//.test(b.url ?? "") ? { text: b.text.slice(0, 64), url: b.url } : { text: b.text.slice(0, 64), callback_data: `g:${n.id}:${b.id}` }, b.color ?? null)]);
+  await sendRich(c, d, text, kb).catch(async (e) => {
+    console.error("quadro mensagem", e.message);
+    if (text || kb.length) await tg(c.token, "sendMessage", { chat_id: c.chatId, text: text || "\u{1F447}", parse_mode: "HTML", ...kb.length ? { reply_markup: { inline_keyboard: kb } } : {} });
+  });
+  if (text) await logMessage(c.bot.workspace_id, c.leadId, "out", text, "quadro");
+  await follow(c, n.id, "next");
+}
+async function runPlans(c, n) {
+  const d = n.data ?? {};
+  const all = await offersOf(c.bot, ["plano", "pack"]);
+  const offers = (d.offer_ids ?? []).map((id) => all.find((o) => o.id === id)).filter(Boolean);
+  const pct = Math.min(90, Math.max(0, Number(d.discount ?? 0)));
+  const lines = offers.map((o) => `\u2022 <b>${esc(o.name)}</b> \u2014 ${pct ? `<s>${brl(o.price)}</s> ` : ""}${brl(discounted(o.price, pct))}`);
+  const head = fill(d.text || (n.type === "downsell" ? "Ainda d\xE1 tempo! Liberei um desconto para voc\xEA:" : "Escolha seu plano:"), vars(c));
+  const text = offers.length ? `${head}
+
+${lines.join("\n")}` : `${head}
+
+(Nenhum plano dispon\xEDvel no momento.)`;
+  const color = colorOf(c.flow, "plans");
+  const custom = d.plan_buttons ?? {};
+  const kb = offers.map((o) => [paint({ text: (custom[o.id]?.text || `${o.name} \xB7 ${brl(discounted(o.price, pct))}`).slice(0, 64), callback_data: `g:${n.id}:${o.id}` }, custom[o.id]?.color ?? c.flow.settings.button_colors?.plan?.[o.id] ?? color)]);
+  for (const b of (d.buttons ?? []).filter((x) => x.text)) kb.push([paint(b.url ? { text: b.text.slice(0, 64), url: b.url } : { text: b.text.slice(0, 64), callback_data: `g:${n.id}:${b.id}` }, b.color ?? color)]);
+  await sendRich(c, d, text, kb);
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, n.type);
+}
+var comboKb = (n, offers, picked) => comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint);
+async function runCombo(c, n) {
+  const d = n.data ?? {};
+  const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack"]));
+  await setState(c, { ...await getState(c), combo: [] });
+  const rules = comboRules(d);
+  const text = `${fill(d.text || "Monte seu combo \u{1F447}", vars(c))}${rules ? `
+
+${rules}` : ""}`;
+  await sendRich(c, d, text, comboKb(n, offers, []));
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, "combo");
+}
+async function onCombo(c, n, handle) {
+  const d = n.data ?? {};
+  const s = await getState(c);
+  const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack"]));
+  if (handle.startsWith("t:")) {
+    const picked = toggle(d, s.combo ?? [], handle.slice(2));
+    await setState(c, { ...s, combo: picked });
+    if (c.messageId) await tg(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: c.messageId, reply_markup: { inline_keyboard: comboKb(n, offers, picked) } }).catch(() => {
+    });
+    return "";
+  }
+  const sel = offers.filter((o) => (s.combo ?? []).includes(o.id));
+  if (!sel.length) return "Marque pelo menos um item.";
+  const { total } = comboPrice(d, sel);
+  await setState(c, { offer: sel[0].id, extras: sel.slice(1).map((o) => o.id), pct: 0, total, stage: "inicial", combo: [] });
+  if (targets(c, n.id, "ok").length) await follow(c, n.id, "ok");
+  else await runPix(c, { id: n.id, type: "pix", data: {} });
+  return "";
+}
+async function runYesNo(c, n, offer, fallback) {
+  const d = n.data ?? {};
+  if (!offer) return;
+  const price = discounted(offer.price, Number(d.discount ?? 0));
+  const text = fill(d.text || fallback, { ...vars(c), produto: esc(offer.name), valor: brl(price) });
+  await sendRich(c, d, text, [
+    [paint({ text: (d.yes_text || `\u2705 Sim, quero (${brl(price)})`).slice(0, 64), callback_data: `g:${n.id}:yes` }, colorOf(c.flow, "accept"))],
+    [paint({ text: (d.no_text || "N\xE3o, obrigado").slice(0, 64), callback_data: `g:${n.id}:no` }, colorOf(c.flow, "decline"))]
+  ]);
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, n.type);
+}
+async function offerById2(c, id) {
+  if (!id) return void 0;
+  return (await offersOf(c.bot, ["plano", "pack", "upsell", "bump"])).find((o) => o.id === id);
+}
+async function runPix(c, n) {
+  const s = await getState(c);
+  const offer = await offerById2(c, s.offer);
+  if (!offer) {
+    await tg(c.token, "sendMessage", { chat_id: c.chatId, text: "Escolha um plano primeiro \u{1F447}" }).catch(() => {
+    });
+    return;
+  }
+  const extras = (await Promise.all((s.extras ?? []).map((id) => offerById2(c, id)))).filter(Boolean);
+  const minutes = Math.max(1, Math.min(1440, Number(n.data?.unpaid_min ?? 30)));
+  await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.from, {
+    offer,
+    amount: discounted(offer.price, s.pct ?? 0),
+    kind: s.stage ?? "inicial",
+    extras,
+    total: s.total,
+    onCreated: async (p) => {
+      const base2 = { workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, flow_id: c.flow.id, node_id: n.id, payment_id: p.id, ctx: s };
+      await db.from("tg_board_runs").insert([
+        { ...base2, handle: "paid", status: "aguardando", due_at: null },
+        { ...base2, handle: "unpaid", status: "agendado", due_at: new Date(Date.now() + minutes * 6e4).toISOString() }
+      ]);
+    }
+  });
+}
+async function runDelay(c, n) {
+  const min = Math.max(0, Math.min(43200, Number(n.data?.minutes ?? 0)));
+  if (!min) return await follow(c, n.id, "out");
+  await db.from("tg_board_runs").insert({
+    workspace_id: c.bot.workspace_id,
+    bot_id: c.bot.id,
+    lead_id: c.leadId,
+    flow_id: c.flow.id,
+    node_id: n.id,
+    handle: "out",
+    status: "agendado",
+    due_at: new Date(Date.now() + min * 6e4).toISOString(),
+    cancel_if_paid: n.data?.only_if_not_bought !== false
+  });
+}
+async function mark(c, node, acao, saida) {
+  later((async () => {
+    await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "quadro", meta: { quadro: node, acao, ...saida ? { saida } : {} } });
+  })());
+}
+async function run2(c, id) {
+  const depth = (c.depth ?? 0) + 1;
+  if (depth > 30) return console.error("quadro: muitas setas seguidas (la\xE7o?)", id);
+  const n = nodeOf(c, id);
+  if (!n) return;
+  const cc = { ...c, depth };
+  if (n.type !== "start") await mark(cc, n.id, "visto");
+  if (n.type === "message") return await runMessage(cc, n);
+  if (n.type === "plans" || n.type === "downsell") return await runPlans(cc, n);
+  if (n.type === "combo") return await runCombo(cc, n);
+  if (n.type === "bump") return await runYesNo(cc, n, await offerById2(cc, n.data?.offer_id), "Antes de pagar: quer levar tamb\xE9m <b>{produto}</b> por mais {valor}?");
+  if (n.type === "upsell") return await runYesNo(cc, n, await offerById2(cc, n.data?.offer_id), "Quer turbinar seu acesso? <b>{produto}</b> por apenas {valor}:");
+  if (n.type === "pix") return await runPix(cc, n);
+  if (n.type === "delay") return await runDelay(cc, n);
+  if (n.type === "start") return await follow(cc, n.id, "out");
+}
+async function startBoard(c) {
+  const start = c.board.nodes.find((n) => n.type === "start");
+  if (start) await follow(c, start.id, "out");
+}
+async function onBoardClick(c, id, handle) {
+  const n = nodeOf(c, id);
+  if (!n) return "Essa op\xE7\xE3o n\xE3o est\xE1 mais dispon\xEDvel.";
+  await mark(c, n.id, "toque", handle);
+  const has = (h) => targets(c, n.id, h).length > 0;
+  if (n.type === "combo") return await onCombo(c, n, handle);
+  if ((n.type === "plans" || n.type === "downsell") && (n.data?.buttons ?? []).some((b) => b.id === handle)) {
+    await follow(c, n.id, handle);
+    return "";
+  }
+  if (n.type === "plans" || n.type === "downsell") {
+    const s = { offer: handle, pct: Number(n.data?.discount ?? 0), extras: [], stage: n.type === "downsell" ? "downsell" : "inicial" };
+    await setState(c, s);
+    await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "clique", offer_id: handle, meta: { etapa: s.stage, quadro: n.id } }).then(() => void 0, () => void 0);
+    if (has(handle)) await follow(c, n.id, handle);
+    else await runPix(c, { id: n.id, type: "pix", data: {} });
+    return "";
+  }
+  if (n.type === "bump") {
+    const s = await getState(c);
+    if (handle === "yes" && n.data?.offer_id) {
+      const add = s.total != null ? Number((await offerById2(c, n.data.offer_id))?.price ?? 0) : 0;
+      await setState(c, { ...s, extras: [.../* @__PURE__ */ new Set([...s.extras ?? [], n.data.offer_id])], ...s.total != null ? { total: Math.round((s.total + add) * 100) / 100 } : {} });
+    }
+    if (has(handle)) await follow(c, n.id, handle);
+    else await runPix(c, { id: n.id, type: "pix", data: {} });
+    return "";
+  }
+  if (n.type === "upsell") {
+    if (handle === "yes") {
+      await setState(c, { offer: n.data?.offer_id, pct: Number(n.data?.discount ?? 0), extras: [], stage: "upsell" });
+      if (has("yes")) await follow(c, n.id, "yes");
+      else await runPix(c, { id: n.id, type: "pix", data: {} });
+      return "";
+    }
+    await follow(c, n.id, "no");
+    return "Tudo bem!";
+  }
+  await follow(c, n.id, handle);
+  return "";
+}
+async function ctxFor(botId, leadId) {
+  const bot = await loadBot(botId);
+  const flow = bot ? await loadFlow(bot) : null;
+  const board = boardOf(flow);
+  if (!bot || !flow || !board) return null;
+  const { data: lead } = await db.from("bot_leads").select("chat_id,first_name,last_name,is_blocked").eq("id", leadId).maybeSingle();
+  if (!lead || lead.is_blocked) return null;
+  return { bot, flow, board, token: await botToken(bot), chatId: lead.chat_id, leadId, from: { first_name: lead.first_name ?? void 0, last_name: lead.last_name ?? void 0 } };
+}
+async function boardPaid(p) {
+  const { data: rows } = await db.from("tg_board_runs").select("*").eq("payment_id", p.id).in("status", ["aguardando", "agendado"]);
+  if (!rows?.length || !p.bot_id || !p.lead_id) return;
+  await db.from("tg_board_runs").update({ status: "cancelado" }).eq("payment_id", p.id).eq("handle", "unpaid").eq("status", "agendado");
+  const paid = rows.find((r) => r.handle === "paid" && r.status === "aguardando");
+  if (!paid) return;
+  const { data: claimed } = await db.from("tg_board_runs").update({ status: "feito" }).eq("id", paid.id).eq("status", "aguardando").select("id");
+  if (!claimed?.length) return;
+  const c = await ctxFor(p.bot_id, p.lead_id);
+  if (c) await follow(c, paid.node_id, "paid");
+}
+async function boughtSince2(leadId, since2) {
+  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId).eq("status", "pago").gte("paid_at", since2);
+  return (count ?? 0) > 0;
+}
+async function runBoardQueue() {
+  const { data: due } = await db.from("tg_board_runs").select("id").eq("status", "agendado").lte("due_at", (/* @__PURE__ */ new Date()).toISOString()).order("due_at").limit(100);
+  if (!due?.length) return 0;
+  const { data: rows } = await db.from("tg_board_runs").update({ status: "rodando" }).in("id", due.map((d) => d.id)).eq("status", "agendado").select("*");
+  let n = 0;
+  for (const r of rows ?? []) {
+    let status = "feito";
+    try {
+      const paidNow = r.payment_id ? (await db.from("payments").select("status").eq("id", r.payment_id).maybeSingle()).data?.status === "pago" : false;
+      if (r.handle === "unpaid" && paidNow || r.cancel_if_paid && await boughtSince2(r.lead_id, r.created_at)) status = "cancelado";
+      else {
+        const c = await ctxFor(r.bot_id, r.lead_id);
+        if (!c) status = "cancelado";
+        else {
+          await follow(c, r.node_id, r.handle);
+          n++;
+        }
+      }
+    } catch (e) {
+      status = "erro";
+      console.error("quadro", e.message);
+    }
+    await db.from("tg_board_runs").update({ status }).eq("id", r.id);
+  }
+  return n;
+}
+
+// supabase/functions/telegram/notify.ts
+var CATEGORIA = { inicial: "Plano Normal", downsell: "Plano Downsell", upsell: "Upsell", pack: "Pack avulso", renovacao: "Renova\xE7\xE3o", remarketing: "Remarketing" };
+var DURACAO = (d) => d == null ? "Vital\xEDcio" : d === 30 ? "Mensal" : d === 365 ? "Anual" : d === 7 ? "Semanal" : `${d} dias`;
+function since(from, to) {
+  if (!from) return "\u2014";
+  let s = Math.max(0, Math.floor((new Date(to ?? Date.now()).getTime() - new Date(from).getTime()) / 1e3));
+  const d = Math.floor(s / 86400);
+  s -= d * 86400;
+  const h = Math.floor(s / 3600);
+  s -= h * 3600;
+  const m = Math.floor(s / 60);
+  s -= m * 60;
+  return `${d ? `${d}d ` : ""}${d || h ? `${h}h ` : ""}${m}m ${s}s`;
+}
+function todayStart() {
+  const now = /* @__PURE__ */ new Date();
+  const day = now.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  return (/* @__PURE__ */ new Date(`${day}T00:00:00-03:00`)).toISOString();
+}
+async function campaignToday(ws, linkId) {
+  let q = db.from("payments").select("amount, bot_leads!inner(link_id)").eq("workspace_id", ws).eq("status", "pago").gte("paid_at", todayStart());
+  q = linkId ? q.eq("bot_leads.link_id", linkId) : q.is("bot_leads.link_id", null);
+  const { data } = await q.limit(5e3);
+  const rows = data ?? [];
+  return { n: rows.length, total: rows.reduce((t, r) => t + Number(r.amount), 0) };
+}
+async function campaignName(linkId) {
+  if (!linkId) return "Org\xE2nico/Direto";
+  const { data } = await db.from("tracking_links").select("name,slug,utm").eq("id", linkId).maybeSingle();
+  return data?.name || data?.utm?.utm_campaign || data?.slug || "Link rastreado";
+}
+async function load(pid) {
+  const { data: p } = await db.from("payments").select("*, offers(name,price,access_days), gateways(provider,name)").eq("id", pid).maybeSingle();
+  const { data: lead } = p?.lead_id ? await db.from("bot_leads").select("*").eq("id", p.lead_id).maybeSingle() : { data: null };
+  const extraIds = p?.extra_offer_ids ?? [];
+  const { data: extras } = extraIds.length ? await db.from("offers").select("name,price").in("id", extraIds) : { data: [] };
+  return { p, lead, extras: extras ?? [] };
+}
+function priceLines(p, extras) {
+  const base2 = Number(p.offers?.price ?? p.amount) + extras.reduce((t, x) => t + Number(x.price), 0);
+  const lines = [];
+  if (extras.length) lines.push(`\u2795 <b>Order bump:</b> ${esc(extras.map((x) => x.name).join(", "))}`);
+  const pct = base2 > 0 ? Math.round((1 - Number(p.amount) / base2) * 100) : 0;
+  if (pct >= 1) lines.push(`\u{1F4B8} <b>Desconto:</b> ${pct}% (de ${brl(base2)} por ${brl(Number(p.amount))})`);
+  return lines;
+}
+async function saleText(bot, pid) {
+  const { p, lead, extras } = await load(pid);
+  if (!p) return null;
+  const linkId = lead?.link_id ?? null;
+  const today = await campaignToday(p.workspace_id, linkId);
+  const nome = [lead?.first_name, lead?.last_name].filter(Boolean).join(" ") || "\u2014";
+  return [
+    "\u{1F4CB} <b>REGISTRO</b>",
+    "\u2705 <b>Pagamento Aprovado!</b>",
+    "",
+    `\u{1F916} <b>Bot:</b> @${esc(bot.username ?? bot.name)}`,
+    `\u{1F194} <b>ID Bot:</b> <code>${bot.telegram_bot_id ?? bot.id}</code>`,
+    `\u{1F194} <b>ID Cliente:</b> <code>${lead?.telegram_user_id ?? "\u2014"}</code>`,
+    `\u{1F464} <b>Nome de Perfil:</b> ${esc(nome)}`,
+    `\u{1F517} <b>Username:</b> ${lead?.username ? `@${esc(lead.username)}` : "Sem username"}`,
+    `\u{1F30D} <b>Idioma:</b> ${esc(lead?.language_code ?? "\u2014")}`,
+    `\u2B50 <b>Telegram Premium:</b> ${lead?.is_premium ? "Sim" : "N\xE3o"}`,
+    "",
+    `\u{1F4E6} <b>Categoria:</b> ${CATEGORIA[p.kind ?? "inicial"] ?? esc(p.kind ?? "")}`,
+    `\u{1F4E6} <b>Plano:</b> ${esc(p.offers?.name ?? "\u2014")}`,
+    ...priceLines(p, extras),
+    `\u{1F4B5} <b>Valor:</b> ${brl(Number(p.amount))}`,
+    `\u23F1 <b>Dura\xE7\xE3o:</b> ${DURACAO(p.offers?.access_days)}`,
+    `\u23F3 <b>Tempo Convers\xE3o:</b> ${since(lead?.first_seen_at, p.paid_at)}`,
+    "",
+    `\u{1F511} <b>ID Transa\xE7\xE3o Interna:</b> <code>${p.id}</code>`,
+    `\u{1F3E6} <b>ID Transa\xE7\xE3o Gateway:</b> <code>${esc(String(p.external_id ?? "\u2014"))}</code>`,
+    "\u{1F4B1} <b>Tipo Moeda:</b> BRL",
+    "\u{1F4B3} <b>M\xE9todo Pagamento:</b> pix",
+    `\u{1F3DB} <b>Plataforma Pagamento:</b> ${esc(p.gateways?.provider ?? p.gateways?.name ?? "\u2014")}`,
+    "",
+    `\u{1F4E3} <b>Campanha:</b> ${esc(await campaignName(linkId))}`,
+    `\u{1F4CA} <b>Vendas desta campanha hoje:</b> ${today.n}`,
+    `\u{1F4B0} <b>Faturamento desta campanha hoje:</b> ${brl(today.total)}`
+  ].join("\n");
+}
+async function notifySale(bot, p) {
+  const flow = await loadFlow(bot);
+  const gid = flow?.settings.notify_group_id;
+  if (!gid) return;
+  const { data: g } = await db.from("vip_groups").select("chat_id").eq("id", gid).maybeSingle();
+  if (!g) return;
+  const text = await saleText(bot, p.id);
+  if (text) await tg(await botToken(bot), "sendMessage", { chat_id: g.chat_id, parse_mode: "HTML", text, link_preview_options: { is_disabled: true } });
+}
+
+// supabase/functions/telegram/deliver.ts
+async function sendInvites(token2, p, g, flow) {
+  if (!g.chat_id) return;
+  const buttons = [];
+  const failed = [];
+  for (const grp of g.groups) {
+    try {
+      const link = await tg(token2, "createChatInviteLink", {
+        chat_id: grp.chat_id,
+        member_limit: 1,
+        expire_date: Math.floor(Date.now() / 1e3) + 86400,
+        name: `Pedido ${p.id.slice(0, 8)}`
+      });
+      await db.from("subscriptions").update({ invite_link: link.invite_link }).eq("id", grp.subscription_id);
+      buttons.push([{ text: `Entrar: ${grp.title}`, url: link.invite_link }]);
+    } catch (e) {
+      failed.push(grp.title);
+      await db.from("vip_groups").update({ bot_is_admin: false, updated_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("chat_id", grp.chat_id).eq("bot_id", p.bot_id);
+      console.error("convite falhou", grp.chat_id, e.message);
+    }
+  }
+  const until = g.ends_at ? `
+Acesso v\xE1lido at\xE9 ${new Date(g.ends_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}.` : "";
+  const { data: lead } = await db.from("bot_leads").select("first_name").eq("id", p.lead_id).maybeSingle();
+  const head = fill(flow?.settings.paid_text || "\u2705 <b>Pagamento confirmado!</b> {plano}", { plano: esc(g.offer ?? ""), valor: brl(p.amount), nome: esc(lead?.first_name ?? "") });
+  const lines = [
+    `${head}${until}`,
+    buttons.length ? "Toque para entrar (cada link funciona uma vez e vale por 24 h):" : "",
+    failed.length ? `\u26A0\uFE0F N\xE3o consegui gerar o convite de: ${esc(failed.join(", "))}. A equipe j\xE1 foi avisada e vai te mandar o acesso.` : ""
+  ].filter(Boolean);
+  await tg(token2, "sendMessage", {
+    chat_id: g.chat_id,
+    text: lines.join("\n\n"),
+    parse_mode: "HTML",
+    ...buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}
+  });
+  await logMessage(p.workspace_id, p.lead_id, "out", lines.join("\n\n"), "entrega");
+  for (const d of g.deliveries ?? []) {
+    if (d.media?.length) await sendMedia(token2, g.chat_id, d.media, { protect_content: true }).catch((e) => console.error("pack", e.message));
+    if (d.text) {
+      await tg(token2, "sendMessage", { chat_id: g.chat_id, text: d.text, protect_content: true }).catch((e) => console.error("pack", e.message));
+      await logMessage(p.workspace_id, p.lead_id, "out", d.text, "pack");
+    }
+  }
+  const def = flow?.settings.default_delivery;
+  if (!g.groups.length && !(g.deliveries ?? []).length && (def?.text || def?.media?.length)) {
+    if (def.media?.length) await sendMedia(token2, g.chat_id, def.media, { protect_content: true }).catch((e) => console.error("entrega padr\xE3o", e.message));
+    if (def.text) {
+      const txt = fill(def.text, { plano: esc(g.offer ?? ""), nome: esc(lead?.first_name ?? "") });
+      await tg(token2, "sendMessage", { chat_id: g.chat_id, text: txt, parse_mode: "HTML", protect_content: true }).catch((e) => console.error("entrega padr\xE3o", e.message));
+      await logMessage(p.workspace_id, p.lead_id, "out", txt, "entrega");
+    }
+  }
+  if (failed.length && p.bot_id) {
+    const b = await loadBot(p.bot_id);
+    if (b) await alert(b, "Venda paga, mas n\xE3o consegui gerar o convite (o rob\xF4 precisa ser admin com permiss\xE3o de convidar)", failed.join(", "));
+    await db.from("bots").update({ last_error: `Convite n\xE3o gerado para: ${failed.join(", ")} (o bot precisa ser admin com permiss\xE3o de convidar)` }).eq("id", p.bot_id);
+  }
+  if (buttons.length && p.bot_id) {
+    await db.from("bot_events").insert({ workspace_id: p.workspace_id, bot_id: p.bot_id, lead_id: p.lead_id, type: "entregue", offer_id: p.offer_id, payment_id: p.id, amount: p.amount });
+  }
+}
+async function confirmAndDeliver(p, opts) {
+  if (p.status !== "pago") {
+    const gw = await loadGateway(p.gateway_id);
+    if (!gw) throw new Error("Gateway do pagamento n\xE3o existe mais.");
+    const r = await check2(gw, p.external_id);
+    if (!r.paid) return "aguardando";
+    opts.raw = { webhook: opts.raw ?? null, consulta: r.raw };
+  }
+  const { data, error } = await db.rpc("tg_grant_access", { _payment: p.id, _raw: opts.raw ?? null });
+  if (error) throw new Error(error.message);
+  const g = data;
+  if (g.already && !opts.resend) return "ja_liberado";
+  const bot = p.bot_id ? await loadBot(p.bot_id) : null;
+  if (bot) await sendInvites(await botToken(bot), p, g, await loadFlow(bot));
+  if (!g.already) await scheduleUpsell(p).catch((e) => console.error("upsell", e.message));
+  if (!g.already) await boardPaid(p).catch((e) => console.error("quadro pago", e.message));
+  if (!g.already && bot) await track("paid", { bot, leadId: p.lead_id, payment: p });
+  if (!g.already && bot) await notifySale(bot, p).catch((e) => console.error("aviso de venda", e.message));
+  if (!g.already && p.campaign_id && p.lead_id) await db.from("remarketing_sends").update({ status: "convertido" }).eq("campaign_id", p.campaign_id).eq("lead_id", p.lead_id);
+  return g.already ? "ja_liberado" : "liberado";
+}
+
+// supabase/functions/telegram/intl.ts
+var money = (n, cur) => {
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: cur || "USD" }).format(Number(n));
+  } catch {
+    return `${cur} ${n}`;
+  }
+};
+var intlOn = (flow) => !!flow?.settings.intl?.enabled && (flow.settings.intl.plans ?? []).some((p) => p.name && /^https:\/\//.test(p.url));
+var intlButton = (flow) => paint({ text: (flow?.settings.intl?.button_text || "\u{1F30E} Outside Brazil? Tap here").slice(0, 60), callback_data: "intl" }, colorOf(flow, "intl"));
+async function sendIntl(bot, flow, token2, chatId, leadId) {
+  const o = flow?.settings.intl;
+  if (!o || !intlOn(flow)) return "";
+  if (o.media?.length) await sendMedia(token2, chatId, o.media).catch(() => {
+  });
+  const plans = (o.plans ?? []).filter((p) => p.name && /^https:\/\//.test(p.url)).slice(0, 10);
+  const rows = plans.map((p) => [paint({ text: `${p.name} \xB7 ${money(p.price, p.currency)}`.slice(0, 64), url: p.url }, colorOf(flow, "pay"))]);
+  await tg(token2, "sendMessage", { chat_id: chatId, text: o.text || "\u{1F30E} Choose your plan below. Payment by card:", parse_mode: "HTML", reply_markup: { inline_keyboard: rows } });
+  await db.from("bot_events").insert({ workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: leadId, type: "clique", meta: { etapa: "internacional" } }).then(() => void 0, () => void 0);
+  return "";
+}
+
+// supabase/functions/telegram/bot.ts
+var DEFAULT_WELCOME = "Ol\xE1, {nome}! \u{1F44B}\nEscolha uma op\xE7\xE3o abaixo para liberar seu acesso:";
+async function upsertLead(bot, from, chatId, startParam) {
+  const base2 = {
+    chat_id: chatId,
+    first_name: from.first_name ?? null,
+    last_name: from.last_name ?? null,
+    username: from.username ?? null,
+    language_code: from.language_code ?? null,
+    is_premium: !!from.is_premium,
+    last_seen_at: (/* @__PURE__ */ new Date()).toISOString(),
+    is_blocked: false
+  };
+  const known = await cached(`lead:${bot.id}:${from.id}`, 6e5, async () => {
+    const { data: data2 } = await db.from("bot_leads").select("id").eq("bot_id", bot.id).eq("telegram_user_id", from.id).maybeSingle();
+    return data2?.id ?? null;
+  });
+  if (known) {
+    later((async () => {
+      await db.from("bot_leads").update(base2).eq("id", known);
+    })());
+    return { id: known, isNew: false };
+  }
+  const { data, error } = await db.from("bot_leads").insert({
+    ...base2,
+    workspace_id: bot.workspace_id,
+    bot_id: bot.id,
+    telegram_user_id: from.id,
+    start_param: startParam
+  }).select("id").single();
+  if (error) throw new Error(error.message);
+  return { id: data.id, isNew: true };
+}
+async function welcomeExtras(bot, flow) {
+  const rows = [];
+  const preview = (await stepsOf(flow?.id, "preview"))[0];
+  if (preview) rows.push([{ text: preview.options.button_text || "\u{1F440} Ver pr\xE9via", callback_data: `prev:${preview.id}` }]);
+  if ((await offersOf(bot, ["pack"])).length) rows.push([{ text: "\u{1F4E6} Packs avulsos", callback_data: "packs" }]);
+  const cmb = flow?.settings.combo;
+  if (cmb?.enabled && (cmb.offer_ids ?? []).length) rows.unshift([paint({ text: (cmb.button_text || "\u{1F381} Monte seu combo").slice(0, 64), callback_data: "cmb:open" }, colorOf(flow, "plans"))]);
+  const lc = colorOf(flow, "links");
+  for (const l of (flow?.settings.welcome_links ?? []).filter((x) => x?.text && /^https?:\/\//.test(x.url)).slice(0, 3)) rows.push([paint({ text: l.text, url: l.url }, lc)]);
+  const support = (flow?.settings.support ?? "").trim().replace(/^@/, "");
+  if (/^[A-Za-z0-9_]{4,32}$/.test(support)) rows.push([paint({ text: "\u{1F4AC} Suporte", url: `https://t.me/${support}` }, lc)]);
+  if (intlOn(flow)) rows.push([intlButton(flow)]);
+  return rows;
+}
+async function sendWelcome(bot, flow, token2, chatId, intro, keep) {
+  const s = flow?.settings ?? {};
+  const extra = await welcomeExtras(bot, flow);
+  const cta = (s.welcome_cta?.text ?? "").trim();
+  if (cta) {
+    const url = /^https:\/\//.test(s.welcome_cta?.url ?? "") ? s.welcome_cta?.url : void 0;
+    const btn = paint(url ? { text: cta.slice(0, 60), url } : { text: cta.slice(0, 60), callback_data: "plans" }, colorOf(flow, "cta"));
+    const r = await tg(token2, "sendMessage", { chat_id: chatId, text: intro, parse_mode: "HTML", reply_markup: { inline_keyboard: [[btn], ...extra] } });
+    keep(r.message_id);
+    return intro;
+  }
+  if (s.welcome_split) {
+    const r = await tg(token2, "sendMessage", { chat_id: chatId, text: intro, parse_mode: "HTML" });
+    keep(r.message_id);
+    const second = fill(s.welcome_split_text || "\u{1F447} Escolha seu plano:", {});
+    return `${intro}
+
+${await sendPlans(bot, flow, token2, chatId, second, { extra, sent: keep })}`;
+  }
+  return await sendPlans(bot, flow, token2, chatId, intro, { extra, sent: keep });
+}
+async function onStart(bot, token2, msg) {
+  const t0 = Date.now();
+  const param = String(msg.text ?? "").split(/\s+/)[1]?.slice(0, 64) ?? null;
+  const [lead, flow] = await Promise.all([upsertLead(bot, msg.from, msg.chat.id, param), loadFlow(bot)]);
+  const board = boardOf(flow);
+  let sent = "";
+  const ids = [];
+  if (board && flow) {
+    await startBoard({ bot, flow, board, token: token2, chatId: msg.chat.id, leadId: lead.id, from: msg.from ?? {} });
+  } else {
+    const raw = flow?.settings.welcome_text || bot.welcome_text || DEFAULT_WELCOME;
+    const intro = fill(raw, { nome: esc(msg.from.first_name ?? ""), "bot.nome": esc(bot.name), "bot.username": bot.username ?? "" });
+    if (flow?.settings.welcome_media?.length) {
+      ids.push(...await sendMedia(token2, msg.chat.id, flow.settings.welcome_media).catch((e) => {
+        console.error("m\xEDdia", e.message);
+        return [];
+      }));
+    }
+    sent = await sendWelcome(bot, flow, token2, msg.chat.id, intro, (id) => ids.push(id));
+  }
+  const ms = Date.now() - t0;
+  later((async () => {
+    await logMessage(bot.workspace_id, lead.id, "in", msg.text ?? "/start");
+    await attachOrigin(bot.workspace_id, lead.id, param).catch((e) => console.error("origem", e.message));
+    if (lead.isNew) await track("start", { bot, leadId: lead.id });
+    await db.from("bot_events").insert({ workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: lead.id, type: "start", meta: { ...param ? { start: param } : {}, ms } });
+    if (board) return;
+    await logMessage(bot.workspace_id, lead.id, "out", sent);
+    const hours = Math.min(47.9, Math.max(0, Number(flow?.settings.welcome_delete_hours ?? 0)));
+    if (hours > 0 && ids.length) {
+      await db.from("tg_scheduled_deletes").insert({ bot_id: bot.id, chat_id: msg.chat.id, message_ids: ids, due_at: new Date(Date.now() + hours * 36e5).toISOString() });
+    }
+    const lang = String(msg.from?.language_code ?? "");
+    if (flow?.settings.intl?.auto && lang && !lang.startsWith("pt")) await sendIntl(bot, flow, token2, msg.chat.id, lead.id).catch((e) => console.error("intl", e.message));
+    await scheduleDownsells(bot, lead.id);
+  })());
+}
+async function click(c, offerId, etapa) {
+  later((async () => {
+    await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "clique", offer_id: offerId, meta: { etapa } });
+  })());
+}
+async function askConfirm(c, offer) {
+  const text = `Voc\xEA escolheu <b>${esc(offer.name)}</b> por ${brl(offer.price)}. Posso gerar o PIX?`;
+  await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: [
+    [paint({ text: "\u2705 Sim, gerar o PIX", callback_data: `buy:${offer.id}:ok` }, colorOf(c.flow, "confirm"))],
+    [{ text: "\u21A9\uFE0F Ver outros planos", callback_data: "plans" }]
+  ] } });
+  return "";
+}
+async function askBump(c, bump, yes, no) {
+  if (bump.step.media?.length) await sendMedia(c.token, c.chatId, bump.step.media).catch(() => {
+  });
+  const text = fill(bump.step.message || "Antes de pagar: quer levar tamb\xE9m <b>{produto}</b> por mais {valor}?", { nome: esc(c.cq.from.first_name ?? ""), produto: esc(bump.offer.name), valor: brl(bump.offer.price) });
+  await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: [
+    [paint({ text: bump.step.options.accept_text || `\u2705 Sim, quero adicionar (+${brl(bump.offer.price)})`, callback_data: yes }, colorOf(c.flow, "accept"))],
+    [paint({ text: bump.step.options.decline_text || "N\xE3o, obrigado", callback_data: no }, colorOf(c.flow, "decline"))]
+  ] } });
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, "bump");
+  return "";
+}
+async function onBuy(c, offerId, confirmed) {
+  const offer = (await offersOf(c.bot, ["plano", "pack"])).find((o) => o.id === offerId);
+  if (!offer) return "Esse plano n\xE3o est\xE1 mais dispon\xEDvel.";
+  const stage = offer.role === "pack" ? "pack" : "inicial";
+  if (!confirmed) await click(c, offer.id, stage);
+  if (!confirmed && c.flow?.settings.pix_confirm) return await askConfirm(c, offer);
+  const bump = await bumpOf(c.flow?.id, stage);
+  if (bump) return await askBump(c, bump, `bmp:${offer.id}:y`, `bmp:${offer.id}:n`);
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: Number(offer.price), kind: stage });
+}
+async function onBump(c, offerId, yes) {
+  const offer = (await offersOf(c.bot, ["plano", "pack"])).find((o) => o.id === offerId);
+  if (!offer) return "Esse plano n\xE3o est\xE1 mais dispon\xEDvel.";
+  const stage = offer.role === "pack" ? "pack" : "inicial";
+  const bump = yes ? await bumpOf(c.flow?.id, stage) : null;
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: Number(offer.price), kind: stage, extras: bump ? [bump.offer] : [] });
+}
+async function onRenew(c, offerId) {
+  const offer = (await offersOf(c.bot)).find((o) => o.id === offerId);
+  if (!offer) return "Esse plano n\xE3o est\xE1 mais dispon\xEDvel.";
+  await click(c, offer.id, "renovacao");
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(c.flow?.settings.renew_discount)), kind: "renovacao" });
+}
+async function onFormCombo(c, action, offerId) {
+  const cfg = c.flow?.settings.combo;
+  if (!c.flow || !cfg?.enabled) return "Essa op\xE7\xE3o n\xE3o est\xE1 mais dispon\xEDvel.";
+  const offers = comboOffers(cfg, await offersOf(c.bot, ["plano", "pack"]));
+  const key = { lead_id: c.leadId, flow_id: c.flow.id };
+  const { data } = await db.from("tg_board_state").select("ctx").match(key).maybeSingle();
+  const picked = action === "open" ? [] : data?.ctx?.combo ?? [];
+  const kb = (p) => comboKeyboard(cfg, offers, p, (id) => `cmb:t:${id}`, "cmb:ok", paint);
+  const save = (p) => db.from("tg_board_state").upsert({ ...key, ctx: { ...data?.ctx ?? {}, combo: p }, updated_at: (/* @__PURE__ */ new Date()).toISOString() });
+  if (action === "open") {
+    await save([]);
+    const rules = comboRules(cfg);
+    const text = `${fill(cfg.text || "Monte seu combo \u{1F447}", { nome: esc(c.cq.from.first_name ?? "") })}${rules ? `
+
+${rules}` : ""}`;
+    await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: kb([]) } });
+    await logMessage(c.bot.workspace_id, c.leadId, "out", text, "combo");
+    return "";
+  }
+  if (action === "t" && offerId) {
+    const next = toggle(cfg, picked, offerId);
+    await save(next);
+    const mid = c.cq.message?.message_id;
+    if (mid) await tg(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: mid, reply_markup: { inline_keyboard: kb(next) } }).catch(() => {
+    });
+    return "";
+  }
+  const sel = offers.filter((o) => picked.includes(o.id));
+  if (!sel.length) return "Marque pelo menos um item.";
+  await save([]);
+  await click(c, sel[0].id, "combo");
+  const { total } = comboPrice(cfg, sel);
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer: sel[0], amount: Number(sel[0].price), kind: "inicial", extras: sel.slice(1), total });
+}
+async function onDownsell(c, stepId, idx, answer = "") {
+  const s = await stepById(stepId);
+  const offer = (await offersOf(c.bot))[idx];
+  if (!s || !offer) return "Essa oferta n\xE3o est\xE1 mais dispon\xEDvel.";
+  if (!answer) {
+    await markAnswer(stepId, c.leadId, "aceito");
+    await click(c, offer.id, "downsell");
+    const bump2 = await bumpOf(c.flow?.id, "downsell");
+    if (bump2) return await askBump(c, bump2, `bd:${stepId}:${idx}:y`, `bd:${stepId}:${idx}:n`);
+  }
+  const bump = answer === "y" ? await bumpOf(c.flow?.id, "downsell") : null;
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "downsell", stepId, extras: bump ? [bump.offer] : [] });
+}
+async function onUpsell(c, stepId, yes) {
+  const s = await stepById(stepId);
+  if (!s) return "Essa oferta n\xE3o est\xE1 mais dispon\xEDvel.";
+  const prev = await markAnswer(stepId, c.leadId, yes ? "aceito" : "recusado");
+  if (!yes) {
+    await scheduleUpsell({ id: prev?.payment_id ?? "", workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, kind: "upsell", step_id: stepId });
+    return "Tudo bem!";
+  }
+  const offer = await offerById(s.offer_id);
+  if (!offer) return "Essa oferta n\xE3o est\xE1 mais dispon\xEDvel.";
+  await click(c, offer.id, "upsell");
+  const bump = await bumpOf(c.flow?.id, "upsell");
+  if (bump) return await askBump(c, bump, `bu:${stepId}:y`, `bu:${stepId}:n`);
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "upsell", stepId });
+}
+async function onUpsellBump(c, stepId, yes) {
+  const s = await stepById(stepId);
+  const offer = s ? await offerById(s.offer_id) : null;
+  if (!s || !offer) return "Essa oferta n\xE3o est\xE1 mais dispon\xEDvel.";
+  const bump = yes ? await bumpOf(c.flow?.id, "upsell") : null;
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(s.discount)), kind: "upsell", stepId, extras: bump ? [bump.offer] : [] });
+}
+async function onRemarketing(c, campaignId, idx) {
+  const { data: camp } = await db.from("remarketing_campaigns").select("id,message,bot_id").eq("id", campaignId).maybeSingle();
+  const offer = (await offersOf(c.bot))[idx];
+  if (!camp || camp.bot_id !== c.bot.id || !offer) return "Essa oferta n\xE3o est\xE1 mais dispon\xEDvel.";
+  await click(c, offer.id, "remarketing");
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(camp.message?.discount)), kind: "remarketing", campaignId });
+}
+async function onPacks(c) {
+  const packs = await offersOf(c.bot, ["pack"]);
+  if (!packs.length) return "Nenhum pack dispon\xEDvel agora.";
+  await sendPlans(c.bot, c.flow, c.token, c.chatId, "\u{1F4E6} <b>Packs avulsos</b> \u2014 escolha o que quer levar:", { offers: packs });
+  return "";
+}
+async function onCheck(c, paymentId) {
+  const { data: p } = await db.from("payments").select("*, bot_leads!inner(telegram_user_id)").eq("id", paymentId).eq("bot_id", c.bot.id).maybeSingle();
+  if (!p || Number(p.bot_leads.telegram_user_id) !== Number(c.cq.from.id)) return "Pedido n\xE3o encontrado.";
+  if (!p.pix_code && p.status === "gerado") {
+    const gw = await loadGateway(p.gateway_id);
+    const code = gw ? (await check2(gw, p.external_id)).code : null;
+    if (code) {
+      await db.from("payments").update({ pix_code: code, qr_sent: true }).eq("id", p.id);
+      await sendPix(c.bot, c.flow, c.token, c.chatId, { ...p, pix_code: code }, "Seu pedido", c.cq.from.first_name ?? "");
+      return "C\xF3digo do PIX enviado.";
+    }
+  }
+  const r = await confirmAndDeliver(p, { resend: true });
+  if (r === "aguardando") return "Ainda n\xE3o recebemos a confirma\xE7\xE3o do banco. Aguarde alguns segundos e tente de novo.";
+  return r === "liberado" ? "Pagamento confirmado!" : "Seu acesso j\xE1 est\xE1 liberado \u2014 reenviei os convites.";
+}
+async function onChatMember(bot, u) {
+  const chat = u.chat;
+  const st = u.new_chat_member ?? {};
+  if (chat?.type === "private") {
+    const blocked = st.status === "kicked";
+    const { data: lead } = await db.from("bot_leads").update({ is_blocked: blocked }).eq("bot_id", bot.id).eq("telegram_user_id", chat.id).select("id").maybeSingle();
+    if (lead && blocked) await db.from("bot_events").insert({ workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: lead.id, type: "bloqueou" });
+    return;
+  }
+  if (!chat || !["group", "supergroup", "channel"].includes(chat.type)) return;
+  const admin = st.status === "administrator";
+  const row = {
+    workspace_id: bot.workspace_id,
+    bot_id: bot.id,
+    chat_id: chat.id,
+    title: chat.title ?? String(chat.id),
+    kind: chat.type === "channel" ? "canal" : "grupo",
+    bot_is_admin: admin,
+    can_invite: admin && !!st.can_invite_users,
+    can_ban: admin && !!st.can_restrict_members,
+    updated_at: (/* @__PURE__ */ new Date()).toISOString(),
+    // Pode postar: em grupo, todo admin posta; em canal, precisa da permissão "publicar mensagens".
+    can_post: admin && (chat.type !== "channel" || !!st.can_post_messages)
+  };
+  if (admin) await db.from("vip_groups").upsert(row, { onConflict: "bot_id,chat_id" });
+  else await db.from("vip_groups").update({ bot_is_admin: false, can_invite: false, can_ban: false, can_post: false, updated_at: row.updated_at }).eq("bot_id", bot.id).eq("chat_id", chat.id);
+}
+async function route(c, kind2, a, b, d = "") {
+  if (kind2 === "g" && a) {
+    const board = boardOf(c.flow);
+    const handle = d ? `${b}:${d}` : b ?? "";
+    return board && c.flow ? await onBoardClick({ bot: c.bot, flow: c.flow, board, token: c.token, chatId: c.chatId, leadId: c.leadId, from: c.cq.from ?? {}, messageId: c.cq.message?.message_id }, a, handle) : "Essa op\xE7\xE3o n\xE3o est\xE1 mais dispon\xEDvel.";
+  }
+  if (kind2 === "cmb") return await onFormCombo(c, a, b);
+  if (kind2 === "bd" && a) return await onDownsell(c, a, Number(b), d || "n");
+  if (kind2 === "bu" && a) return await onUpsellBump(c, a, b === "y");
+  if (kind2 === "intl") return await sendIntl(c.bot, c.flow, c.token, c.chatId, c.leadId);
+  if (kind2 === "buy" && a) return await onBuy(c, a, b === "ok");
+  if (kind2 === "bmp" && a) return await onBump(c, a, b === "y");
+  if (kind2 === "renew" && a) return await onRenew(c, a);
+  if (kind2 === "dwn" && a) return await onDownsell(c, a, Number(b));
+  if (kind2 === "up" && a) return await onUpsell(c, a, b === "y");
+  if (kind2 === "packs") return await onPacks(c);
+  if (kind2 === "plans") {
+    await sendPlans(c.bot, c.flow, c.token, c.chatId, fill(c.flow?.settings.welcome_split_text || "\u{1F447} Escolha seu plano:", {}), { extra: await welcomeExtras(c.bot, c.flow) });
+    return "";
+  }
+  if (kind2 === "rmk" && a) return await onRemarketing(c, a, Number(b));
+  if (kind2 === "check" && a) return await onCheck(c, a);
+  if (kind2 === "prev" && a) {
+    const s = await stepById(a);
+    return s ? await runPreview(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from.first_name ?? "", s) : "Pr\xE9via indispon\xEDvel.";
+  }
+  return "";
+}
+async function onCallback(bot, token2, cq) {
+  const [kind2, a, b, d] = String(cq.data ?? "").split(":");
+  let answer = "";
+  try {
+    const chatId = cq.message?.chat?.id ?? cq.from.id;
+    const lead = await upsertLead(bot, cq.from, chatId, null);
+    answer = await route({ bot, token: token2, cq, chatId, leadId: lead.id, flow: await loadFlow(bot) }, kind2, a, b, d);
+  } catch (e) {
+    console.error("callback", e.message);
+    await alert(bot, kind2 === "check" ? "Falha ao conferir um pagamento" : 'Falha ao atender um clique (o lead viu "N\xE3o consegui concluir")', e.message);
+    await db.from("bots").update({ last_error: e.message.slice(0, 300) }).eq("id", bot.id);
+    answer = "N\xE3o consegui concluir agora. Tente de novo em instantes.";
+  }
+  await tg(token2, "answerCallbackQuery", { callback_query_id: cq.id, text: answer.slice(0, 190), show_alert: kind2 === "check" }).catch(() => {
+  });
+}
+async function onOtherMessage(bot, msg) {
+  const { data: lead } = await db.from("bot_leads").update({ last_seen_at: (/* @__PURE__ */ new Date()).toISOString(), is_blocked: false }).eq("bot_id", bot.id).eq("telegram_user_id", msg.from?.id).select("id").maybeSingle();
+  const kind2 = msg.photo ? "photo" : msg.video ? "video" : msg.voice ? "voice" : msg.document ? "document" : "text";
+  await logMessage(bot.workspace_id, lead?.id, "in", msg.text ?? msg.caption ?? null, kind2);
+}
+async function onMemberJoined(bot, token2, u) {
+  const was = u.old_chat_member?.status, now = u.new_chat_member?.status;
+  if (!["member", "restricted"].includes(now) || ["member", "administrator", "creator", "restricted"].includes(was)) return;
+  const { data: g } = await db.from("vip_groups").select("welcome_text").eq("bot_id", bot.id).eq("chat_id", u.chat?.id).maybeSingle();
+  if (!g?.welcome_text) return;
+  const user = u.new_chat_member?.user ?? {};
+  await tg(token2, "sendMessage", { chat_id: u.chat.id, text: fill(g.welcome_text, { nome: esc(user.first_name ?? "") }), parse_mode: "HTML" });
+}
+async function handleTelegram(req, botId) {
+  const bot = await cached(`bot:${botId}`, 1e4, () => loadBot(botId));
+  if (!bot) return new Response("bot desconhecido", { status: 404 });
+  if (bot.mode !== "ativo") return new Response("ok");
+  const [secret, u, token2] = await Promise.all([
+    cached(`hook:${bot.id}`, 3e5, () => webhookSecret(bot.id)),
+    req.json().catch(() => ({})),
+    botToken(bot)
+  ]);
+  if (!sameText(req.headers.get("x-telegram-bot-api-secret-token") ?? "", secret)) return new Response("n\xE3o autorizado", { status: 401 });
+  try {
+    const m = u.message;
+    if (m?.chat?.type === "private" && m.text?.startsWith("/start")) await onStart(bot, token2, m);
+    else if (m?.chat?.type === "private") await onOtherMessage(bot, m);
+    else if (u.callback_query) await onCallback(bot, token2, u.callback_query);
+    else if (u.my_chat_member) await onChatMember(bot, u.my_chat_member);
+    else if (u.chat_member) await onMemberJoined(bot, token2, u.chat_member);
+  } catch (e) {
+    console.error("telegram", e.message);
+    await alert(bot, "Erro ao responder no rob\xF4", e.message);
+    await db.from("bots").update({ last_error: e.message.slice(0, 300) }).eq("id", bot.id);
+  }
+  return new Response("ok");
+}
+
+// supabase/functions/telegram/pay.ts
+var ok = (msg = "ok") => new Response(msg, { status: 200 });
+async function handlePay(req, gatewayId) {
+  const raw = await req.text();
+  const gw = await loadGateway(gatewayId);
+  if (!gw) return new Response("gateway desconhecido", { status: 404 });
+  const hmac = await readSecret(gw.webhook_secret_id);
+  const signed = await verifySignature(gw.provider, hmac, req, raw);
+  if (signed === false) return new Response("assinatura inv\xE1lida", { status: 401 });
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return new Response("json inv\xE1lido", { status: 400 });
+  }
+  const w = readWebhook3(gw.provider, body);
+  const delivery = `${w.externalId ?? "?"}:${w.event}`;
+  let { data: ev, error } = await db.from("payment_events").insert({
+    workspace_id: gw.workspace_id,
+    gateway_id: gw.id,
+    delivery_id: delivery,
+    external_id: w.externalId,
+    event: w.event,
+    signature_ok: signed,
+    payload: body
+  }).select("id").maybeSingle();
+  if (error) {
+    const { data: prev } = await db.from("payment_events").select("id,status").eq("gateway_id", gw.id).eq("delivery_id", delivery).maybeSingle();
+    if (!prev || !["nao_confirmado", "recebido"].includes(String(prev.status)) && !String(prev.status).startsWith("erro")) return ok("repetido");
+    ev = { id: prev.id };
+    error = null;
+  }
+  if (!w.shouldCheck) {
+    await db.from("payment_events").update({ status: "ignorado" }).eq("id", ev?.id);
+    return ok();
+  }
+  let q = db.from("payments").select("*").eq("gateway_id", gw.id);
+  q = w.externalId ? q.eq("external_id", w.externalId) : q.eq("id", w.magicId);
+  const { data: p } = await q.maybeSingle();
+  if (!p) {
+    await db.from("payment_events").update({ status: "sem_pedido" }).eq("id", ev?.id);
+    return ok();
+  }
+  const work = (async () => {
+    try {
+      let r = await confirmAndDeliver(p, { resend: false, raw: body });
+      for (let i = 0; r === "aguardando" && i < 2; i++) {
+        await new Promise((res) => setTimeout(res, 3e3));
+        r = await confirmAndDeliver(p, { resend: false, raw: body });
+      }
+      await db.from("payment_events").update({ status: r === "aguardando" ? "nao_confirmado" : r, payment_id: p.id }).eq("id", ev?.id);
+    } catch (e) {
+      await db.from("payment_events").update({ status: `erro: ${e.message}`.slice(0, 300), payment_id: p.id }).eq("id", ev?.id);
+    }
+  })();
+  const rt = globalThis.EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(work);
+  else await work;
+  return ok();
+}
+
+// supabase/functions/telegram/remarketing.ts
+var BATCH = 150;
+var pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function startDue() {
+  const { data } = await db.from("remarketing_campaigns").select("id").eq("status", "agendado").or(`scheduled_at.is.null,scheduled_at.lte.${(/* @__PURE__ */ new Date()).toISOString()}`).limit(20);
+  for (const c of data ?? []) await db.rpc("tg_campaign_fill", { _campaign: c.id });
+}
+async function sendOne(c, ctx, lead) {
+  const m = c.message ?? {};
+  if (m.media?.length) await sendMedia(ctx.token, lead.chat_id, m.media);
+  const text = fill(m.text || "Oi {nome}! Tenho uma condi\xE7\xE3o especial para voc\xEA:", { nome: esc(lead.first_name ?? "") });
+  if (m.show_plans !== false) {
+    return await sendPlans(ctx.bot, ctx.flow, ctx.token, lead.chat_id, text, { pct: clampPct(m.discount), cb: (i) => `rmk:${c.id}:${i}` });
+  }
+  await tg(ctx.token, "sendMessage", { chat_id: lead.chat_id, text, parse_mode: "HTML" });
+  return text;
+}
+async function runCampaigns() {
+  await startDue();
+  const { data: camps } = await db.from("remarketing_campaigns").select("*").eq("status", "enviando").order("started_at").limit(10);
+  let budget = BATCH, sent = 0;
+  for (const c of camps ?? []) {
+    if (budget <= 0) break;
+    const bot = await loadBot(c.bot_id);
+    const token2 = bot ? await botToken(bot).catch(() => "") : "";
+    if (!bot || !token2) {
+      await db.from("remarketing_campaigns").update({ status: "pausado" }).eq("id", c.id);
+      continue;
+    }
+    const ctx = { bot, token: token2, flow: await loadFlow(bot) };
+    const { data: rows } = await db.from("remarketing_sends").select("lead_id, bot_leads!inner(id,workspace_id,first_name,chat_id,is_blocked)").eq("campaign_id", c.id).eq("status", "pendente").limit(budget);
+    if (!rows?.length) {
+      await db.from("remarketing_campaigns").update({ status: "concluido", finished_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", c.id);
+      continue;
+    }
+    for (const r of rows) {
+      const { data: now } = sent % 25 === 0 ? await db.from("remarketing_campaigns").select("status").eq("id", c.id).single() : { data: { status: "enviando" } };
+      if (now?.status !== "enviando") break;
+      const lead = r.bot_leads;
+      let status = "enviado";
+      try {
+        if (lead.is_blocked) status = "bloqueado";
+        else {
+          const text = await sendOne(c, ctx, lead);
+          await logMessage(lead.workspace_id, lead.id, "out", text, "remarketing");
+          sent++;
+        }
+      } catch (e) {
+        const msg = e.message;
+        status = /blocked|deactivated|chat not found/i.test(msg) ? "bloqueado" : "falhou";
+        if (status === "bloqueado") await db.from("bot_leads").update({ is_blocked: true }).eq("id", lead.id);
+      }
+      await db.from("remarketing_sends").update({ status, sent_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("campaign_id", c.id).eq("lead_id", r.lead_id);
+      budget--;
+      await pause(40);
+    }
+    const { count } = await db.from("remarketing_sends").select("lead_id", { count: "exact", head: true }).eq("campaign_id", c.id).in("status", ["enviado", "convertido"]);
+    await db.from("remarketing_campaigns").update({ sent_count: count ?? 0 }).eq("id", c.id);
+  }
+  return sent;
+}
+async function runGroupPosts() {
+  const { data: due } = await db.from("group_posts").select("id").eq("status", "agendado").lte("scheduled_at", (/* @__PURE__ */ new Date()).toISOString()).limit(30);
+  if (!due?.length) return 0;
+  const { data: posts } = await db.from("group_posts").update({ status: "enviando" }).in("id", due.map((d) => d.id)).eq("status", "agendado").select("*, vip_groups!inner(chat_id,bot_id)");
+  let sent = 0;
+  for (const p of posts ?? []) {
+    try {
+      const bot = await loadBot(p.vip_groups.bot_id);
+      if (!bot) throw new Error("Rob\xF4 n\xE3o encontrado.");
+      const token2 = await botToken(bot);
+      const chat = p.vip_groups.chat_id;
+      if (p.media?.length) await sendMedia(token2, chat, p.media);
+      const buttons = (p.buttons ?? []).filter((b) => b?.text && /^https?:\/\//.test(b.url)).map((b) => [{ text: b.text, url: b.url }]);
+      let msgId = null;
+      if (p.text) {
+        const r = await tg(token2, "sendMessage", { chat_id: chat, text: p.text, parse_mode: "HTML", ...buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {} });
+        msgId = r.message_id;
+      }
+      if (p.pin && msgId) await tg(token2, "pinChatMessage", { chat_id: chat, message_id: msgId, disable_notification: true }).catch(() => {
+      });
+      await db.from("group_posts").update({ status: "enviado", sent_at: (/* @__PURE__ */ new Date()).toISOString(), error: null }).eq("id", p.id);
+      sent++;
+    } catch (e) {
+      await db.from("group_posts").update({ status: "erro", error: e.message.slice(0, 300) }).eq("id", p.id);
+    }
+  }
+  return sent;
+}
+
+// supabase/functions/telegram/cron.ts
+async function runDeletes() {
+  const { data } = await db.from("tg_scheduled_deletes").select("id,bot_id,chat_id,message_ids").eq("done", false).lte("due_at", (/* @__PURE__ */ new Date()).toISOString()).limit(100);
+  let n = 0;
+  for (const r of data ?? []) {
+    const bot = await loadBot(r.bot_id);
+    const token2 = bot ? await botToken(bot).catch(() => "") : "";
+    if (token2) await tg(token2, "deleteMessages", { chat_id: r.chat_id, message_ids: r.message_ids }).then(() => n++, (e) => console.error("apagar", e.message));
+    await db.from("tg_scheduled_deletes").update({ done: true }).eq("id", r.id);
+  }
+  return n;
+}
+var DAY = 864e5;
+var DEFAULT_RENEW = "\u23F0 {nome}, seu acesso ao <b>{plano}</b> vence em {dias} dia(s) ({data_expiracao}). Renove agora para n\xE3o perder:";
+var DEFAULT_TODAY = "\u23F0 {nome}, seu acesso ao <b>{plano}</b> vence hoje. Renove agora para n\xE3o perder:";
+var DEFAULT_EXPIRED = "Seu acesso ao <b>{plano}</b> venceu. Quando quiser voltar, \xE9 s\xF3 escolher um plano:";
+var ctxCache = /* @__PURE__ */ new Map();
+async function ctxOf(botId) {
+  if (!botId) return null;
+  if (ctxCache.has(botId)) return ctxCache.get(botId) ?? null;
+  const bot = await loadBot(botId);
+  const ctx = bot ? { bot, token: await botToken(bot).catch(() => ""), flow: await loadFlow(bot) } : null;
+  ctxCache.set(botId, ctx && ctx.token ? ctx : null);
+  return ctxCache.get(botId) ?? null;
+}
+var dmy = (iso) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+var daysLeft = (iso) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / DAY));
+async function leadOf2(id) {
+  const { data } = await db.from("bot_leads").select("id,workspace_id,first_name,chat_id,telegram_user_id,is_blocked").eq("id", id).maybeSingle();
+  return data;
+}
+async function botOfPayment(paymentId) {
+  if (!paymentId) return null;
+  const { data } = await db.from("payments").select("bot_id").eq("id", paymentId).maybeSingle();
+  return data?.bot_id ?? null;
+}
+async function offerName(id) {
+  if (!id) return "seu plano";
+  const { data } = await db.from("offers").select("name").eq("id", id).maybeSingle();
+  return data?.name ?? "seu plano";
+}
+async function notices() {
+  const horizon = new Date(Date.now() + 15 * DAY).toISOString();
+  const { data } = await db.from("subscriptions").select("id,lead_id,payment_id,offer_id,vip_group_id,ends_at,notices").eq("status", "ativa").not("ends_at", "is", null).lte("ends_at", horizon).gt("ends_at", (/* @__PURE__ */ new Date()).toISOString()).limit(300);
+  const done = /* @__PURE__ */ new Set();
+  let sent = 0;
+  for (const s of data ?? []) {
+    const key = `${s.lead_id}:${s.payment_id}`;
+    if (done.has(key)) continue;
+    const ctx = await ctxOf(await botOfPayment(s.payment_id));
+    if (!ctx) continue;
+    const days = (ctx.flow?.settings.renew_days ?? [3, 1, 0]).map(Number);
+    const left = daysLeft(s.ends_at);
+    if (!days.includes(left) || (s.notices ?? []).includes(left)) continue;
+    done.add(key);
+    const lead = await leadOf2(s.lead_id);
+    if (!lead || lead.is_blocked) continue;
+    const vars2 = { nome: esc(lead.first_name ?? ""), plano: esc(await offerName(s.offer_id)), dias: String(left), data_expiracao: dmy(s.ends_at) };
+    const tpl = left === 0 ? DEFAULT_TODAY : ctx.flow?.settings.renew_text || DEFAULT_RENEW;
+    try {
+      if (ctx.flow?.settings.renew_media?.length) await sendMedia(ctx.token, lead.chat_id, ctx.flow.settings.renew_media).catch(() => {
+      });
+      const text = await sendPlans(ctx.bot, ctx.flow, ctx.token, lead.chat_id, fill(tpl, vars2), { pct: clampPct(ctx.flow?.settings.renew_discount), cb: (_i, o) => `renew:${o.id}` });
+      await logMessage(lead.workspace_id, lead.id, "out", text, "renovacao");
+      sent++;
+    } catch (e) {
+      console.error("aviso", e.message);
+    }
+    const { data: same } = await db.from("subscriptions").select("id,notices").eq("lead_id", s.lead_id).eq("payment_id", s.payment_id);
+    for (const x of same ?? []) await db.from("subscriptions").update({ notices: [...x.notices ?? [], left], warned_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", x.id);
+  }
+  return sent;
+}
+async function expire() {
+  const { data } = await db.from("subscriptions").select("id,lead_id,payment_id,offer_id,vip_group_id,ends_at,notices").eq("status", "ativa").not("ends_at", "is", null).lte("ends_at", (/* @__PURE__ */ new Date()).toISOString()).limit(200);
+  const told = /* @__PURE__ */ new Set();
+  let removed = 0;
+  for (const s of data ?? []) {
+    const ctx = await ctxOf(await botOfPayment(s.payment_id));
+    const lead = await leadOf2(s.lead_id);
+    const kick = ctx?.flow?.settings.kick_on_expire !== false && ctx?.flow?.settings.expire_action !== "manter";
+    let status = "expirada";
+    if (ctx && lead && kick) {
+      const { data: g } = await db.from("vip_groups").select("chat_id").eq("id", s.vip_group_id).maybeSingle();
+      try {
+        await tg(ctx.token, "banChatMember", { chat_id: g?.chat_id, user_id: lead.telegram_user_id });
+        await tg(ctx.token, "unbanChatMember", { chat_id: g?.chat_id, user_id: lead.telegram_user_id, only_if_banned: true });
+        status = "removido";
+        removed++;
+      } catch (e) {
+        console.error("remover", e.message);
+      }
+    }
+    await db.from("subscriptions").update({ status, removed_at: status === "removido" ? (/* @__PURE__ */ new Date()).toISOString() : null }).eq("id", s.id);
+    if (ctx && lead) {
+      await db.from("bot_events").insert({ workspace_id: lead.workspace_id, bot_id: ctx.bot.id, lead_id: lead.id, type: "vip_removido", offer_id: s.offer_id });
+      const key = `${s.lead_id}:${s.payment_id}`;
+      if (!told.has(key) && !lead.is_blocked) {
+        told.add(key);
+        const vars2 = { nome: esc(lead.first_name ?? ""), plano: esc(await offerName(s.offer_id)) };
+        try {
+          const text = await sendPlans(ctx.bot, ctx.flow, ctx.token, lead.chat_id, fill(ctx.flow?.settings.expire_text || DEFAULT_EXPIRED, vars2), { pct: clampPct(ctx.flow?.settings.renew_discount), cb: (_i, o) => `renew:${o.id}` });
+          await logMessage(lead.workspace_id, lead.id, "out", text, "expirou");
+        } catch (e) {
+          console.error("expirou", e.message);
+        }
+      }
+    }
+  }
+  return removed;
+}
+async function stalePix() {
+  const { data } = await db.from("payments").update({ status: "expirado", updated_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("status", "gerado").lt("created_at", new Date(Date.now() - DAY).toISOString()).select("id");
+  return data?.length ?? 0;
+}
+async function handleCron(req) {
+  const { data: secret } = await db.rpc("tg_cron_secret");
+  if (!secret || !sameText(req.headers.get("x-cron-secret") ?? "", String(secret))) return new Response("n\xE3o autorizado", { status: 401 });
+  ctxCache.clear();
+  const tenth = (/* @__PURE__ */ new Date()).getUTCMinutes() % 10 === 0 || req.headers.get("x-cron-all") === "1";
+  const out = { etapas: await runQueue(), remarketing: await runCampaigns(), posts: await runGroupPosts(), webhooks: await runWebhooks(), apagadas: await runDeletes(), quadro: await runBoardQueue(), cache: await runMediaCache(), ...tenth ? { avisos: await notices(), removidos: await expire(), pix_expirados: await stalePix() } : {} };
+  return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } });
+}
+
+// supabase/functions/telegram/index.ts
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsFor(req) });
+  if (req.method !== "POST") return new Response("ok");
+  const parts = new URL(req.url).pathname.split("/").filter(Boolean);
+  const i = parts.indexOf("telegram");
+  const [route2, id] = parts.slice(i + 1);
+  const uuid = /^[0-9a-f-]{36}$/i.test(id ?? "");
+  if (route2 === "pay") {
+    const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "sem-ip";
+    const { data: ok2 } = await db.rpc("rate_ok", { _key: `pay:${ip}`, _max: 120, _secs: 60 });
+    if (ok2 === false) return new Response("muitos pedidos", { status: 429 });
+  }
+  try {
+    if (route2 === "tg" && uuid) return await handleTelegram(req, id);
+    if (route2 === "pay" && uuid) return await handlePay(req, id);
+    if (route2 === "admin") return await handleAdmin(req);
+    if (route2 === "cron") return await handleCron(req);
+  } catch (e) {
+    console.error(route2, e.message);
+    return new Response("erro", { status: 500 });
+  }
+  return new Response("rota desconhecida", { status: 404 });
+});

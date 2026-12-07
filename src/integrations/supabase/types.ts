@@ -601,7 +601,13 @@ export interface TgSecretStatus {
 }
 
 export interface TgMedia { url: string; type: "photo" | "video" | "audio" }
+/** Combo "monte o seu" (Planos › Combo e bloco do Quadro): mesma regra no robô. */
+export interface TgComboSettings {
+  enabled?: boolean; button_text?: string; text?: string; offer_ids?: string[]; exclusive?: string[]; finish_text?: string;
+  price_mode?: "pct" | "fixed"; tiers?: { min: number; pct: number }[]; prices?: { qty: number; price: number }[];
+}
 export interface TgFlowSettings {
+  combo?: TgComboSettings;
   welcome_text?: string; welcome_media?: TgMedia[]; welcome_links?: { text: string; url: string }[];
   pix_text?: string; paid_text?: string;
   renew_days?: number[]; renew_text?: string; expire_text?: string; renew_discount?: number; kick_on_expire?: boolean;

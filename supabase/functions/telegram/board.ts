@@ -2,12 +2,13 @@
 // Blocos: start · mensagem · planos · downsell · bump · pix · upsell · espera.
 // Cada botão vira "g:<bloco>:<saída>". O que a pessoa escolheu (plano, desconto, bump) fica em tg_board_state.
 // Tempo (espera, "não pagou em X min") fica na fila tg_board_runs, que o agendador roda a cada minuto.
-import { colorOf, db, fill, loadBot, loadFlow, logMessage, paint, type Bot, type Flow, type Media } from "./db.ts";
+import { colorOf, db, fill, later, loadBot, loadFlow, logMessage, paint, type Bot, type Flow, type Media } from "./db.ts";
 import type { Payment } from "./deliver.ts";
 import { createPix } from "./pix.ts";
 import { discounted, offersOf, type Offer } from "./plans.ts";
 import { botToken } from "./db.ts";
 import { brl, cachedIds, esc, fileIdOf, remember, tg } from "./tg.ts";
+import { comboKeyboard, comboOffers, comboPrice, comboRules, toggle, type ComboCfg } from "./combo.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -105,61 +106,41 @@ async function runPlans(c: BCtx, n: BNode) {
   const text = offers.length ? `${head}\n\n${lines.join("\n")}` : `${head}\n\n(Nenhum plano disponível no momento.)`;
   const color = colorOf(c.flow, "plans");
   const custom = (d.plan_buttons ?? {}) as Record<string, { text?: string; color?: Btn["color"] }>;
-  const kb = offers.map((o) => [paint({ text: (custom[o.id]?.text || `${o.name} · ${brl(discounted(o.price, pct))}`).slice(0, 64), callback_data: `g:${n.id}:${o.id}` }, custom[o.id]?.color ?? c.flow.settings.button_colors?.plan?.[o.id] ?? color)]);
+  const kb: Kb = offers.map((o) => [paint({ text: (custom[o.id]?.text || `${o.name} · ${brl(discounted(o.price, pct))}`).slice(0, 64), callback_data: `g:${n.id}:${o.id}` }, custom[o.id]?.color ?? c.flow.settings.button_colors?.plan?.[o.id] ?? color)]);
+  // Botões extras do bloco de planos (ex.: "🎁 Monte seu combo"): cada um tem sua própria seta.
+  for (const b of ((d.buttons ?? []) as Btn[]).filter((x) => x.text)) kb.push([paint(b.url ? { text: b.text.slice(0, 64), url: b.url } : { text: b.text.slice(0, 64), callback_data: `g:${n.id}:${b.id}` }, b.color ?? color)]);
   await sendRich(c, d, text, kb);
   await logMessage(c.bot.workspace_id, c.leadId, "out", text, n.type);
 }
 
-/** Combo: desconto da maior faixa que vale para a quantidade marcada. */
-const comboPct = (d: Any, n: number) => Math.min(90, Math.max(0, ...((d.tiers ?? []) as { min: number; pct: number }[]).filter((t) => n >= t.min).map((t) => Number(t.pct))));
-
-async function comboOffers(c: BCtx, d: Any) {
-  const all = await offersOf(c.bot, ["plano", "pack"]);
-  return ((d.offer_ids ?? []) as string[]).map((id) => all.find((o) => o.id === id)).filter(Boolean) as Offer[];
-}
-
-/** Teclado do combo: ⬜/✅ em cada item e, embaixo, finalizar com o total já com desconto. */
-function comboKb(c: BCtx, n: BNode, offers: Offer[], picked: string[]): Kb {
-  const d = n.data ?? {};
-  const custom = (d.plan_buttons ?? {}) as Record<string, { text?: string; color?: Btn["color"] }>;
-  const rows: Kb = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "✅" : "⬜"} ${custom[o.id]?.text || `${o.name} · ${brl(o.price)}`}`.slice(0, 64), callback_data: `g:${n.id}:t:${o.id}` }, custom[o.id]?.color ?? null)]);
-  const sel = offers.filter((o) => picked.includes(o.id));
-  if (sel.length) {
-    const pct = comboPct(d, sel.length);
-    const total = discounted(sel.reduce((t, o) => t + Number(o.price), 0), pct);
-    rows.push([paint({ text: `${d.finish_text || "💰 Finalizar"} · ${brl(total)}${pct ? ` (-${pct}%)` : ""}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, "success")]);
-  }
-  return rows;
-}
+/** Combo: mesma regra do formulário (combo.ts): % por quantidade ou valor fechado. */
+const comboKb = (n: BNode, offers: Offer[], picked: string[]): Kb =>
+  comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint as never);
 
 async function runCombo(c: BCtx, n: BNode) {
-  const d = n.data ?? {};
-  const offers = await comboOffers(c, d);
+  const d = (n.data ?? {}) as ComboCfg;
+  const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack"]));
   await setState(c, { ...(await getState(c)), combo: [] });
-  const tiers = ((d.tiers ?? []) as { min: number; pct: number }[]).filter((t) => t.pct > 0).map((t) => `${t.min}+ itens: <b>-${t.pct}%</b>`).join("\n");
-  const text = `${fill(d.text || "Monte seu combo 👇", vars(c))}${tiers ? `\n\n${tiers}` : ""}`;
-  await sendRich(c, d, text, comboKb(c, n, offers, []));
+  const rules = comboRules(d);
+  const text = `${fill(d.text || "Monte seu combo 👇", vars(c))}${rules ? `\n\n${rules}` : ""}`;
+  await sendRich(c, d, text, comboKb(n, offers, []));
   await logMessage(c.bot.workspace_id, c.leadId, "out", text, "combo");
 }
 
 /** Toque no combo: marca/desmarca (atualiza os botões da mesma mensagem) ou finaliza. */
 async function onCombo(c: BCtx, n: BNode, handle: string) {
-  const d = n.data ?? {};
+  const d = (n.data ?? {}) as ComboCfg;
   const s = await getState(c);
-  const offers = await comboOffers(c, d);
+  const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack"]));
   if (handle.startsWith("t:")) {
-    const id = handle.slice(2);
-    const ex = (d.exclusive ?? []) as string[];
-    let picked = s.combo ?? [];
-    picked = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked.filter((x) => !(ex.includes(id) && ex.includes(x))), id];
+    const picked = toggle(d, s.combo ?? [], handle.slice(2));
     await setState(c, { ...s, combo: picked });
-    if (c.messageId) await tg(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: c.messageId, reply_markup: { inline_keyboard: comboKb(c, n, offers, picked) } }).catch(() => {});
+    if (c.messageId) await tg(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: c.messageId, reply_markup: { inline_keyboard: comboKb(n, offers, picked) } }).catch(() => {});
     return "";
   }
   const sel = offers.filter((o) => (s.combo ?? []).includes(o.id));
   if (!sel.length) return "Marque pelo menos um item.";
-  const pct = comboPct(d, sel.length);
-  const total = discounted(sel.reduce((t, o) => t + Number(o.price), 0), pct);
+  const { total } = comboPrice(d, sel);
   await setState(c, { offer: sel[0].id, extras: sel.slice(1).map((o) => o.id), pct: 0, total, stage: "inicial", combo: [] });
   if (targets(c, n.id, "ok").length) await follow(c, n.id, "ok"); else await runPix(c, { id: n.id, type: "pix", data: {} });
   return "";
@@ -217,8 +198,7 @@ async function runDelay(c: BCtx, n: BNode) {
 
 /** Números do quadro: "visto" quando o bloco roda, "toque" quando a pessoa aperta um botão dele. Nunca atrapalha o fluxo. */
 async function mark(c: BCtx, node: string, acao: "visto" | "toque", saida?: string) {
-  await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "quadro", meta: { quadro: node, acao, ...(saida ? { saida } : {}) } })
-    .then(() => undefined, () => undefined);
+  later((async () => { await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "quadro", meta: { quadro: node, acao, ...(saida ? { saida } : {}) } }); })());
 }
 
 /** Executa um bloco. */
@@ -252,6 +232,10 @@ export async function onBoardClick(c: BCtx, id: string, handle: string): Promise
   await mark(c, n.id, "toque", handle);
   const has = (h: string) => targets(c, n.id, h).length > 0;
   if (n.type === "combo") return await onCombo(c, n, handle);
+  if ((n.type === "plans" || n.type === "downsell") && ((n.data?.buttons ?? []) as Btn[]).some((b) => b.id === handle)) {
+    await follow(c, n.id, handle);
+    return "";
+  }
   if (n.type === "plans" || n.type === "downsell") {
     const s: State = { offer: handle, pct: Number(n.data?.discount ?? 0), extras: [], stage: n.type === "downsell" ? "downsell" : "inicial" };
     await setState(c, s);

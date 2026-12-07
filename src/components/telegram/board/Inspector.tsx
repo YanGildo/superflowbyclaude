@@ -9,6 +9,7 @@ import { shortId, tgBlock, type TgBoardButton, type TgBoardData, type TgBoardKin
 import { MediaList, MessageField } from "../flow/Fields";
 import { EmojiInput } from "@/components/common/Emoji";
 import { OfferPicker, PlansPicker } from "./OfferPickers";
+import { ComboRules } from "../ComboRules";
 
 type Props = { flow: TgFlow; wsId: string; type: TgBoardKind; data: TgBoardData; set: (p: Partial<TgBoardData>) => void };
 
@@ -79,12 +80,26 @@ function MessageEditor({ data, set, wsId }: Props) {
   );
 }
 
+/** Botões a mais no bloco de planos (ex.: "🎁 Monte seu combo"): cada um ganha sua bolinha para ligar em outro bloco. */
+function ExtraButtons({ data, set }: Pick<Props, "data" | "set">) {
+  const btns = data.buttons ?? [];
+  return (
+    <div className="space-y-2">
+      <Label>Botões extras (ex.: combos)</Label>
+      {btns.map((b, i) => <ButtonRow key={b.id} b={b} onChange={(nb) => set({ buttons: btns.map((x, j) => (j === i ? nb : x)) })} onRemove={() => set({ buttons: btns.filter((_, j) => j !== i) })} />)}
+      <Button type="button" size="sm" variant="outline" onClick={() => set({ buttons: [...btns, { id: shortId(), text: "🎁 Monte seu combo" }] })}><Plus className="size-4" />Adicionar botão</Button>
+      <p className="text-xs text-muted-foreground">Ligue a bolinha do botão no bloco &quot;Monte seu combo&quot; (ou em qualquer outro passo).</p>
+    </div>
+  );
+}
+
 function PlansEditor({ flow, type, data, set, wsId }: Props) {
   return (
     <>
       <PlansPicker flow={flow} data={data} set={set} />
       {type === "downsell" && <Num id="bd-disc" label="Desconto (%)" value={Number(data.discount ?? 0)} max={90} onChange={(n) => set({ discount: n })} />}
       <MessageField id="bd-text" label="Texto acima dos planos" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={VARS} rows={3} />
+      {type === "plans" && <ExtraButtons data={data} set={set} />}
       <MediaAndStyle data={data} set={set} wsId={wsId} />
     </>
   );
@@ -108,39 +123,10 @@ function OfferEditor({ flow, type, data, set, wsId }: Props) {
 /** Combo: itens, "só um destes", faixas de desconto e texto do botão de finalizar. */
 function ComboEditor({ flow, data, set, wsId }: Props) {
   const offers = useOffers().data ?? [];
-  const ids = data.offer_ids ?? [];
-  const ex = data.exclusive ?? [];
-  const tiers = data.tiers ?? [];
-  const setTier = (i: number, t: { min: number; pct: number }) => set({ tiers: tiers.map((x, j) => (j === i ? t : x)) });
   return (
     <>
       <PlansPicker flow={flow} data={data} set={set} />
-      {ids.length > 1 && (
-        <fieldset className="space-y-1 rounded-md border p-2">
-          <legend className="px-1 text-xs font-medium">Só dá para marcar um destes</legend>
-          <p className="text-[11px] text-muted-foreground">Ex.: Acervo mensal, trimestral e vitalício. Marcar um desmarca os outros.</p>
-          {ids.map((id) => (
-            <label key={id} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="size-4 accent-primary" checked={ex.includes(id)} onChange={() => set({ exclusive: ex.includes(id) ? ex.filter((x) => x !== id) : [...ex, id] })} />
-              {offers.find((o) => o.id === id)?.name ?? "plano"}
-            </label>
-          ))}
-        </fieldset>
-      )}
-      <fieldset className="space-y-1.5 rounded-md border p-2">
-        <legend className="px-1 text-xs font-medium">Desconto por quantidade</legend>
-        {tiers.map((t, i) => (
-          <div key={i} className="flex items-center gap-1.5 text-sm">
-            <Input type="number" min={1} value={t.min} onChange={(e) => setTier(i, { ...t, min: Math.max(1, Number(e.target.value) || 1) })} className="h-8 w-16" aria-label="Itens" />
-            <span>itens ou mais =</span>
-            <Input type="number" min={0} max={90} value={t.pct} onChange={(e) => setTier(i, { ...t, pct: Math.min(90, Math.max(0, Number(e.target.value) || 0)) })} className="h-8 w-16" aria-label="Desconto" />
-            <span>%</span>
-            <Button type="button" size="icon" variant="ghost" className="size-7" aria-label="Remover faixa" onClick={() => set({ tiers: tiers.filter((_, j) => j !== i) })}><Trash2 className="size-3.5" /></Button>
-          </div>
-        ))}
-        <Button type="button" size="sm" variant="outline" onClick={() => set({ tiers: [...tiers, { min: (tiers.at(-1)?.min ?? 1) + 1, pct: (tiers.at(-1)?.pct ?? 0) + 5 }] })}><Plus className="size-4" />Faixa</Button>
-      </fieldset>
-      <div className="space-y-1"><Label htmlFor="bd-finish">Botão de finalizar</Label><EmojiInput id="bd-finish" value={data.finish_text ?? ""} onValue={(v) => set({ finish_text: v })} placeholder="💰 Finalizar" /></div>
+      <ComboRules value={data} set={set} offers={offers} idPrefix="bd" />
       <MessageField id="bd-text" label="Texto" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={VARS} rows={3} />
       <MediaAndStyle data={data} set={set} wsId={wsId} />
     </>

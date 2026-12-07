@@ -1,6 +1,6 @@
 // Etapas de conversão: downsell (X min após o /start, para quem não comprou), upsell (depois da compra),
 // order bump (adicional antes do PIX), prévias que somem.
-import { botToken, colorOf, db, fill, loadBot, loadFlow, logMessage, paint, type Bot, type Flow, type Media } from "./db.ts";
+import { botToken, cached, colorOf, db, fill, loadBot, loadFlow, logMessage, paint, type Bot, type Flow, type Media } from "./db.ts";
 import { clampPct, discounted, offerById, offersOf, sendPlans } from "./plans.ts";
 import { brl, esc, sendMedia, tg } from "./tg.ts";
 
@@ -13,8 +13,10 @@ export type Step = {
 
 export async function stepsOf(flowId: string | null | undefined, kind: string): Promise<Step[]> {
   if (!flowId) return [];
-  const { data } = await db.from("flow_steps").select("*").eq("flow_id", flowId).eq("kind", kind).eq("enabled", true).order("position").order("created_at");
-  return (data ?? []) as Step[];
+  return await cached(`steps:${flowId}:${kind}`, 15_000, async () => {
+    const { data } = await db.from("flow_steps").select("*").eq("flow_id", flowId).eq("kind", kind).eq("enabled", true).order("position").order("created_at");
+    return (data ?? []) as Step[];
+  });
 }
 export async function stepById(id: string): Promise<Step | null> {
   const { data } = await db.from("flow_steps").select("*").eq("id", id).maybeSingle();

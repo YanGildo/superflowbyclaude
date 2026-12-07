@@ -1,10 +1,11 @@
 // Webhook do Telegram: /telegram/tg/<bot_id>
 // /start → boas-vindas do fluxo + planos (+ prévia e packs); compra → order bump → PIX; "Já paguei" → consulta o gateway;
 // upsell/downsell → aceitar gera o PIX; bot vira admin num grupo/canal → cadastra; lead bloqueia o bot → marca.
-import { botToken, colorOf, db, fill, loadBot, loadFlow, loadGateway, logMessage, paint, sameText, webhookSecret, type Bot, type Flow } from "./db.ts";
+import { botToken, cached, colorOf, db, fill, later, loadBot, loadFlow, loadGateway, logMessage, paint, sameText, webhookSecret, type Bot, type Flow } from "./db.ts";
 import { confirmAndDeliver, type Payment } from "./deliver.ts";
 import { check } from "./gateways.ts";
 import { createPix, sendPix } from "./pix.ts";
+import { comboKeyboard, comboOffers, comboPrice, comboRules, toggle } from "./combo.ts";
 import { clampPct, discounted, offerById, offersOf, sendPlans } from "./plans.ts";
 import { bumpOf, markAnswer, runPreview, scheduleDownsells, scheduleUpsell, stepById, stepsOf } from "./steps.ts";
 import { brl, esc, sendMedia, tg } from "./tg.ts";
@@ -22,10 +23,14 @@ async function upsertLead(bot: Bot, from: Any, chatId: number, startParam: strin
     chat_id: chatId, first_name: from.first_name ?? null, last_name: from.last_name ?? null,
     username: from.username ?? null, language_code: from.language_code ?? null, is_premium: !!from.is_premium, last_seen_at: new Date().toISOString(), is_blocked: false,
   };
-  const { data: found } = await db.from("bot_leads").select("id").eq("bot_id", bot.id).eq("telegram_user_id", from.id).maybeSingle();
-  if (found) {
-    await db.from("bot_leads").update(base).eq("id", found.id);
-    return { id: found.id as string, isNew: false };
+  // Lead que já existe: o id vem da memória/consulta e a atualização (nome, visto por último) roda depois de responder.
+  const known = await cached(`lead:${bot.id}:${from.id}`, 600_000, async () => {
+    const { data } = await db.from("bot_leads").select("id").eq("bot_id", bot.id).eq("telegram_user_id", from.id).maybeSingle();
+    return (data?.id as string | undefined) ?? null;
+  });
+  if (known) {
+    later((async () => { await db.from("bot_leads").update(base).eq("id", known); })());
+    return { id: known, isNew: false };
   }
   const { data, error } = await db.from("bot_leads").insert({
     ...base, workspace_id: bot.workspace_id, bot_id: bot.id, telegram_user_id: from.id, start_param: startParam,
@@ -40,6 +45,8 @@ async function welcomeExtras(bot: Bot, flow: Flow | null) {
   const preview = (await stepsOf(flow?.id, "preview"))[0];
   if (preview) rows.push([{ text: preview.options.button_text || "👀 Ver prévia", callback_data: `prev:${preview.id}` }]);
   if ((await offersOf(bot, ["pack"])).length) rows.push([{ text: "📦 Packs avulsos", callback_data: "packs" }]);
+  const cmb = flow?.settings.combo;
+  if (cmb?.enabled && (cmb.offer_ids ?? []).length) rows.unshift([paint({ text: (cmb.button_text || "🎁 Monte seu combo").slice(0, 64), callback_data: "cmb:open" }, colorOf(flow, "plans"))]);
   const lc = colorOf(flow, "links");
   for (const l of (flow?.settings.welcome_links ?? []).filter((x) => x?.text && /^https?:\/\//.test(x.url)).slice(0, 3)) rows.push([paint({ text: l.text, url: l.url }, lc)]);
   const support = (flow?.settings.support ?? "").trim().replace(/^@/, "");
@@ -70,41 +77,50 @@ async function sendWelcome(bot: Bot, flow: Flow | null, token: string, chatId: n
 }
 
 async function onStart(bot: Bot, token: string, msg: Any) {
+  const t0 = Date.now();
   const param = String(msg.text ?? "").split(/\s+/)[1]?.slice(0, 64) ?? null;
-  const lead = await upsertLead(bot, msg.from, msg.chat.id, param);
-  await logMessage(bot.workspace_id, lead.id, "in", msg.text ?? "/start");
-  await attachOrigin(bot.workspace_id, lead.id, param).catch((e) => console.error("origem", (e as Error).message));
-  if (lead.isNew) await track("start", { bot, leadId: lead.id });
-  await db.from("bot_events").insert({ workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: lead.id, type: "start", meta: param ? { start: param } : {} });
-  const flow = await loadFlow(bot);
+  // Lead e fluxo ao mesmo tempo; a resposta sai antes de qualquer registro.
+  const [lead, flow] = await Promise.all([upsertLead(bot, msg.from, msg.chat.id, param), loadFlow(bot)]);
   const board = boardOf(flow);
-  // Fluxo em modo QUADRO: o robô segue os blocos e setas desenhados no Superflow.
-  if (board && flow) return await startBoard({ bot, flow, board, token, chatId: msg.chat.id, leadId: lead.id, from: msg.from ?? {} });
-  const raw = flow?.settings.welcome_text || bot.welcome_text || DEFAULT_WELCOME;
-  const intro = fill(raw, { nome: esc(msg.from.first_name ?? ""), "bot.nome": esc(bot.name), "bot.username": bot.username ?? "" });
+  let sent = "";
   const ids: number[] = [];
-  if (flow?.settings.welcome_media?.length) {
-    ids.push(...await sendMedia(token, msg.chat.id, flow.settings.welcome_media).catch((e) => { console.error("mídia", e.message); return [] as number[]; }));
+  if (board && flow) {
+    // Fluxo em modo QUADRO: o robô segue os blocos e setas desenhados no Superflow.
+    await startBoard({ bot, flow, board, token, chatId: msg.chat.id, leadId: lead.id, from: msg.from ?? {} });
+  } else {
+    const raw = flow?.settings.welcome_text || bot.welcome_text || DEFAULT_WELCOME;
+    const intro = fill(raw, { nome: esc(msg.from.first_name ?? ""), "bot.nome": esc(bot.name), "bot.username": bot.username ?? "" });
+    if (flow?.settings.welcome_media?.length) {
+      ids.push(...await sendMedia(token, msg.chat.id, flow.settings.welcome_media).catch((e) => { console.error("mídia", e.message); return [] as number[]; }));
+    }
+    sent = await sendWelcome(bot, flow, token, msg.chat.id, intro, (id) => ids.push(id));
   }
-  const sent = await sendWelcome(bot, flow, token, msg.chat.id, intro, (id) => ids.push(id));
-  await logMessage(bot.workspace_id, lead.id, "out", sent);
-  // Apagar as boas-vindas depois de um tempo (máx. 48 h: o Telegram não deixa apagar depois disso).
-  const hours = Math.min(47.9, Math.max(0, Number(flow?.settings.welcome_delete_hours ?? 0)));
-  if (hours > 0 && ids.length) {
-    await db.from("tg_scheduled_deletes").insert({ bot_id: bot.id, chat_id: msg.chat.id, message_ids: ids, due_at: new Date(Date.now() + hours * 3_600_000).toISOString() });
-  }
-  // Telegram em outro idioma + oferta internacional automática: manda logo depois das boas-vindas.
-  const lang = String(msg.from?.language_code ?? "");
-  if (flow?.settings.intl?.auto && lang && !lang.startsWith("pt")) await sendIntl(bot, flow, token, msg.chat.id, lead.id).catch((e) => console.error("intl", e.message));
-  await scheduleDownsells(bot, lead.id);
+  const ms = Date.now() - t0;
+  // Tudo daqui para baixo roda depois que a pessoa já recebeu as boas-vindas.
+  later((async () => {
+    await logMessage(bot.workspace_id, lead.id, "in", msg.text ?? "/start");
+    await attachOrigin(bot.workspace_id, lead.id, param).catch((e) => console.error("origem", (e as Error).message));
+    if (lead.isNew) await track("start", { bot, leadId: lead.id });
+    await db.from("bot_events").insert({ workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: lead.id, type: "start", meta: { ...(param ? { start: param } : {}), ms } });
+    if (board) return;
+    await logMessage(bot.workspace_id, lead.id, "out", sent);
+    // Apagar as boas-vindas depois de um tempo (máx. 48 h: o Telegram não deixa apagar depois disso).
+    const hours = Math.min(47.9, Math.max(0, Number(flow?.settings.welcome_delete_hours ?? 0)));
+    if (hours > 0 && ids.length) {
+      await db.from("tg_scheduled_deletes").insert({ bot_id: bot.id, chat_id: msg.chat.id, message_ids: ids, due_at: new Date(Date.now() + hours * 3_600_000).toISOString() });
+    }
+    // Telegram em outro idioma + oferta internacional automática: manda logo depois das boas-vindas.
+    const lang = String(msg.from?.language_code ?? "");
+    if (flow?.settings.intl?.auto && lang && !lang.startsWith("pt")) await sendIntl(bot, flow, token, msg.chat.id, lead.id).catch((e) => console.error("intl", e.message));
+    await scheduleDownsells(bot, lead.id);
+  })());
 }
 
 type Ctx = { bot: Bot; token: string; cq: Any; chatId: number; leadId: string; flow: Flow | null };
 
 /** Registra o toque num plano/oferta (mesmo que a pessoa desista antes do PIX). */
 async function click(c: Ctx, offerId: string, etapa: string) {
-  await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "clique", offer_id: offerId, meta: { etapa } })
-    .then(() => undefined, (e: Error) => console.error("clique", e.message));
+  later((async () => { await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "clique", offer_id: offerId, meta: { etapa } }); })());
 }
 
 /** "Confirmar o plano antes do PIX" (opção em Pagamentos). */
@@ -155,6 +171,39 @@ async function onRenew(c: Ctx, offerId: string) {
   if (!offer) return "Esse plano não está mais disponível.";
   await click(c, offer.id, "renovacao");
   return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer, amount: discounted(offer.price, clampPct(c.flow?.settings.renew_discount)), kind: "renovacao" });
+}
+
+/** Combo do formulário (Planos › Combo): abre, marca/desmarca e finaliza no PIX. Mesma regra do bloco do Quadro. */
+async function onFormCombo(c: Ctx, action: string, offerId: string) {
+  const cfg = c.flow?.settings.combo;
+  if (!c.flow || !cfg?.enabled) return "Essa opção não está mais disponível.";
+  const offers = comboOffers(cfg, await offersOf(c.bot, ["plano", "pack"]));
+  const key = { lead_id: c.leadId, flow_id: c.flow.id };
+  const { data } = await db.from("tg_board_state").select("ctx").match(key).maybeSingle();
+  const picked: string[] = action === "open" ? [] : ((data?.ctx as Any)?.combo ?? []);
+  const kb = (p: string[]) => comboKeyboard(cfg, offers, p, (id) => `cmb:t:${id}`, "cmb:ok", paint as never);
+  const save = (p: string[]) => db.from("tg_board_state").upsert({ ...key, ctx: { ...((data?.ctx as Any) ?? {}), combo: p }, updated_at: new Date().toISOString() });
+  if (action === "open") {
+    await save([]);
+    const rules = comboRules(cfg);
+    const text = `${fill(cfg.text || "Monte seu combo 👇", { nome: esc(c.cq.from.first_name ?? "") })}${rules ? `\n\n${rules}` : ""}`;
+    await tg(c.token, "sendMessage", { chat_id: c.chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: kb([]) } });
+    await logMessage(c.bot.workspace_id, c.leadId, "out", text, "combo");
+    return "";
+  }
+  if (action === "t" && offerId) {
+    const next = toggle(cfg, picked, offerId);
+    await save(next);
+    const mid = c.cq.message?.message_id;
+    if (mid) await tg(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: mid, reply_markup: { inline_keyboard: kb(next) } }).catch(() => {});
+    return "";
+  }
+  const sel = offers.filter((o) => picked.includes(o.id));
+  if (!sel.length) return "Marque pelo menos um item.";
+  await save([]);
+  await click(c, sel[0].id, "combo");
+  const { total } = comboPrice(cfg, sel);
+  return await createPix(c.bot, c.flow, c.token, c.chatId, c.leadId, c.cq.from, { offer: sel[0], amount: Number(sel[0].price), kind: "inicial", extras: sel.slice(1), total });
 }
 
 /** Aceitou o downsell. answer = resposta do order bump ("y"/"n"); vazio = ainda não perguntou. */
@@ -260,6 +309,7 @@ async function route(c: Ctx, kind: string, a: string, b: string, d = "") {
     const handle = d ? `${b}:${d}` : b ?? "";
     return board && c.flow ? await onBoardClick({ bot: c.bot, flow: c.flow, board, token: c.token, chatId: c.chatId, leadId: c.leadId, from: c.cq.from ?? {}, messageId: c.cq.message?.message_id }, a, handle) : "Essa opção não está mais disponível.";
   }
+  if (kind === "cmb") return await onFormCombo(c, a, b);
   if (kind === "bd" && a) return await onDownsell(c, a, Number(b), d || "n");
   if (kind === "bu" && a) return await onUpsellBump(c, a, b === "y");
   if (kind === "intl") return await sendIntl(c.bot, c.flow, c.token, c.chatId, c.leadId);
@@ -314,14 +364,16 @@ async function onMemberJoined(bot: Bot, token: string, u: Any) {
 }
 
 export async function handleTelegram(req: Request, botId: string): Promise<Response> {
-  const bot = await loadBot(botId);
+  const bot = await cached(`bot:${botId}`, 10_000, () => loadBot(botId));
   if (!bot) return new Response("bot desconhecido", { status: 404 });
-  // Robô "só registro": não responde nada (segurança extra caso o webhook ainda aponte para cá).
+  // Robô "só registro" ou "robô próprio": não responde nada (segurança extra caso o webhook ainda aponte para cá).
   if (bot.mode !== "ativo") return new Response("ok");
-  const secret = await webhookSecret(bot.id);
+  const [secret, u, token] = await Promise.all([
+    cached(`hook:${bot.id}`, 300_000, () => webhookSecret(bot.id)),
+    req.json().catch(() => ({})) as Promise<Any>,
+    botToken(bot),
+  ]);
   if (!sameText(req.headers.get("x-telegram-bot-api-secret-token") ?? "", secret)) return new Response("não autorizado", { status: 401 });
-  const u: Any = await req.json().catch(() => ({}));
-  const token = await botToken(bot);
   try {
     const m = u.message;
     if (m?.chat?.type === "private" && m.text?.startsWith("/start")) await onStart(bot, token, m);

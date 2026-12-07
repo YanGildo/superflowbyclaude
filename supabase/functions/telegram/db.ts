@@ -33,6 +33,29 @@ export type Gateway = {
   secret_id: string | null; webhook_secret_id: string | null; sandbox: boolean; priority?: number; fail_count?: number;
 };
 
+// ── Velocidade: memória curta por instância da função ──
+// Cada consulta ao banco leva ~50–150 ms. No /start e nos cliques, robô, token, fluxo, planos e etapas
+// vêm desta memória (vale alguns segundos), então a resposta sai sem esperar o banco.
+const memo = new Map<string, { at: number; v: unknown }>();
+export async function cached<T>(key: string, ms: number, fn: () => Promise<T>): Promise<T> {
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < ms) return hit.v as T;
+  const v = await fn();
+  if (v != null) memo.set(key, { at: Date.now(), v });
+  if (memo.size > 2000) memo.delete(memo.keys().next().value as string);
+  return v;
+}
+export const forget = (key: string) => memo.delete(key);
+
+/** Roda depois de responder (registro, contadores): a pessoa não espera por isso. */
+export function later(p: Promise<unknown>) {
+  const q = p.catch((e) => console.error("depois", (e as Error).message));
+  // deno-lint-ignore no-explicit-any
+  const rt = (globalThis as any).EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(q);
+  return q;
+}
+
 export async function loadBot(id: string): Promise<Bot | null> {
   const { data } = await db.from("bots").select("*").eq("id", id).maybeSingle();
   return (data as Bot | null) ?? null;
@@ -42,7 +65,7 @@ export async function loadGateway(id: string): Promise<Gateway | null> {
   return (data as Gateway | null) ?? null;
 }
 export async function botToken(bot: Bot): Promise<string> {
-  const t = await readSecret(bot.token_secret_id);
+  const t = await cached(`tok:${bot.token_secret_id}`, 300_000, () => readSecret(bot.token_secret_id));
   if (!t) throw new Error("Bot sem token salvo.");
   return t;
 }
@@ -65,6 +88,8 @@ export function sameText(a: string, b: string) {
 /** Configurações do fluxo (tudo opcional; o que faltar usa o padrão). */
 export type Media = { url: string; type: "photo" | "video" | "audio" };
 export type FlowSettings = {
+  /** Combo "monte o seu" do formulário (Planos › Combo). Mesma regra do bloco do Quadro. */
+  combo?: import("./combo.ts").ComboCfg & { enabled?: boolean; button_text?: string };
   welcome_text?: string; welcome_media?: Media[]; welcome_links?: { text: string; url: string }[];
   pix_text?: string; paid_text?: string;
   renew_days?: number[]; renew_text?: string; expire_text?: string; renew_discount?: number; kick_on_expire?: boolean;
@@ -103,14 +128,18 @@ export type Flow = { id: string; name: string; settings: FlowSettings };
 
 export async function loadFlow(bot: Bot & { default_flow_id?: string | null }): Promise<Flow | null> {
   if (!bot.default_flow_id) return null;
-  const { data } = await db.from("bot_flows").select("id,name,settings").eq("id", bot.default_flow_id).maybeSingle();
-  return (data as Flow | null) ?? null;
+  const id = bot.default_flow_id;
+  return await cached(`flow:${id}`, 15_000, async () => {
+    const { data } = await db.from("bot_flows").select("id,name,settings").eq("id", id).maybeSingle();
+    return (data as Flow | null) ?? null;
+  });
 }
 
 /** Guarda na conversa do lead o que o bot mandou ou recebeu (aparece em Clientes › conversa). */
 export async function logMessage(ws: string, leadId: string | null | undefined, direction: "in" | "out", text: string | null, kind = "text", payload?: unknown) {
   if (!leadId) return;
-  await db.from("bot_messages").insert({ workspace_id: ws, lead_id: leadId, direction, kind, text: text?.slice(0, 4000) ?? null, payload: payload ?? null });
+  // Não segura a resposta: grava em segundo plano.
+  later((async () => { await db.from("bot_messages").insert({ workspace_id: ws, lead_id: leadId, direction, kind, text: text?.slice(0, 4000) ?? null, payload: payload ?? null }); })());
 }
 
 /** Troca {nome}, {plano}, {valor}... pelo valor de verdade. */

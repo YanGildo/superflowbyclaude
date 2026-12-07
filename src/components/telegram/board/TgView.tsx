@@ -3,7 +3,7 @@ import { Handle, Position } from "@xyflow/react";
 import { ExternalLink, Music, Play } from "lucide-react";
 import { brl } from "@/hooks/useTelegram";
 import type { TgMedia, TgOffer } from "@/integrations/supabase/types";
-import { comboPct, TG_BTN_COLORS, type TgBoardButton, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
+import { comboTotal, TG_BTN_COLORS, type TgBoardButton, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { useBoardTheme } from "@/lib/tgBoardTheme";
 import { TgText } from "../flow/Preview";
 import { InlineText } from "./InlineText";
@@ -124,7 +124,8 @@ function PlanLines({ offers, pct }: { offers: TgOffer[]; pct: number }) {
 export function PlansView({ id, data, offers }: { id: string; data: TgBoardData; offers: TgOffer[] }) {
   const chosen = (data.offer_ids ?? []).map((x) => offers.find((o) => o.id === x)).filter(Boolean) as TgOffer[];
   const missing = (data.offer_ids ?? []).filter((x) => !offers.some((o) => o.id === x));
-  const keys = [...chosen.map((o) => planKey(o, data)), ...missing.map((x) => ({ id: x, text: "plano apagado" }))];
+  const extra: Key[] = (data.buttons ?? []).filter((b) => b.text).map((b) => ({ id: b.url ? undefined : b.id, text: b.text, color: b.color, url: b.url }));
+  const keys = [...chosen.map((o) => planKey(o, data)), ...missing.map((x) => ({ id: x, text: "plano apagado" })), ...extra];
   return <MessageView id={id} data={data} keys={keys} extra={<PlanLines offers={chosen} pct={Number(data.discount ?? 0)} />} />;
 }
 
@@ -133,15 +134,16 @@ export function ComboView({ id, data, offers }: { id: string; data: TgBoardData;
   const t = useBoardTheme();
   const chosen = (data.offer_ids ?? []).map((x) => offers.find((o) => o.id === x)).filter(Boolean) as TgOffer[];
   const sample = chosen.filter((o) => !(data.exclusive ?? []).includes(o.id) || o.id === (data.exclusive ?? []).find((e) => chosen.some((c) => c.id === e))).slice(0, 2);
-  const sum = sample.reduce((x, o) => x + Number(o.price), 0);
-  const pct = comboPct(data.tiers, sample.length);
+  const price = comboTotal(data, sample.map((o) => Number(o.price)));
   const keys: Key[] = chosen.map((o) => ({ text: `${sample.includes(o) ? "✅" : "⬜"} ${data.plan_buttons?.[o.id]?.text || `${o.name} · ${brl(Number(o.price))}`}`, color: data.plan_buttons?.[o.id]?.color }));
-  const tiers = (data.tiers ?? []).filter((x) => x.pct > 0).map((x) => `${x.min}+ = -${x.pct}%`).join(" · ");
+  const tiers = data.price_mode === "fixed"
+    ? (data.prices ?? []).filter((x) => x.price > 0).map((x) => `${x.qty} = ${brl(x.price)}`).join(" · ")
+    : (data.tiers ?? []).filter((x) => x.pct > 0).map((x) => `${x.min}+ = -${x.pct}%`).join(" · ");
   return (
     <div className="space-y-1">
-      <MessageView id={id} data={data} keys={keys} extra={<p className="mt-1 text-[11px] opacity-70">{tiers || "Sem desconto por quantidade"}{data.exclusive?.length ? " · só 1 dos itens marcados como \"um só\"" : ""}</p>} />
+      <MessageView id={id} data={data} keys={keys} extra={<p className="mt-1 text-[11px] opacity-70">{tiers || "Sem preço por quantidade"}{data.exclusive?.length ? " · só 1 dos itens marcados como \"um só\"" : ""}</p>} />
       <div className="relative flex items-center justify-center rounded-md px-2 py-1.5 text-[12px] font-semibold text-white" style={{ background: TG_BTN_COLORS.success }}>
-        {data.finish_text || "💰 Finalizar"} · {brl(sum * (100 - pct) / 100)}{pct ? ` (-${pct}%)` : ""}<Out id="ok" />
+        {data.finish_text || "💰 Finalizar"} · {brl(price.total)}{price.label ? ` (${price.label})` : ""}<Out id="ok" />
       </div>
       {!chosen.length && <p className="rounded-md px-2 py-1 text-[11px]" style={bubbleStyle(t)}>⚠️ Escolha os itens do combo</p>}
       <p className="text-center text-[10px]" style={{ color: t.muted }}>exemplo com 2 itens marcados</p>

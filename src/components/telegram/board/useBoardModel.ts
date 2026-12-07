@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addEdge, useEdgesState, useNodesState, type Connection, type Edge } from "@xyflow/react";
 import { useCrmMutations } from "@/hooks/useCrm";
+import { tgAdmin } from "@/hooks/useTelegram";
 import type { TgFlow } from "@/integrations/supabase/types";
 import { newNode, shortId, type TgBoard, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import type { BoardFlowNode } from "./BoardNode";
@@ -20,6 +21,8 @@ const fromFlow = (nodes: BoardFlowNode[], edges: Edge[]): TgBoard => ({
 const initial = (b?: TgBoard): TgBoard => (b?.nodes?.length ? b : { nodes: [newNode("start", { x: 0, y: 200 })], edges: [] });
 const boardKey = (b: TgBoard) => JSON.stringify(b);
 
+const mediaKey = (b: TgBoard) => b.nodes.flatMap((n) => (n.data.media ?? []).map((x) => x.url)).sort().join("|");
+
 function useAutosave(flow: TgFlow, board: TgBoard) {
   const m = useCrmMutations("bot_flows");
   const [status, setStatus] = useState<"salvo" | "salvando">("salvo");
@@ -27,12 +30,17 @@ function useAutosave(flow: TgFlow, board: TgBoard) {
   const latest = useRef(flow.settings);
   latest.current = flow.settings;
   const key = boardKey(board);
+  const lastMedia = useRef(mediaKey(board));
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     setStatus("salvando");
     const t = setTimeout(async () => {
       await m.patch.mutateAsync({ id: flow.id, values: { settings: { ...(latest.current ?? {}), board }, updated_at: new Date().toISOString() } }).catch(() => undefined);
       setStatus("salvo");
+      // Mídia nova no quadro: manda já para o canal de cache (sem esperar o agendador).
+      const media = mediaKey(board);
+      if (media !== lastMedia.current && latest.current?.notify_group_id) void tgAdmin({ action: "cache_media", flow_id: flow.id }).catch(() => undefined);
+      lastMedia.current = media;
     }, 900);
     return () => clearTimeout(t);
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
