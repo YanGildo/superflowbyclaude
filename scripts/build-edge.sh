@@ -13,4 +13,6 @@ s, n = re.subn(r'import QRCode from "npm:qrcode@1\.5\.4";', '// QRCode vem do ar
 assert n == 1, "import do qrcode mudou"
 open('edge-dist/telegram.js', 'w').write("// GERADO a partir de supabase/functions/telegram (esbuild). Não editar à mão: rode scripts/build-edge.sh.\n" + s)
 PY
-echo "ok: edge-dist/telegram.js"
+npx esbuild supabase/functions/bot-api/index.ts --bundle --format=esm --platform=neutral \
+  --external:'https://*' --legal-comments=none --target=es2022 --log-level=warning --outfile=edge-dist/bot-api.js
+echo "ok: edge-dist/telegram.js e edge-dist/bot-api.js"
