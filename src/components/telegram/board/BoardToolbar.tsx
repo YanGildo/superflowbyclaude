@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Check, FileInput, LayoutGrid, LayoutTemplate, Loader2, Moon, Redo2, Rocket, Sun, Undo2 } from "lucide-react";
+import { Check, FileInput, History, LayoutGrid, LayoutTemplate, Loader2, Moon, Redo2, Rocket, Save, Sun, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import type { TgBlockStats } from "@/hooks/useTgBoard";
@@ -23,9 +23,20 @@ function ConfirmButton({ icon, label, question, onYes }: { icon: ReactNode; labe
   );
 }
 
-export function BoardToolbar({ flow, onOrganize, status, setEngine, statsUi, history, theme, setTheme, onTemplate, onImport }: {
+/** Salvar: em destaque quando há alteração; Ctrl+S também salva. */
+function SaveButton({ status, onSave }: { status: string; onSave: () => void }) {
+  if (status === "salvo") return <span className="flex items-center gap-1 text-xs text-muted-foreground"><Check className="size-3.5" />Tudo salvo</span>;
+  return (
+    <span className="flex items-center gap-2">
+      <span className="flex items-center gap-1 text-xs text-warning"><span className="size-1.5 rounded-full bg-warning" />Alterações não salvas</span>
+      <Button size="sm" onClick={onSave} disabled={status === "salvando"} title="Salvar (Ctrl+S)">{status === "salvando" ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}Salvar</Button>
+    </span>
+  );
+}
+
+export function BoardToolbar({ flow, onOrganize, status, setEngine, statsUi, history, theme, setTheme, onTemplate, onImport, onSave, onVersions }: {
   flow: TgFlow; onOrganize: () => void; status: string; setEngine: (on: boolean) => void; statsUi: StatsUi; history: HistoryUi;
-  theme: BoardTheme; setTheme: (t: BoardTheme) => void; onTemplate: () => void; onImport: () => void;
+  theme: BoardTheme; setTheme: (t: BoardTheme) => void; onTemplate: () => void; onImport: () => void; onSave: () => void; onVersions: () => void;
 }) {
   const on = (flow.settings as { engine?: string })?.engine === "quadro";
   return (
@@ -41,7 +52,8 @@ export function BoardToolbar({ flow, onOrganize, status, setEngine, statsUi, his
         <Button size="sm" variant="ghost" onClick={onOrganize} title="Organiza os blocos em colunas seguindo as setas"><LayoutGrid className="size-4" />Organizar</Button>
         <Button size="icon" variant="ghost" className="size-8" aria-label={theme === "escuro" ? "Quadro claro" : "Quadro escuro"} title={theme === "escuro" ? "Quadro claro" : "Quadro escuro"}
           onClick={() => setTheme(theme === "escuro" ? "claro" : "escuro")}>{theme === "escuro" ? <Sun className="size-4" /> : <Moon className="size-4" />}</Button>
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">{status === "salvando" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}{status === "salvando" ? "Salvando…" : "Tudo salvo"}</span>
+        <Button size="sm" variant="ghost" onClick={onVersions} title="Histórico de versões"><History className="size-4" />Versões</Button>
+        <SaveButton status={status} onSave={onSave} />
         <ConfirmButton icon={<FileInput className="size-4" />} label="Montar do formulário" question="Troca o quadro pelo que está preenchido nas abas do fluxo. Continuar?" onYes={onImport} />
         <ConfirmButton icon={<LayoutTemplate className="size-4" />} label="Modelo pronto" question="Troca o quadro atual pelo modelo. Continuar?" onYes={onTemplate} />
       </div>

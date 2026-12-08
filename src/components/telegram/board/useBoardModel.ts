@@ -1,8 +1,10 @@
-// Estado do quadro: blocos, setas, salvar sozinho, desfazer e as ações de editar.
+// Estado do quadro: blocos, setas, salvar (na mão, com histórico), desfazer e as ações de editar.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addEdge, useEdgesState, useNodesState, type Connection, type Edge } from "@xyflow/react";
 import { useCrmMutations } from "@/hooks/useCrm";
 import { tgAdmin } from "@/hooks/useTelegram";
+import { useSaveVersion } from "@/hooks/useBoardVersions";
+import { toast } from "sonner";
 import type { TgFlow } from "@/integrations/supabase/types";
 import { newNode, shortId, type TgBoard, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import type { BoardFlowNode } from "./BoardNode";
@@ -26,29 +28,44 @@ const boardKey = (b: TgBoard) => JSON.stringify(b);
 
 const mediaKey = (b: TgBoard) => b.nodes.flatMap((n) => (n.data.media ?? []).map((x) => x.url)).sort().join("|");
 
-function useAutosave(flow: TgFlow, board: TgBoard) {
+/**
+ * Salvar na mão (botão Salvar ou Ctrl+S). Cada salvamento guarda uma versão no histórico.
+ * Enquanto houver alteração não salva, o navegador pergunta antes de sair da página.
+ */
+function useBoardSave(flow: TgFlow, board: TgBoard) {
   const m = useCrmMutations("bot_flows");
-  const [status, setStatus] = useState<"salvo" | "salvando">("salvo");
-  const first = useRef(true);
+  const saveVersion = useSaveVersion();
+  const [saving, setSaving] = useState(false);
   const latest = useRef(flow.settings);
   latest.current = flow.settings;
   const key = boardKey(board);
+  const saved = useRef<string | null>(null);
+  if (saved.current === null) saved.current = key;
   const lastMedia = useRef(mediaKey(board));
-  useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    setStatus("salvando");
-    const t = setTimeout(async () => {
-      await m.patch.mutateAsync({ id: flow.id, values: { settings: { ...(latest.current ?? {}), board }, updated_at: new Date().toISOString() } }).catch(() => undefined);
-      setStatus("salvo");
+  const dirty = key !== saved.current;
+  const save = useCallback(async (note?: string) => {
+    setSaving(true);
+    try {
+      await m.patch.mutateAsync({ id: flow.id, values: { settings: { ...(latest.current ?? {}), board }, updated_at: new Date().toISOString() } });
+      saved.current = key;
+      await saveVersion(flow.id, board, note).catch(() => undefined);
       // Mídia nova no quadro: manda já para o canal de cache (sem esperar o agendador).
       const media = mediaKey(board);
       if (media !== lastMedia.current && latest.current?.notify_group_id) void tgAdmin({ action: "cache_media", flow_id: flow.id }).catch(() => undefined);
       lastMedia.current = media;
-    }, 900);
-    return () => clearTimeout(t);
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const setEngine = (on: boolean) => m.patch.mutate({ id: flow.id, values: { settings: { ...(flow.settings ?? {}), board, engine: on ? "quadro" : undefined } } });
-  return { status, setEngine };
+      toast.success("Quadro salvo");
+    } catch (e) { toast.error(`Não salvou: ${(e as Error).message}`); } finally { setSaving(false); }
+  }, [board, key, flow.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (dirty) void save(); } };
+    const onLeave = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("beforeunload", onLeave);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("beforeunload", onLeave); };
+  }, [dirty, save]);
+  // O interruptor do robô usa o quadro já salvo (não salva alterações pela metade).
+  const setEngine = (on: boolean) => m.patch.mutate({ id: flow.id, values: { settings: { ...(flow.settings ?? {}), engine: on ? "quadro" : undefined } } });
+  return { status: saving ? "salvando" : dirty ? "pendente" : "salvo", dirty, save, setEngine };
 }
 
 const typing = (el: EventTarget | null) => { const t = el as HTMLElement | null; return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable); };
@@ -75,7 +92,7 @@ export function useBoardModel(flow: TgFlow, ask: (ids: string[]) => void) {
   const [nodes, setNodes, onNodesChange] = useNodesState<BoardFlowNode>(start.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(start.edges);
   const board = useMemo(() => fromFlow(nodes, edges), [nodes, edges]);
-  const save = useAutosave(flow, board);
+  const save = useBoardSave(flow, board);
   const apply = useCallback((b: TgBoard) => { const f = toFlow(b); setNodes(f.nodes); setEdges(f.edges); }, [setNodes, setEdges]);
   const history = useBoardHistory(board, apply, boardKey);
   const onConnect = useCallback((c: Connection) => setEdges((es) => addEdge({ ...c, id: `${c.source}-${c.sourceHandle}-${c.target}` }, es)), [setEdges]);

@@ -244,3 +244,13 @@
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-3px); }
 }
+
+/* Quadro do Telegram: seta escolhida (ou do bloco escolhido) em azul e mais grossa; passar o mouse também destaca. */
+.react-flow__edge.selected .react-flow__edge-path,
+.react-flow__edge.sf-edge-hl .react-flow__edge-path,
+.react-flow__edge:hover .react-flow__edge-path {
+  stroke: hsl(var(--primary)) !important;
+  stroke-width: 3px !important;
+}
+.react-flow__edge.selected .react-flow__edge-path { filter: drop-shadow(0 0 4px hsl(var(--primary) / 0.7)); }
+.react-flow__edge.selected marker path, .react-flow__edge.sf-edge-hl marker path { fill: hsl(var(--primary)); }

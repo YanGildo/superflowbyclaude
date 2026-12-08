@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, MarkerType, SelectionMode, useReactFlow, type Edge, type NodeTypes } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useOffers } from "@/hooks/useTelegram";
@@ -14,6 +14,8 @@ import { BoardMenu, type MenuActions, type MenuState } from "./BoardMenu";
 import { BoardToolbar } from "./BoardToolbar";
 import { Inspector } from "./Inspector";
 import { useBoardModel } from "./useBoardModel";
+import { VersionsPanel } from "./VersionsPanel";
+import { toast } from "sonner";
 
 const nodeTypes: NodeTypes = { start: BoardNode, message: BoardNode, plans: BoardNode, combo: BoardNode, downsell: BoardNode, bump: BoardNode, pix: BoardNode, upsell: BoardNode, delay: BoardNode };
 const edgeOptions = { type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 }, style: { strokeWidth: 1.75 } };
@@ -79,9 +81,39 @@ function useActions(ui: Ui, model: ReturnType<typeof useBoardModel>, wrapper: Re
   };
 }
 
-function Canvas({ flow, wsId }: { flow: TgFlow; wsId: string }) {
+type Hooks = { onDirty?: (dirty: boolean) => void; register?: (save: () => Promise<void>) => void; onOpenFlow?: (id: string) => void };
+
+/** Setas: cada uma sai um pouco mais longe do bloco que a anterior (não ficam uma em cima da outra) e as do bloco escolhido ficam em destaque. */
+function useShownEdges(edges: Edge[], sel: string | null) {
+  return useMemo(() => edges.map((e, i) => ({
+    ...e, pathOptions: { offset: 16 + (i % 8) * 9, borderRadius: 10 },
+    className: sel && (e.source === sel || e.target === sel) ? "sf-edge-hl" : undefined,
+    zIndex: sel && (e.source === sel || e.target === sel) ? 5 : 0,
+  })), [edges, sel]);
+}
+
+/** Conta para a página das abas se há alteração não salva e entrega o "salvar" (para trocar de aba salvando). Também guarda se o painel de versões está aberto. */
+function useLinkSave(model: { dirty: boolean; save: () => Promise<void> }, { onDirty, register }: Hooks) {
+  const state = useState(false);
+  useEffect(() => { onDirty?.(model.dirty); }, [model.dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { register?.(() => model.save()); }, [model.save]); // eslint-disable-line react-hooks/exhaustive-deps
+  return state;
+}
+
+/** Painel da direita: o bloco escolhido (Inspector) ou o histórico de versões. */
+function Side({ node, versions, flow, wsId, model, ui, onCloseVersions, onRestore, onOpenFlow }: {
+  node: BoardFlowNode | null; versions: boolean; flow: TgFlow; wsId: string; model: ReturnType<typeof useBoardModel>; ui: Ui;
+  onCloseVersions: () => void; onRestore: (b: TgBoard) => void; onOpenFlow: (id: string) => void;
+}) {
+  if (node) return <Inspector key={node.id} flow={flow} wsId={wsId} type={node.type as TgBoardKind} data={node.data} set={(p) => model.patchNode(node.id, p)} onClose={() => ui.setSel(null)} onDelete={() => ui.setAsk([node.id])} />;
+  return versions ? <VersionsPanel flow={flow} onClose={onCloseVersions} onRestore={onRestore} onOpenFlow={onOpenFlow} /> : null;
+}
+
+function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; wsId: string } & Hooks) {
   const ui = useUi();
   const model = useBoardModel(flow, ui.setAsk);
+  const [versions, setVersions] = useLinkSave(model, { onDirty, register });
+  const shownEdges = useShownEdges(model.edges, ui.sel);
   const { screenToFlowPosition, fitView } = useReactFlow();
   const offers = (useOffers().data ?? []).filter((o) => o.flow_id === flow.id);
   const steps = (useFlowSteps().data ?? []).filter((s) => s.flow_id === flow.id);
@@ -109,14 +141,14 @@ function Canvas({ flow, wsId }: { flow: TgFlow; wsId: string }) {
       <InlineEditContext.Provider value={{ editing: ui.editing, setEditing: ui.setEditing }}>
       <BoardItemsContext.Provider value={model.items}>
         <div className="flex h-full flex-col">
-          <BoardToolbar flow={flow} onOrganize={a.organize} status={model.status} setEngine={model.setEngine} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
+          <BoardToolbar flow={flow} onOrganize={a.organize} status={model.status} setEngine={model.setEngine} onSave={() => void model.save()} onVersions={() => { ui.setSel(null); setVersions((v) => !v); }} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
             onImport={() => load(boardFromForm((flow.settings ?? {}) as TgFlowSettings, offers, steps))}
             statsUi={{ on: ui.showStats, setOn: ui.setShowStats, days: ui.days, setDays: ui.setDays, stats }} />
           <div className="flex min-h-0 flex-1">
             <Palette onAdd={(k, d) => a.add(k, undefined, d)} />
             <div ref={wrapper} className="relative min-w-0 flex-1" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
               {ui.ask && <ConfirmDelete count={ui.ask.length} onYes={() => confirmDelete(ui.ask ?? [])} onNo={() => ui.setAsk(null)} />}
-              <ReactFlow<BoardFlowNode, Edge> nodes={shown} edges={model.edges} nodeTypes={nodeTypes} defaultEdgeOptions={edgeOptions} colorMode={ui.theme === "escuro" ? "dark" : "light"}
+              <ReactFlow<BoardFlowNode, Edge> nodes={shown} edges={shownEdges} elevateEdgesOnSelect nodeTypes={nodeTypes} defaultEdgeOptions={edgeOptions} colorMode={ui.theme === "escuro" ? "dark" : "light"}
                 onNodesChange={model.onNodesChange} onEdgesChange={model.onEdgesChange} onConnect={model.onConnect} deleteKeyCode={null}
                 onNodeClick={(_, n) => ui.setSel(n.id)} onPaneClick={() => { ui.setSel(null); model.items.pick("", null); }} fitView minZoom={0.15} proOptions={{ hideAttribution: true }}
                 selectionOnDrag panOnDrag={[1]} panOnScroll selectionMode={SelectionMode.Partial} multiSelectionKeyCode={["Shift", "Meta", "Control"]}
@@ -128,7 +160,8 @@ function Canvas({ flow, wsId }: { flow: TgFlow; wsId: string }) {
                 <MiniMap pannable zoomable />
               </ReactFlow>
             </div>
-            {node && <Inspector key={node.id} flow={flow} wsId={wsId} type={node.type as TgBoardKind} data={node.data} set={(p) => model.patchNode(node.id, p)} onClose={() => ui.setSel(null)} onDelete={() => ui.setAsk([node.id])} />}
+            <Side node={node} versions={versions} flow={flow} wsId={wsId} model={model} ui={ui}
+              onCloseVersions={() => setVersions(false)} onRestore={(b) => { load(b); toast.info("Versão carregada. Confira e clique em Salvar para ficar com ela."); }} onOpenFlow={(id) => onOpenFlow?.(id)} />
           </div>
         </div>
         {ui.menu && <BoardMenu menu={ui.menu} close={() => ui.setMenu(null)} a={a} node={menuNode ? { type: menuNode.type as TgBoardKind, data: menuNode.data } : undefined} />}
@@ -139,6 +172,6 @@ function Canvas({ flow, wsId }: { flow: TgFlow; wsId: string }) {
 }
 
 /** Quadro do fluxo (o robô segue este desenho quando ligado). */
-export function BoardEditor({ flow, wsId }: { flow: TgFlow; wsId: string }) {
-  return <ReactFlowProvider><Canvas key={flow.id} flow={flow} wsId={wsId} /></ReactFlowProvider>;
+export function BoardEditor({ flow, wsId, ...hooks }: { flow: TgFlow; wsId: string } & Hooks) {
+  return <ReactFlowProvider><Canvas key={flow.id} flow={flow} wsId={wsId} {...hooks} /></ReactFlowProvider>;
 }
