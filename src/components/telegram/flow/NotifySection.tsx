@@ -6,11 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { tgAdmin, useBots, useVipGroups } from "@/hooks/useTelegram";
+import { useCacheStatus, useImportCache, type CacheResult } from "@/hooks/useTgCache";
 import type { TgBot, TgFlow, VipGroup } from "@/integrations/supabase/types";
 import { Card } from "./Fields";
 import type { SectionProps } from "./SettingsSections";
-
-type CacheResult = { enviadas: number; ja_estavam: number; falhas: string[]; sem_permissao: string[] };
 
 const canPost = (g?: VipGroup) => !!g && (g.can_post || (g.kind === "grupo" && g.bot_is_admin));
 const botName = (b: TgBot) => (b.username ? `@${b.username}` : b.name);
@@ -46,24 +45,32 @@ function BotStatus({ bots, rows }: { bots: TgBot[]; rows: VipGroup[] }) {
   );
 }
 
+function CacheLine({ st }: { st: CacheResult }) {
+  if (!st.robos) return <p className="text-warning">O robô ainda não pode postar neste canal. Coloque-o como administrador com permissão de postar e toque em atualizar (↻).</p>;
+  return (
+    <p className="flex items-center gap-1 font-medium text-success">
+      <CheckCircle2 className="size-3.5" />Canal de cache identificado. {st.faltam ? <>Faltam <b>{st.faltam}</b> de {st.total * st.robos} mídias lá.</> : <>Todas as {st.total} mídias já estão lá.</>}
+    </p>
+  );
+}
+
 function CacheBox({ flow }: { flow: TgFlow }) {
-  const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState<CacheResult | null>(null);
-  const run = async () => {
-    setBusy(true);
-    try { setRes(await tgAdmin<CacheResult>({ action: "cache_media", flow_id: flow.id })); } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
-  };
+  const status = useCacheStatus(flow.id, true);
+  const imp = useImportCache(flow.id);
+  const st = status.data;
+  const ready = (st?.robos ?? 0) > 0;
+  const left = st?.faltam ?? 0;
   return (
     <div className="space-y-1.5 rounded-md border bg-muted/30 p-2.5 text-xs">
-      <p className="text-muted-foreground">Toda mídia que você salvar no fluxo ou no quadro vai sozinha para este canal em até 1 minuto (aparece como “CDN: nome do arquivo”). Assim ela chega na hora para o primeiro lead de cada robô, e vídeos de até 50 MB funcionam.</p>
-      <Button type="button" size="sm" variant="outline" disabled={busy} onClick={run}>{busy ? <Loader2 className="size-4 animate-spin" /> : <CloudUpload className="size-4" />}Mandar as mídias agora</Button>
-      {res && (
-        <div className="space-y-0.5">
-          <p><b>{res.enviadas}</b> enviadas agora · <b>{res.ja_estavam}</b> já estavam no cache</p>
-          {res.sem_permissao.length > 0 && <p className="text-warning">Sem permissão de postar: {res.sem_permissao.join(", ")}</p>}
-          {res.falhas.map((f) => <p key={f} className="text-destructive">{f}</p>)}
-        </div>
+      {st && <CacheLine st={st} />}
+      {ready && left > 0 && (
+        <Button type="button" size="sm" disabled={imp.busy} onClick={() => void imp.run()}>
+          {imp.busy ? <Loader2 className="size-4 animate-spin" /> : <CloudUpload className="size-4" />}{imp.busy ? `Importando… ${imp.done} enviadas` : `Importar as ${left} mídias agora`}
+        </Button>
       )}
+      {!imp.busy && imp.done > 0 && <p className="text-success">{imp.done} mídias enviadas para o canal.</p>}
+      {imp.errors.map((f) => <p key={f} className="text-destructive">{f}</p>)}
+      <p className="text-muted-foreground">Vai como arquivo de verdade: vídeo sem recompressão (até 50 MB) e foto na maior qualidade que o Telegram aceita para foto. Depois disso, toda mídia nova que você salvar no fluxo ou no quadro vai sozinha em até 1 minuto.</p>
     </div>
   );
 }

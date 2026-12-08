@@ -50,15 +50,16 @@ async function upload(token: string, chatId: number, m: Media) {
   return fileIdOf(b.result, field);
 }
 
-export type CacheResult = { enviadas: number; ja_estavam: number; falhas: string[]; sem_permissao: string[] };
+export type CacheResult = { enviadas: number; ja_estavam: number; falhas: string[]; sem_permissao: string[]; total: number; faltam: number; robos: number };
 
-/** Leva as mídias do fluxo para o cache de cada robô do fluxo. budget = máximo de envios agora. force = ignora a pausa de quem falhou. */
+/** Leva as mídias do fluxo para o cache de cada robô do fluxo. budget = máximo de envios agora (0 = só conta o que falta). force = ignora a pausa de quem falhou. */
 export async function cacheFlow(flowId: string, budget = 4, force = false): Promise<CacheResult> {
-  const out: CacheResult = { enviadas: 0, ja_estavam: 0, falhas: [], sem_permissao: [] };
+  const out: CacheResult = { enviadas: 0, ja_estavam: 0, falhas: [], sem_permissao: [], total: 0, faltam: 0, robos: 0 };
   const { data: f } = await db.from("bot_flows").select("settings").eq("id", flowId).maybeSingle();
   const groupId = (f?.settings as Any)?.notify_group_id as string | undefined;
   if (!groupId) return out;
   const media = await flowMedia(flowId);
+  out.total = media.length;
   const { data: bots } = await db.from("bots").select("*").eq("default_flow_id", flowId).not("token_secret_id", "is", null);
   for (const bot of (bots ?? []) as Bot[]) {
     const chat = await chatFor(bot, groupId);
@@ -66,17 +67,19 @@ export async function cacheFlow(flowId: string, budget = 4, force = false): Prom
     const token = await botToken(bot);
     const key = token.split(":")[0];
     const have = await cachedIds(key, media.map((m) => m.url));
+    out.robos++;
     for (const m of media) {
       if (have.has(m.url)) { out.ja_estavam++; continue; }
-      if (out.enviadas >= budget) break;
+      if (out.enviadas >= budget) { out.faltam++; continue; }
       if (!force) {
         const { data: ok } = await db.rpc("rate_ok", { _key: `cache:${key}:${m.url}`.slice(0, 200), _max: 1, _secs: 21600 });
-        if (ok === false) continue;
+        if (ok === false) { out.faltam++; continue; }
       }
       try {
         await remember(key, m.url, await upload(token, chat, m));
         out.enviadas++;
       } catch (e) {
+        out.faltam++;
         out.falhas.push(`${nameOf(m.url)}: ${(e as Error).message}`);
       }
     }

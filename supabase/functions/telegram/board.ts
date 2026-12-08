@@ -10,7 +10,7 @@ import { botToken } from "./db.ts";
 import { brl, cachedIds, esc, fileIdOf, remember, tg } from "./tg.ts";
 import { comboKeyboard, comboOffers, comboPrice, comboRules, toggle, type ComboCfg } from "./combo.ts";
 import { ownedOffers, packFor, packVars } from "./pack.ts";
-import { cleanLabel, focusVars, getFocus, lifetimeOf, setFocus } from "./focus.ts";
+import { cleanLabel, focusVars, getFocus, lifetimeOf, mediaForFocus, setFocus } from "./focus.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -50,7 +50,7 @@ const kind = (m: Media) => (m.type === "video" ? "video" : "photo");
 /** Manda o bloco do jeito que foi desenhado: 1 mídia + texto curto numa mensagem só (com botões);
  *  várias mídias em álbum ou soltas; texto em cima ou embaixo; spoiler, proteger e sem prévia de link. */
 async function sendRich(c: BCtx, d: Any, text: string, kb: Kb) {
-  const media = ((d.media ?? []) as Media[]).filter((m) => m?.url).slice(0, 10);
+  const media = (await mediaForFocus(((d.media ?? []) as Media[]).filter((m) => m?.url), d.media_for, c.leadId, c.flow.id)).slice(0, 10);
   const vis = media.filter((m) => m.type !== "audio");
   const base = { chat_id: c.chatId, ...(d.protect ? { protect_content: true } : {}) };
   const markup = kb.length ? { reply_markup: { inline_keyboard: kb } } : {};
@@ -131,7 +131,7 @@ async function runPlans(c: BCtx, n: BNode) {
   const all = await offersOf(c.bot, ["plano", "pack"]);
   const offers = ((d.offer_ids ?? []) as string[]).map((id) => all.find((o) => o.id === id)).filter(Boolean) as Offer[];
   // Guarda qual VIP a pessoa abriu (para o downsell que segue a VIP escolhida).
-  if (n.type !== "downsell" && offers.length) later(setFocus(c.leadId, c.flow.id, { offers: offers.map((o) => o.id), label: cleanLabel(d.vip_name || c.tap || d.label || offers[0].name) }));
+  if (n.type !== "downsell" && offers.length) later(setFocus(c.leadId, c.flow.id, { node: n.id, offers: offers.map((o) => o.id), label: cleanLabel(d.vip_name || c.tap || d.label || offers[0].name) }));
   const pct = Math.min(90, Math.max(0, Number(d.discount ?? 0)));
   const lines = offers.map((o) => `• <b>${esc(o.name)}</b> — ${pct ? `<s>${brl(o.price)}</s> ` : ""}${brl(discounted(o.price, pct))}`);
   const head = fill(d.text || (n.type === "downsell" ? "Ainda dá tempo! Liberei um desconto para você:" : "Escolha seu plano:"), vars(c));

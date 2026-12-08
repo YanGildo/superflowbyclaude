@@ -1,4 +1,4 @@
-import { BoardFlowContext } from "@/lib/tgBoardFlow";
+import { BoardFlowContext, BoardPreviewContext } from "@/lib/tgBoardFlow";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, MarkerType, SelectionMode, useReactFlow, type Edge, type NodeTypes } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -66,7 +66,8 @@ function useUi() {
   const setTheme = (t: BoardTheme) => { setThemeState(t); saveTheme(t); };
   const [showStats, setShowStats] = useState(true);
   const [days, setDays] = useState<number | null>(30);
-  return { sel, setSel, menu, setMenu, ask, setAsk, editing, setEditing, theme, setTheme, showStats, setShowStats, days, setDays };
+  const [preview, setPreview] = useState(false);
+  return { sel, setSel, menu, setMenu, ask, setAsk, editing, setEditing, theme, setTheme, showStats, setShowStats, days, setDays, preview, setPreview };
 }
 
 function useActions(ui: Ui, model: ReturnType<typeof useBoardModel>, wrapper: React.RefObject<HTMLDivElement | null>): MenuActions {
@@ -106,7 +107,7 @@ function Side({ node, versions, flow, wsId, model, ui, onCloseVersions, onRestor
   node: BoardFlowNode | null; versions: boolean; flow: TgFlow; wsId: string; model: ReturnType<typeof useBoardModel>; ui: Ui;
   onCloseVersions: () => void; onRestore: (b: TgBoard) => void; onOpenFlow: (id: string) => void;
 }) {
-  if (node) return <Inspector key={node.id} flow={flow} wsId={wsId} type={node.type as TgBoardKind} data={node.data} set={(p) => model.patchNode(node.id, p)} onClose={() => ui.setSel(null)} onDelete={() => ui.setAsk([node.id])} />;
+  if (node) return <Inspector key={node.id} flow={flow} wsId={wsId} type={node.type as TgBoardKind} data={node.data} set={(p) => model.patchNode(node.id, p)} onClose={() => ui.setSel(null)} onDelete={() => ui.setAsk([node.id])} preview={ui.preview} setPreview={ui.setPreview} />;
   return versions ? <VersionsPanel flow={flow} onClose={onCloseVersions} onRestore={onRestore} onOpenFlow={onOpenFlow} /> : null;
 }
 
@@ -141,6 +142,7 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
     <BoardThemeContext.Provider value={ui.theme}>
       <InlineEditContext.Provider value={{ editing: ui.editing, setEditing: ui.setEditing }}>
       <BoardFlowContext.Provider value={flow.settings ?? {}}>
+      <BoardPreviewContext.Provider value={(id) => { ui.setSel(id); ui.setPreview(true); }}>
       <BoardItemsContext.Provider value={model.items}>
         <div className="flex h-full flex-col">
           <BoardToolbar flow={flow} onOrganize={a.organize} status={model.status} setEngine={model.setEngine} onSave={() => void model.save()} onVersions={() => { ui.setSel(null); setVersions((v) => !v); }} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
@@ -168,6 +170,7 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
         </div>
         {ui.menu && <BoardMenu menu={ui.menu} close={() => ui.setMenu(null)} a={a} node={menuNode ? { type: menuNode.type as TgBoardKind, data: menuNode.data } : undefined} />}
       </BoardItemsContext.Provider>
+      </BoardPreviewContext.Provider>
       </BoardFlowContext.Provider>
       </InlineEditContext.Provider>
     </BoardThemeContext.Provider>

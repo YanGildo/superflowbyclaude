@@ -6,6 +6,8 @@ import { useOffers } from "@/hooks/useTelegram";
 import type { TgBlockStats } from "@/hooks/useTgBoard";
 import { tgBlock, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { useBoardTheme } from "@/lib/tgBoardTheme";
+import { useOpenPreview } from "@/lib/tgBoardFlow";
+import { Eye } from "lucide-react";
 import { StatsBar } from "./BoardStats";
 import { ComboView, DelayView, Keyboard, MessageView, Out, PlansView, StartView, YesNoView } from "./TgView";
 import { PixView } from "./PixView";
@@ -42,6 +44,7 @@ function BoardNodeImpl({ id, type, data, selected }: NodeProps<BoardFlowNode>) {
   const t = useBoardTheme();
   const Icon = def.icon;
   const { updateNode } = useReactFlow();
+  const openPreview = useOpenPreview();
   return (
     <div className={cn("flex w-full min-w-[240px] flex-col rounded-xl border bg-card shadow-sm", selected && "ring-2 ring-ring ring-offset-2 ring-offset-background")}>
       {selected && (["left", "right"] as const).map((p) => (
@@ -51,6 +54,10 @@ function BoardNodeImpl({ id, type, data, selected }: NodeProps<BoardFlowNode>) {
       <div className="flex items-center gap-2 rounded-t-xl px-3 py-1.5 text-white" style={{ background: data.color || def.color }}>
         <Icon className="size-4 shrink-0" />
         <p className="truncate text-[13px] font-semibold">{data.label || def.label}</p>
+        {type !== "start" && type !== "delay" && (
+          <button type="button" className="nodrag ml-auto grid size-6 shrink-0 place-items-center rounded hover:bg-white/20" aria-label="Ver prévia no celular" title="Ver prévia no celular"
+            onClick={(e) => { e.stopPropagation(); openPreview(id); }}><Eye className="size-4" /></button>
+        )}
       </div>
       {data.stats && <StatsBar type={type} s={data.stats} />}
       <DropZone id={id} className="rounded-b-xl px-2 py-2" style={{ background: t.chat }}>

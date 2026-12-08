@@ -1,5 +1,5 @@
 // Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
-// create_bot · delete_bot · cache_media · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
+// create_bot · delete_bot · cache_media · cache_status · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
 import { asUser, botToken, db, loadBot, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot } from "./db.ts";
 import { test as testGatewayKey } from "./gateways.ts";
 import { tg } from "./tg.ts";
@@ -220,6 +220,7 @@ export async function handleAdmin(req: Request): Promise<Response> {
     if (b.action === "save_tracking_keys") return json(await saveTrackingKeys(auth, b));
     if (b.action === "test_webhook") return json(await testWebhook(b.webhook_id));
     if (b.action === "cache_media") return json(await cacheFlow(String(b.flow_id), 12, true));
+    if (b.action === "cache_status") return json(await cacheFlow(String(b.flow_id), 0, true));
     const target = (b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id))!;
     if (b.action === "save_bot_token") return json(await saveBotToken(auth, b));
     if (b.action === "set_mode") return json(await setMode(target as Bot, String(b.mode)));

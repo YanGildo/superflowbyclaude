@@ -53,6 +53,8 @@ export type TgBoardData = {
   buy_text?: string;
   /** Tela de planos: nome da VIP que vai no {vip} do downsell. */
   vip_name?: string;
+  /** Mídia só para algumas VIPs: link da mídia → blocos (telas de planos) da VIP. Vazio = vai para todas. */
+  media_for?: Record<string, string[]>;
   /** Espera: recomeça a sequência (cancela as outras esperas agendadas desta pessoa neste quadro). */
   restart?: boolean;
 };

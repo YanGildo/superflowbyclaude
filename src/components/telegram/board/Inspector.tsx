@@ -1,4 +1,4 @@
-import { Plus, Trash2, X } from "lucide-react";
+import { Eye, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +12,8 @@ import { OfferPicker, PlansPicker } from "./OfferPickers";
 import { ComboRules } from "../ComboRules";
 import { PixBlockSettings } from "./PixBlock";
 import { UpsellMode, UpsellPackFields } from "./UpsellPack";
+import { MediaTargets } from "./MediaTargets";
+import { BlockPreview } from "./BlockPreview";
 
 type Props = { flow: TgFlow; wsId: string; type: TgBoardKind; data: TgBoardData; set: (p: Partial<TgBoardData>) => void };
 
@@ -53,6 +55,7 @@ function MediaAndStyle({ data, set, wsId }: Pick<Props, "data" | "set" | "wsId">
   return (
     <>
       <MediaList wsId={wsId} max={10} value={data.media ?? []} onChange={(v) => set({ media: v })} />
+      <MediaTargets data={data} set={set} />
       <fieldset className="space-y-2 rounded-md border p-2">
         <legend className="px-1 text-xs font-medium">Como aparece no Telegram</legend>
         <Flag label="Texto em cima da mídia" on={data.text_pos === "acima"} set={(v) => set({ text_pos: v ? "acima" : "abaixo" })} />
@@ -194,8 +197,29 @@ function Editor(p: Props) {
 }
 
 /** Painel lateral: configura o bloco selecionado (nada de pop-up). */
-export function Inspector({ onClose, onDelete, ...p }: Props & { onClose: () => void; onDelete: () => void }) {
+/** Editar ou ver a prévia no celular. */
+function ModeTabs({ preview, setPreview }: { preview: boolean; setPreview: (v: boolean) => void }) {
+  return (
+    <div role="tablist" aria-label="Modo do painel" className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1">
+      <button type="button" role="tab" aria-selected={!preview} onClick={() => setPreview(false)} className={`flex items-center justify-center gap-1.5 rounded px-2 py-1 text-sm ${!preview ? "bg-background shadow-sm" : ""}`}><Pencil className="size-3.5" />Editar</button>
+      <button type="button" role="tab" aria-selected={preview} onClick={() => setPreview(true)} className={`flex items-center justify-center gap-1.5 rounded px-2 py-1 text-sm ${preview ? "bg-background shadow-sm" : ""}`}><Eye className="size-3.5" />Prévia no celular</button>
+    </div>
+  );
+}
+
+export function Inspector({ onClose, onDelete, preview, setPreview, ...p }: Props & { onClose: () => void; onDelete: () => void; preview: boolean; setPreview: (v: boolean) => void }) {
   const def = tgBlock(p.type);
+  if (preview) return (
+    <aside className="w-[360px] shrink-0 space-y-4 overflow-y-auto border-l bg-card p-4" aria-label="Prévia do bloco">
+      <div className="flex items-center gap-2">
+        <span className="size-3 rounded-full" style={{ background: def.color }} />
+        <p className="font-heading font-semibold">{p.data.label || def.label}</p>
+        <Button type="button" size="icon" variant="ghost" className="ml-auto size-8" aria-label="Fechar" onClick={onClose}><X className="size-4" /></Button>
+      </div>
+      <ModeTabs preview={preview} setPreview={setPreview} />
+      <BlockPreview flow={p.flow} wsId={p.wsId} type={p.type} data={p.data} />
+    </aside>
+  );
   return (
     <aside className="w-[360px] shrink-0 space-y-4 overflow-y-auto border-l bg-card p-4" aria-label="Configurar bloco">
       <div className="flex items-center gap-2">
@@ -203,6 +227,7 @@ export function Inspector({ onClose, onDelete, ...p }: Props & { onClose: () => 
         <p className="font-heading font-semibold">{def.label}</p>
         <Button type="button" size="icon" variant="ghost" className="ml-auto size-8" aria-label="Fechar" onClick={onClose}><X className="size-4" /></Button>
       </div>
+      <ModeTabs preview={preview} setPreview={setPreview} />
       <p className="text-xs text-muted-foreground">{def.hint}</p>
       <div className="space-y-1"><Label htmlFor="bd-label">Nome no quadro</Label><EmojiInput id="bd-label" value={p.data.label ?? ""} onValue={(v) => p.set({ label: v })} placeholder={def.label} /></div>
       <Editor {...p} />
