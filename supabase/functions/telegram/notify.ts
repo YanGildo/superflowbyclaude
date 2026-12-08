@@ -6,7 +6,7 @@ import { brl, esc, tg } from "./tg.ts";
 // deno-lint-ignore no-explicit-any
 type Any = any;
 
-const CATEGORIA: Record<string, string> = { inicial: "Plano Normal", downsell: "Plano Downsell", upsell: "Upsell", pack: "Pack avulso", renovacao: "Renovação", remarketing: "Remarketing" };
+const CATEGORIA: Record<string, string> = { inicial: "Plano Normal", downsell: "Plano Downsell", upsell: "Upsell", pack: "Pack avulso", renovacao: "Renovação", remarketing: "Remarketing", cobranca_teste: "🧪 Cobrança de teste" };
 const DURACAO = (d: number | null | undefined) => (d == null ? "Vitalício" : d === 30 ? "Mensal" : d === 365 ? "Anual" : d === 7 ? "Semanal" : `${d} dias`);
 
 /** "25d 19h 20m 41s" */
@@ -75,10 +75,10 @@ export async function saleText(bot: Bot, pid: string) {
     `🌍 <b>Idioma:</b> ${esc(lead?.language_code ?? "—")}`,
     `⭐ <b>Telegram Premium:</b> ${lead?.is_premium ? "Sim" : "Não"}`, "",
     `📦 <b>Categoria:</b> ${CATEGORIA[p.kind ?? "inicial"] ?? esc(p.kind ?? "")}`,
-    `📦 <b>Plano:</b> ${esc(p.offers?.name ?? "—")}`,
+    `📦 <b>Plano:</b> ${esc(p.offers?.name ?? (p.kind === "cobranca_teste" ? "Cobrança de teste" : "—"))}`,
     ...priceLines(p, extras),
     `💵 <b>Valor:</b> ${brl(Number(p.amount))}`,
-    `⏱ <b>Duração:</b> ${DURACAO(p.offers?.access_days)}`,
+    `⏱ <b>Duração:</b> ${p.offers ? DURACAO(p.offers.access_days) : "—"}`,
     `⏳ <b>Tempo Conversão:</b> ${since(lead?.first_seen_at, p.paid_at)}`, "",
     `🔑 <b>ID Transação Interna:</b> <code>${p.id}</code>`,
     `🏦 <b>ID Transação Gateway:</b> <code>${esc(String(p.external_id ?? "—"))}</code>`,

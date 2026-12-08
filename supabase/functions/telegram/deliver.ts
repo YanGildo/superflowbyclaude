@@ -73,7 +73,7 @@ async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | nul
   }
   // Entrega padrão do fluxo: quando o plano não libera grupo nem tem entrega própria.
   const def = flow?.settings.default_delivery;
-  if (!g.groups.length && !(g.deliveries ?? []).length && (def?.text || def?.media?.length)) {
+  if (p.kind !== "cobranca_teste" && !g.groups.length && !(g.deliveries ?? []).length && (def?.text || def?.media?.length)) {
     if (def.media?.length) await sendMedia(token, g.chat_id, def.media, { protect_content: true }).catch((e) => console.error("entrega padrão", e.message));
     if (def.text) {
       const txt = fill(def.text, { plano: esc(g.offer ?? ""), nome: esc(lead?.first_name ?? "") });
@@ -115,7 +115,8 @@ export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw
   if (!g.already) await boardPaid(p).catch((e) => console.error("quadro pago", (e as Error).message));
   // Teste: sem pixel/UTMify, sem aviso de venda, sem contar conversão de remarketing.
   if (p.is_test) return g.already ? "ja_liberado" : "liberado";
-  if (!g.already && bot) await track("paid", { bot, leadId: p.lead_id, payment: p });
+  // Cobrança de teste: dinheiro de verdade e aviso no grupo, mas sem pixel/UTMify.
+  if (!g.already && bot && p.kind !== "cobranca_teste") await track("paid", { bot, leadId: p.lead_id, payment: p });
   if (!g.already && bot) await notifySale(bot, p).catch((e) => console.error("aviso de venda", (e as Error).message));
   if (!g.already && p.campaign_id && p.lead_id) await db.from("remarketing_sends").update({ status: "convertido" }).eq("campaign_id", p.campaign_id).eq("lead_id", p.lead_id);
   return g.already ? "ja_liberado" : "liberado";

@@ -1,10 +1,11 @@
 // Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
 // create_bot · delete_bot · cache_media · cache_status · set_commands · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
-// set_test_lead (liga/desliga a conta de teste) · run_block (▶ do quadro: manda o bloco salvo para as contas de teste)
+// test_charge (PIX de verdade, valor escolhido, para a conta de teste) · set_test_lead (liga/desliga a conta de teste) · run_block (▶ do quadro: manda o bloco salvo para as contas de teste)
 import { applyCommands } from "./commands.ts";
 import { asUser, botToken, db, loadBot, loadFlow, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot, type Flow } from "./db.ts";
 import { ctxFor, run } from "./board.ts";
 import { setTestMenu } from "./testmode.ts";
+import { testCharge } from "./testcharge.ts";
 import { test as testGatewayKey } from "./gateways.ts";
 import { tg } from "./tg.ts";
 import { testWebhook } from "./webhooks.ts";
@@ -242,6 +243,7 @@ export async function handleAdmin(req: Request): Promise<Response> {
       if ((target as Bot).mode !== "ativo") throw new Error("Esse robô está como \"Só registro\". Mude para \"Vender pelo Superflow\" antes de reconectar.");
       await setWebhook(target as Bot, await botToken(target as Bot)); return json({ ok: true });
     }
+    if (b.action === "test_charge") return json(await testCharge(target as Bot, b.amount));
     if (b.action === "bot_status") return json(await botStatus(target as Bot));
     if (b.action === "delete_bot") return json(await deleteBot(target as Bot));
     if (b.action === "refresh_groups") return json(await refreshGroups(target as Bot));

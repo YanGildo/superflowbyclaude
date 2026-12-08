@@ -8,6 +8,7 @@ import { tgAdmin, useTgAdmin } from "@/hooks/useTelegram";
 import { Pill, SecretPanel, Steps } from "@/components/telegram/Bits";
 import { RemoveBot } from "@/components/telegram/RemoveBot";
 import { ExternalBot } from "@/components/telegram/ExternalBot";
+import { TestCharge } from "@/components/telegram/TestCharge";
 
 type Status = { connected: boolean; pending: number; last_error: string | null; last_error_at: string | null; mode?: string; elsewhere?: string | null };
 
@@ -82,6 +83,7 @@ export function BotCard({ bot, hasToken, onEdit }: { bot: TgBot; hasToken: boole
             {admin.isPending ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}Reconectar
           </Button>
         )}
+        {hasToken && bot.mode === "ativo" && <TestCharge botId={bot.id} />}
         <Button size="sm" variant="ghost" onClick={onEdit}><Pencil className="size-4" />Editar</Button>
         <RemoveBot bot={bot} />
       </div>

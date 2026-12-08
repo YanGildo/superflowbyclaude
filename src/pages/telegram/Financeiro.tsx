@@ -14,7 +14,7 @@ const STATUS: Record<TgPayment["status"], { label: string; tone: "good" | "warn"
   cancelado: { label: "Cancelado", tone: "muted" }, reembolsado: { label: "Reembolsado", tone: "bad" }, falhou: { label: "Falhou", tone: "bad" },
   teste: { label: "🧪 Teste", tone: "muted" },
 };
-const KIND: Record<string, string> = { inicial: "", renovacao: "Renovação", upsell: "Upsell", downsell: "Downsell", remarketing: "Remarketing" };
+const KIND: Record<string, string> = { inicial: "", renovacao: "Renovação", upsell: "Upsell", downsell: "Downsell", remarketing: "Remarketing", cobranca_teste: "🧪 Cobrança de teste" };
 const EVENT: Record<string, string> = {
   liberado: "Acesso liberado", ja_liberado: "Já estava liberado", nao_confirmado: "Gateway ainda não confirmou",
   ignorado: "Aviso informativo", sem_pedido: "Pedido não encontrado", recebido: "Recebido",

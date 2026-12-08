@@ -1540,6 +1540,42 @@ async function onTestCommand(bot, token2, msg) {
   return true;
 }
 
+// supabase/functions/telegram/testcharge.ts
+var TEST_CHARGE = "cobranca_teste";
+async function testCharge(bot, amount) {
+  const value = Math.round(Number(amount) * 100) / 100;
+  if (!(value >= 1 && value <= 50)) throw new Error("Escolha um valor entre R$ 1,00 e R$ 50,00.");
+  const { data: lead } = await db.from("bot_leads").select("id,chat_id,first_name,last_name").eq("bot_id", bot.id).eq("is_test", true).eq("is_blocked", false).order("last_seen_at", { ascending: false }).limit(1).maybeSingle();
+  if (!lead) throw new Error('Nenhuma conta de teste neste rob\xF4. Mande /start com a sua conta e, em Clientes, ligue "Conta de teste" na sua ficha.');
+  const list = await candidates(bot.workspace_id, [bot.gateway_id]);
+  if (!list.length) throw new Error("Nenhum gateway ligado para gerar o PIX.");
+  const id = crypto.randomUUID();
+  const { gateway, charge, tried } = await chargeWithFallback(list, {
+    amount: value,
+    description: "Cobran\xE7a de teste",
+    magicId: id,
+    webhookFor: (g) => `${SUPABASE_URL}/functions/v1/telegram/pay/${g.id}`,
+    payerName: [lead.first_name, lead.last_name].filter(Boolean).join(" ") || void 0
+  });
+  const { data: p, error } = await db.from("payments").insert({
+    id,
+    workspace_id: bot.workspace_id,
+    bot_id: bot.id,
+    lead_id: lead.id,
+    offer_id: null,
+    gateway_id: gateway.id,
+    kind: TEST_CHARGE,
+    external_id: charge.externalId,
+    amount: value,
+    pix_code: charge.code,
+    qr_sent: !!charge.code,
+    raw: tried.length ? { gateway: charge.raw, fallback_de: tried } : charge.raw
+  }).select("*").single();
+  if (error) throw new Error(error.message);
+  await sendPix(bot, await loadFlow(bot), await botToken(bot), lead.chat_id, p, "Cobran\xE7a de teste", lead.first_name ?? "");
+  return { valor: value, gateway: gateway.name };
+}
+
 // supabase/functions/telegram/webhooks.ts
 var MAX_TRIES = 4;
 var MAX_FAILS = 5;
@@ -1935,6 +1971,7 @@ async function handleAdmin(req) {
       await setWebhook(target, await botToken(target));
       return json({ ok: true });
     }
+    if (b.action === "test_charge") return json(await testCharge(target, b.amount));
     if (b.action === "bot_status") return json(await botStatus(target));
     if (b.action === "delete_bot") return json(await deleteBot(target));
     if (b.action === "refresh_groups") return json(await refreshGroups(target));
@@ -2030,7 +2067,7 @@ ${esc(what)}${detail ? `
 }
 
 // supabase/functions/telegram/notify.ts
-var CATEGORIA = { inicial: "Plano Normal", downsell: "Plano Downsell", upsell: "Upsell", pack: "Pack avulso", renovacao: "Renova\xE7\xE3o", remarketing: "Remarketing" };
+var CATEGORIA = { inicial: "Plano Normal", downsell: "Plano Downsell", upsell: "Upsell", pack: "Pack avulso", renovacao: "Renova\xE7\xE3o", remarketing: "Remarketing", cobranca_teste: "\u{1F9EA} Cobran\xE7a de teste" };
 var DURACAO = (d) => d == null ? "Vital\xEDcio" : d === 30 ? "Mensal" : d === 365 ? "Anual" : d === 7 ? "Semanal" : `${d} dias`;
 function since(from, to) {
   if (!from) return "\u2014";
@@ -2094,10 +2131,10 @@ async function saleText(bot, pid) {
     `\u2B50 <b>Telegram Premium:</b> ${lead?.is_premium ? "Sim" : "N\xE3o"}`,
     "",
     `\u{1F4E6} <b>Categoria:</b> ${CATEGORIA[p.kind ?? "inicial"] ?? esc(p.kind ?? "")}`,
-    `\u{1F4E6} <b>Plano:</b> ${esc(p.offers?.name ?? "\u2014")}`,
+    `\u{1F4E6} <b>Plano:</b> ${esc(p.offers?.name ?? (p.kind === "cobranca_teste" ? "Cobran\xE7a de teste" : "\u2014"))}`,
     ...priceLines(p, extras),
     `\u{1F4B5} <b>Valor:</b> ${brl(Number(p.amount))}`,
-    `\u23F1 <b>Dura\xE7\xE3o:</b> ${DURACAO(p.offers?.access_days)}`,
+    `\u23F1 <b>Dura\xE7\xE3o:</b> ${p.offers ? DURACAO(p.offers.access_days) : "\u2014"}`,
     `\u23F3 <b>Tempo Convers\xE3o:</b> ${since(lead?.first_seen_at, p.paid_at)}`,
     "",
     `\u{1F511} <b>ID Transa\xE7\xE3o Interna:</b> <code>${p.id}</code>`,
@@ -2175,7 +2212,7 @@ Acesso v\xE1lido at\xE9 ${new Date(g.ends_at).toLocaleDateString("pt-BR", { time
     }
   }
   const def = flow?.settings.default_delivery;
-  if (!g.groups.length && !(g.deliveries ?? []).length && (def?.text || def?.media?.length)) {
+  if (p.kind !== "cobranca_teste" && !g.groups.length && !(g.deliveries ?? []).length && (def?.text || def?.media?.length)) {
     if (def.media?.length) await sendMedia(token2, g.chat_id, def.media, { protect_content: true }).catch((e) => console.error("entrega padr\xE3o", e.message));
     if (def.text) {
       const txt = fill(def.text, { plano: esc(g.offer ?? ""), nome: esc(lead?.first_name ?? "") });
@@ -2210,7 +2247,7 @@ async function confirmAndDeliver(p, opts) {
   if (!g.already && !board) await scheduleUpsell(p).catch((e) => console.error("upsell", e.message));
   if (!g.already) await boardPaid(p).catch((e) => console.error("quadro pago", e.message));
   if (p.is_test) return g.already ? "ja_liberado" : "liberado";
-  if (!g.already && bot) await track("paid", { bot, leadId: p.lead_id, payment: p });
+  if (!g.already && bot && p.kind !== "cobranca_teste") await track("paid", { bot, leadId: p.lead_id, payment: p });
   if (!g.already && bot) await notifySale(bot, p).catch((e) => console.error("aviso de venda", e.message));
   if (!g.already && p.campaign_id && p.lead_id) await db.from("remarketing_sends").update({ status: "convertido" }).eq("campaign_id", p.campaign_id).eq("lead_id", p.lead_id);
   return g.already ? "ja_liberado" : "liberado";

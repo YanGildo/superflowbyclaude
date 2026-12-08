@@ -63,7 +63,8 @@ export type AdminBody =
   | { action: "test_gateway"; gateway_id: string }
   | { action: "send_message"; lead_id: string; text: string }
   | { action: "set_test_lead"; lead_id: string; on: boolean }
-  | { action: "run_block"; flow_id: string; node_id: string };
+  | { action: "run_block"; flow_id: string; node_id: string }
+  | { action: "test_charge"; bot_id: string; amount: number };
 
 /** Endereço de aviso (webhook) do gateway no servidor. */
 export const gatewayWebhookUrl = (id: string) => `${supabaseUrl}/functions/v1/telegram/pay/${id}`;
