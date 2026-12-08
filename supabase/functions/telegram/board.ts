@@ -191,9 +191,7 @@ async function runCombo(c: BCtx, n: BNode) {
     return await follow(c, n.id, "ok");
   }
   await setState(c, { ...(bb?.s ?? await getState(c)), combo: [] });
-  const rules = [comboRules(d), bb ? upgradeNote(bb.base, offers) : ""].filter(Boolean).join("
-
-");
+  const rules = [comboRules(d), bb ? upgradeNote(bb.base, offers) : ""].filter(Boolean).join("\n\n");
   const v = { ...vars(c), produto: esc(bb?.base.name ?? ""), valor: brl(bb?.base.price ?? 0) };
   const text = `${fill(d.text || (bb ? "Antes de pagar: quer levar mais grupos com desconto? 👇" : "Monte seu combo 👇"), v)}${rules ? `\n\n${rules}` : ""}`;
   await sendRich(c, d, text, bb ? bumpKb(n, offers, [], bb.base) : comboKb(n, offers, []));
