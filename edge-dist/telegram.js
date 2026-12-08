@@ -78,6 +78,124 @@ function fill(text, vars2) {
   return text.replace(/\{([\w.]+)\}/g, (m, k) => k in all ? all[k] : m);
 }
 
+// supabase/functions/telegram/tg.ts
+// QRCode vem do arquivo de entrada da função (npm: só funciona lá).
+var QRCode = { toBuffer: (...a) => globalThis.__SF_QR.toBuffer(...a) };
+var API = "https://api.telegram.org";
+async function tg(token2, method, payload = {}) {
+  const r = await fetch(`${API}/bot${token2}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const b = await r.json().catch(() => ({}));
+  if (!b?.ok) throw new Error(b?.description ?? `Telegram ${method} falhou (${r.status})`);
+  return b.result;
+}
+async function sendQr(token2, chatId, code, caption, extra = {}) {
+  const png = await QRCode.toBuffer(code, { type: "png", width: 480, margin: 2 });
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", caption);
+  for (const [k, v] of Object.entries(extra)) form.append(k, typeof v === "string" ? v : JSON.stringify(v));
+  form.append("photo", new Blob([new Uint8Array(png)], { type: "image/png" }), "pix.png");
+  const r = await fetch(`${API}/bot${token2}/sendPhoto`, { method: "POST", body: form });
+  const b = await r.json().catch(() => ({}));
+  if (!b?.ok) throw new Error(b?.description ?? "sendPhoto falhou");
+}
+var esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+var brl = (n) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+var FIELD = { photo: "photo", video: "video", audio: "audio" };
+var fileIdOf = (msg, type) => (type === "photo" ? msg?.photo?.at?.(-1)?.file_id : msg?.[FIELD[type] ?? "document"]?.file_id) ?? null;
+async function cachedIds(botKey, urls) {
+  if (!urls.length) return /* @__PURE__ */ new Map();
+  const { data } = await db.from("tg_media_cache").select("url,file_id").eq("bot_key", botKey).in("url", urls);
+  return new Map((data ?? []).map((r) => [r.url, r.file_id]));
+}
+async function remember(botKey, url, fileId) {
+  if (fileId) await db.from("tg_media_cache").upsert({ bot_key: botKey, url, file_id: fileId }).then(() => void 0, () => void 0);
+}
+async function sendMedia(token2, chatId, media, extra = {}) {
+  const list = media.filter((m) => m?.url).slice(0, 3);
+  const key = token2.split(":")[0];
+  const ids = await cachedIds(key, list.map((m) => m.url)).catch(() => /* @__PURE__ */ new Map());
+  const src = (m) => ids.get(m.url) ?? m.url;
+  const sent = [];
+  const visual = list.filter((m) => m.type !== "audio");
+  if (visual.length > 1) {
+    const r = await tg(token2, "sendMediaGroup", { chat_id: chatId, ...extra, media: visual.map((m) => ({ type: m.type === "video" ? "video" : "photo", media: src(m) })) });
+    for (const [i, msg] of (r ?? []).entries()) {
+      sent.push(msg.message_id);
+      if (!ids.has(visual[i].url)) await remember(key, visual[i].url, fileIdOf(msg, visual[i].type === "video" ? "video" : "photo"));
+    }
+  } else if (visual.length === 1) {
+    const m = visual[0], type = m.type === "video" ? "video" : "photo";
+    const r = await tg(token2, type === "video" ? "sendVideo" : "sendPhoto", { chat_id: chatId, ...extra, [type]: src(m) });
+    sent.push(r.message_id);
+    if (!ids.has(m.url)) await remember(key, m.url, fileIdOf(r, type));
+  }
+  for (const a of list.filter((m) => m.type === "audio")) {
+    const r = await tg(token2, "sendAudio", { chat_id: chatId, ...extra, audio: src(a) });
+    sent.push(r.message_id);
+    if (!ids.has(a.url)) await remember(key, a.url, fileIdOf(r, "audio"));
+  }
+  return sent;
+}
+
+// supabase/functions/telegram/commands.ts
+var DEFAULT_COMMANDS = [
+  { command: "start", description: "\u{1F680} Iniciar", action: "start" },
+  { command: "suporte", description: "\u{1F4AC} Falar com o suporte", action: "suporte" },
+  { command: "status", description: "\u{1F50E} Ver meus acessos", action: "status" }
+];
+var commandsOf = (flow) => flow?.settings?.commands?.filter((c) => /^[a-z0-9_]{1,32}$/.test(c.command) && c.description) ?? DEFAULT_COMMANDS;
+async function applyCommands(token2, flow) {
+  const cmds = commandsOf(flow);
+  if (!cmds.length) return await tg(token2, "deleteMyCommands", {});
+  await tg(token2, "setMyCommands", { commands: cmds.map((c) => ({ command: c.command, description: c.description.slice(0, 256) })) });
+}
+function ensureCommands(bot, token2, flow) {
+  const key = `cmds:${bot.id}:${JSON.stringify(commandsOf(flow)).length}`;
+  later(cached(key, 6 * 36e5, async () => {
+    await applyCommands(token2, flow).catch((e) => console.error("menu", e.message));
+    return true;
+  }));
+}
+var supportUrl = (flow) => {
+  const s = flow?.settings ?? {};
+  if (s.pix_help_url) return String(s.pix_help_url);
+  const at = String(s.support ?? "").replace(/^@/, "");
+  return at ? `https://t.me/${at}` : null;
+};
+async function sendSupport(token2, chatId, flow) {
+  const url = supportUrl(flow);
+  if (!url) return await tg(token2, "sendMessage", { chat_id: chatId, text: "O suporte ainda n\xE3o foi configurado. Tente de novo mais tarde." });
+  await tg(token2, "sendMessage", { chat_id: chatId, text: "\u{1F4AC} Precisa de ajuda? Fale com o nosso suporte \u{1F447}", reply_markup: { inline_keyboard: [[{ text: "\u{1F4AC} Falar com o suporte", url }]] } });
+}
+var when = (d) => d ? new Date(d).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : null;
+async function sendStatus(bot, token2, chatId, userId) {
+  const { data: lead } = await db.from("bot_leads").select("id").eq("bot_id", bot.id).eq("telegram_user_id", userId).maybeSingle();
+  const { data: subs } = lead ? await db.from("subscriptions").select("ends_at,vip_groups(title),offers(name)").eq("lead_id", lead.id).eq("status", "ativa").order("ends_at", { ascending: false, nullsFirst: true }) : { data: [] };
+  if (!subs?.length) {
+    return await tg(token2, "sendMessage", { chat_id: chatId, text: "\u{1F50E} Voc\xEA ainda n\xE3o tem nenhum acesso ativo.\n\nToque em /start para ver os planos." });
+  }
+  const lines = subs.map((s) => `\u2705 <b>${esc(s.vip_groups?.title ?? s.offers?.name ?? "Acesso")}</b> \u2014 ${s.ends_at ? `vale at\xE9 ${when(s.ends_at)}` : "vital\xEDcio"}`);
+  await tg(token2, "sendMessage", { chat_id: chatId, text: `\u{1F50E} <b>Seus acessos</b>
+
+${lines.join("\n")}`, parse_mode: "HTML" });
+}
+async function onCommand(bot, token2, msg, flow) {
+  const name = String(msg.text ?? "").split(/[\s@]/)[0].slice(1).toLowerCase();
+  const cmd = commandsOf(flow).find((c) => c.command === name) ?? DEFAULT_COMMANDS.find((c) => c.command === name && c.action !== "start");
+  if (!cmd) return false;
+  if (cmd.action === "start") return "start";
+  const chatId = msg.chat.id;
+  if (cmd.action === "suporte") await sendSupport(token2, chatId, flow);
+  else if (cmd.action === "status") await sendStatus(bot, token2, chatId, msg.from?.id);
+  else await tg(token2, "sendMessage", { chat_id: chatId, text: cmd.text || cmd.description, parse_mode: "HTML" });
+  return true;
+}
+
 // supabase/functions/telegram/nxgate.ts
 var base = (c) => c.sandbox ? "https://sandbox.nxgate.com.br" : "https://api.nxgate.com.br";
 async function post(c, path, body, headers = {}) {
@@ -376,70 +494,6 @@ function readWebhook3(provider, body) {
 async function verifySignature(provider, secret, req, raw) {
   if (!secret || provider !== "nxgate") return null;
   return await validSignature(secret, req.headers.get("x-nxgate-timestamp"), req.headers.get("x-nxgate-signature"), raw);
-}
-
-// supabase/functions/telegram/tg.ts
-// QRCode vem do arquivo de entrada da função (npm: só funciona lá).
-var QRCode = { toBuffer: (...a) => globalThis.__SF_QR.toBuffer(...a) };
-var API = "https://api.telegram.org";
-async function tg(token2, method, payload = {}) {
-  const r = await fetch(`${API}/bot${token2}/${method}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  const b = await r.json().catch(() => ({}));
-  if (!b?.ok) throw new Error(b?.description ?? `Telegram ${method} falhou (${r.status})`);
-  return b.result;
-}
-async function sendQr(token2, chatId, code, caption, extra = {}) {
-  const png = await QRCode.toBuffer(code, { type: "png", width: 480, margin: 2 });
-  const form = new FormData();
-  form.append("chat_id", String(chatId));
-  form.append("caption", caption);
-  for (const [k, v] of Object.entries(extra)) form.append(k, typeof v === "string" ? v : JSON.stringify(v));
-  form.append("photo", new Blob([new Uint8Array(png)], { type: "image/png" }), "pix.png");
-  const r = await fetch(`${API}/bot${token2}/sendPhoto`, { method: "POST", body: form });
-  const b = await r.json().catch(() => ({}));
-  if (!b?.ok) throw new Error(b?.description ?? "sendPhoto falhou");
-}
-var esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-var brl = (n) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-var FIELD = { photo: "photo", video: "video", audio: "audio" };
-var fileIdOf = (msg, type) => (type === "photo" ? msg?.photo?.at?.(-1)?.file_id : msg?.[FIELD[type] ?? "document"]?.file_id) ?? null;
-async function cachedIds(botKey, urls) {
-  if (!urls.length) return /* @__PURE__ */ new Map();
-  const { data } = await db.from("tg_media_cache").select("url,file_id").eq("bot_key", botKey).in("url", urls);
-  return new Map((data ?? []).map((r) => [r.url, r.file_id]));
-}
-async function remember(botKey, url, fileId) {
-  if (fileId) await db.from("tg_media_cache").upsert({ bot_key: botKey, url, file_id: fileId }).then(() => void 0, () => void 0);
-}
-async function sendMedia(token2, chatId, media, extra = {}) {
-  const list = media.filter((m) => m?.url).slice(0, 3);
-  const key = token2.split(":")[0];
-  const ids = await cachedIds(key, list.map((m) => m.url)).catch(() => /* @__PURE__ */ new Map());
-  const src = (m) => ids.get(m.url) ?? m.url;
-  const sent = [];
-  const visual = list.filter((m) => m.type !== "audio");
-  if (visual.length > 1) {
-    const r = await tg(token2, "sendMediaGroup", { chat_id: chatId, ...extra, media: visual.map((m) => ({ type: m.type === "video" ? "video" : "photo", media: src(m) })) });
-    for (const [i, msg] of (r ?? []).entries()) {
-      sent.push(msg.message_id);
-      if (!ids.has(visual[i].url)) await remember(key, visual[i].url, fileIdOf(msg, visual[i].type === "video" ? "video" : "photo"));
-    }
-  } else if (visual.length === 1) {
-    const m = visual[0], type = m.type === "video" ? "video" : "photo";
-    const r = await tg(token2, type === "video" ? "sendVideo" : "sendPhoto", { chat_id: chatId, ...extra, [type]: src(m) });
-    sent.push(r.message_id);
-    if (!ids.has(m.url)) await remember(key, m.url, fileIdOf(r, type));
-  }
-  for (const a of list.filter((m) => m.type === "audio")) {
-    const r = await tg(token2, "sendAudio", { chat_id: chatId, ...extra, audio: src(a) });
-    sent.push(r.message_id);
-    if (!ids.has(a.url)) await remember(key, a.url, fileIdOf(r, "audio"));
-  }
-  return sent;
 }
 
 // supabase/functions/telegram/webhooks.ts
@@ -823,6 +877,7 @@ async function handleAdmin(req) {
     if (b.action === "test_webhook") return json(await testWebhook(b.webhook_id));
     if (b.action === "cache_media") return json(await cacheFlow(String(b.flow_id), 12, true));
     if (b.action === "cache_status") return json(await cacheFlow(String(b.flow_id), 0, true));
+    if (b.action === "set_commands") return json(await setFlowCommands(String(b.flow_id)));
     const target = b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id);
     if (b.action === "save_bot_token") return json(await saveBotToken(auth2, b));
     if (b.action === "set_mode") return json(await setMode(target, String(b.mode)));
@@ -866,6 +921,21 @@ function publicMessage(e) {
     return "N\xE3o consegui concluir agora. Tente de novo em instantes.";
   }
   return m;
+}
+async function setFlowCommands(flowId) {
+  const { data: bots } = await db.from("bots").select("*").eq("default_flow_id", flowId).not("token_secret_id", "is", null);
+  const { data: flow } = await db.from("bot_flows").select("id,name,settings").eq("id", flowId).maybeSingle();
+  let ok2 = 0;
+  const falhas = [];
+  for (const bot of bots ?? []) {
+    try {
+      await applyCommands(await botToken(bot), flow);
+      ok2++;
+    } catch (e) {
+      falhas.push(`${bot.name}: ${e.message}`);
+    }
+  }
+  return { robos: ok2, falhas };
 }
 
 // supabase/functions/telegram/plans.ts
@@ -2125,6 +2195,7 @@ async function onStart(bot, token2, msg) {
   const param = String(msg.text ?? "").split(/\s+/)[1]?.slice(0, 64) ?? null;
   const [lead, flow] = await Promise.all([upsertLead(bot, msg.from, msg.chat.id, param), loadFlow(bot)]);
   const board = boardOf(flow);
+  ensureCommands(bot, token2, flow);
   let sent = "";
   const ids = [];
   if (board && flow) {
@@ -2408,7 +2479,11 @@ async function handleTelegram(req, botId) {
   try {
     const m = u.message;
     if (m?.chat?.type === "private" && m.text?.startsWith("/start")) await onStart(bot, token2, m);
-    else if (m?.chat?.type === "private") await onOtherMessage(bot, m);
+    else if (m?.chat?.type === "private" && m.text?.startsWith("/")) {
+      const r = await onCommand(bot, token2, m, await loadFlow(bot));
+      if (r === "start") await onStart(bot, token2, m);
+      await onOtherMessage(bot, m);
+    } else if (m?.chat?.type === "private") await onOtherMessage(bot, m);
     else if (u.callback_query) await onCallback(bot, token2, u.callback_query);
     else if (u.my_chat_member) await onChatMember(bot, u.my_chat_member);
     else if (u.chat_member) await onMemberJoined(bot, token2, u.chat_member);
