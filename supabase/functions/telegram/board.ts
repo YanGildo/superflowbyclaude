@@ -52,7 +52,8 @@ const kind = (m: Media) => (m.type === "video" ? "video" : "photo");
 async function sendRich(c: BCtx, d: Any, text: string, kb: Kb) {
   const media = (await mediaForFocus(((d.media ?? []) as Media[]).filter((m) => m?.url), d.media_for, c.leadId, c.flow.id)).slice(0, 10);
   const vis = media.filter((m) => m.type !== "audio");
-  const base = { chat_id: c.chatId, ...(d.protect ? { protect_content: true } : {}) };
+  // Proteger: no bloco ou no fluxo todo (Quadro › 🔒). O PIX não usa isto, para o código continuar copiável.
+  const base = { chat_id: c.chatId, ...(d.protect || (c.flow.settings as Any)?.protect_all ? { protect_content: true } : {}) };
   const markup = kb.length ? { reply_markup: { inline_keyboard: kb } } : {};
   const key = c.token.split(":")[0];
   const ids = await cachedIds(key, media.map((m) => m.url)).catch(() => new Map<string, string>());
@@ -390,7 +391,11 @@ export async function runBoardQueue() {
       else {
         const c = await ctxFor(r.bot_id, r.lead_id);
         if (!c) status = "cancelado";
-        else { await follow(c, r.node_id, r.handle); n++; }
+        else {
+          // Recuperação do PIX: volta o "carrinho" daquele PIX, para o botão "gerar novo código" sair no mesmo valor.
+          if (r.handle === "unpaid" && r.ctx) await setState(c, r.ctx as State);
+          await follow(c, r.node_id, r.handle); n++;
+        }
       }
     } catch (e) {
       status = "erro"; console.error("quadro", (e as Error).message);

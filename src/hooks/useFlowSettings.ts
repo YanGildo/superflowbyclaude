@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { TgFlowSettings } from "@/integrations/supabase/types";
 
-export function useMergeFlowSettings(flowId: string) {
+export function useMergeFlowSettings(flowId: string, done = "Textos do PIX salvos.") {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (patch: Partial<TgFlowSettings>) => {
@@ -12,8 +12,8 @@ export function useMergeFlowSettings(flowId: string) {
       const { error } = await supabase.rpc("tg_flow_merge_settings" as never, { _flow: flowId, _patch: clean } as never);
       if (error) throw error;
     },
-    onSuccess: () => { toast.success("Textos do PIX salvos."); qc.invalidateQueries({ queryKey: ["crm"] }); },
-    onError: () => toast.error("Não deu para salvar os textos do PIX. Tente de novo."),
+    onSuccess: () => { toast.success(done); qc.invalidateQueries({ queryKey: ["crm"] }); },
+    onError: () => toast.error("Não deu para salvar. Tente de novo."),
   });
 }
 

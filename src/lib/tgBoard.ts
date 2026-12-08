@@ -1,5 +1,5 @@
 // Quadro do Telegram: tipos, blocos disponíveis e o modelo pronto. O robô segue exatamente este desenho.
-import { Clock, Gift, Image, Layers, Link2, LifeBuoy, ListTree, MessageSquare, PlayCircle, QrCode, Rocket, ShoppingBag, TrendingDown, Undo2, type LucideIcon } from "lucide-react";
+import { Clock, Gift, Image, Layers, Link2, LifeBuoy, ListTree, MessageSquare, PlayCircle, QrCode, RefreshCw, Rocket, ShoppingBag, TrendingDown, Undo2, type LucideIcon } from "lucide-react";
 import type { TgMedia } from "@/integrations/supabase/types";
 
 export type TgBoardKind = "start" | "message" | "plans" | "combo" | "downsell" | "bump" | "pix" | "upsell" | "delay";
@@ -121,6 +121,9 @@ export const newNode = (kind: TgBoardKind, position: { x: number; y: number }, d
 /** Blocos prontos da lateral: um tipo de bloco já com texto e botões de exemplo. */
 export interface TgPreset { key: string; kind: TgBoardKind; label: string; hint: string; color: string; icon: LucideIcon; group: string; data?: () => Partial<TgBoardData> }
 const btn = (text: string, url?: string): TgBoardButton => ({ id: shortId(), text, ...(url ? { url } : {}) });
+/** Texto padrão da recuperação do PIX (gerou e não pagou). */
+export const PIX_RECOVERY_TEXT = "Oi {nome}, vi que seu PIX ainda não foi concluído 😕\n\nTeve algum problema com o banco ou o código expirou? Acontece!\n\nToque no botão abaixo que eu gero um <b>código novo, no mesmo valor</b>, na hora. 👇";
+
 export const TG_PRESETS: TgPreset[] = [
   { key: "p:menu", kind: "message", label: "Menu de botões", group: "Conversa", color: "#0ea5e9", icon: ListTree,
     hint: "Botões sem preço que só levam para outra tela (ex.: \"💎 Acervo VIP\", \"🔥 VIP2\"). Cada botão tem sua seta.",
@@ -137,6 +140,9 @@ export const TG_PRESETS: TgPreset[] = [
   { key: "p:back", kind: "message", label: "Voltar ao menu", group: "Conversa", color: "#475569", icon: Undo2,
     hint: "Um botão \"↩️ Voltar\": ligue a seta dele no bloco do menu.",
     data: () => ({ label: "Voltar", text: "Quer ver as outras opções?", buttons: [btn("↩️ Voltar ao menu")] }) },
+  { key: "p:pixrec", kind: "message", label: "Recuperação do PIX", group: "Vendas", color: "#15803d", icon: RefreshCw,
+    hint: "Para quem gerou o PIX e não pagou: pergunta se deu problema e oferece um código novo no mesmo valor. Ligue na saída \"Não pagou\" e a seta do botão de volta no mesmo PIX.",
+    data: () => ({ label: "Recuperação do PIX", text: PIX_RECOVERY_TEXT, buttons: [btn("🔄 Gerar novo código PIX"), btn("💬 Falar com o suporte", "https://t.me/seu_suporte")] }) },
   { key: "p:pixdown", kind: "downsell", label: "Downsell do PIX gerado", group: "Vendas", color: "#b91c1c", icon: TrendingDown,
     hint: "Para quem gerou o PIX e não pagou: ligue na saída \"Não pagou\" do bloco Gerar PIX.",
     data: () => ({ label: "PIX não pago", text: "Não conseguiu pagar? Liberei um desconto para você 👇", discount: 15 }) },
@@ -158,7 +164,7 @@ const OUTPUTS: Record<TgBoardKind, (d: TgBoardData, name: (id: string) => string
   combo: () => [{ id: "ok", label: "Finalizou" }],
   bump: () => [{ id: "yes", label: "Sim" }, { id: "no", label: "Não" }],
   upsell: () => [{ id: "yes", label: "Aceitou" }, { id: "no", label: "Recusou" }],
-  pix: (d) => [{ id: "paid", label: "Pagou" }, { id: "unpaid", label: `Não pagou em ${d.unpaid_min ?? 30} min` }],
+  pix: (d) => [{ id: "paid", label: "Pagou (depois da entrega)" }, { id: "unpaid", label: `Não pagou em ${d.unpaid_min ?? 30} min` }],
 };
 /** Saídas de cada bloco (bolinhas à direita). */
 export const outputsOf = (n: Pick<TgBoardNode, "type" | "data">, offerName: (id: string) => string): Out[] => OUTPUTS[n.type]?.(n.data, offerName) ?? [];

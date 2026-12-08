@@ -30,7 +30,11 @@ export function PixView({ data }: { data: TgBoardData }) {
       <div className={`${b} font-mono text-[11px] opacity-80`} style={bubble}>{CODE}</div>
       {steps && <div className={b} style={bubble}><TgText text={s.pix_cta || "Após efetuar o pagamento, clique no botão abaixo ⤵️"} /></div>}
       <Keyboard rows={(steps ? pixStepButtons(s) : ["✅ Já paguei"]).map((text) => ({ text }))} />
-      <div className="relative pt-1 text-right text-[11px]" style={{ color: t.muted }}>Pagou<Out id="paid" /></div>
+      <div className="mt-1 rounded-lg border border-dashed px-2 py-1 text-[11px]" style={{ color: t.text, borderColor: t.muted }}>
+        <p className="font-semibold">Pagou → 🔓 Entrega automática</p>
+        <p className="opacity-70">Mensagem de pagamento aprovado + convite de cada grupo do que foi pago. Acontece sozinho, sem seta.</p>
+      </div>
+      <div className="relative text-right text-[11px]" style={{ color: t.muted }}>Depois da entrega<Out id="paid" /></div>
       <div className="relative text-right text-[11px]" style={{ color: t.muted }}>Não pagou em {data.unpaid_min ?? 30} min<Out id="unpaid" /></div>
     </div>
   );

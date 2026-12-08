@@ -113,7 +113,7 @@ export type FlowSettings = {
   /** Pagamento: layout compacto (QR + código numa mensagem só), sem QR, código separado, confirmar plano antes do PIX, mídias do PIX. */
   /** "passos" (padrão, igual à SharkBot): QR → como pagar → "copie o código" → código → botões. */
   pix_layout?: "passos" | "padrao" | "compacto";
-  pix_qr_caption?: string; pix_copy_label?: string; pix_cta?: string; pix_check_text?: string; pix_copy_text?: string; pix_help_text?: string; pix_help_url?: string; pix_show_qr?: boolean; pix_code_separate?: boolean; pix_confirm?: boolean; pix_media?: Media[];
+  pix_qr_caption?: string; pix_copy_label?: string; pix_cta?: string; pix_check_text?: string; pix_copy_text?: string; pix_help_text?: string; pix_help_url?: string; pix_show_qr?: boolean; pix_code_separate?: boolean; pix_confirm?: boolean; pix_media?: Media[]; /** Proteger tudo que o quadro manda (não encaminha, não salva, não copia). */ protect_all?: boolean;
   /** Prova social: depois do PIX, manda uma destas mensagens (sorteada). */
   social_proof?: { enabled?: boolean; messages?: string[] };
   /** Assinatura: mídias no aviso de renovação; ao vencer: "expulsar" (tira do grupo) ou "manter" (só marca como vencido). */

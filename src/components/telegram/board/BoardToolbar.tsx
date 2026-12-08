@@ -1,5 +1,6 @@
+import { Lock, Check, FileInput, History, LayoutGrid, LayoutTemplate, Loader2, Moon, Redo2, Rocket, Save, Sun, Undo2  } from "lucide-react";
+import { useMergeFlowSettings } from "@/hooks/useFlowSettings";
 import { useState, type ReactNode } from "react";
-import { Check, FileInput, History, LayoutGrid, LayoutTemplate, Loader2, Moon, Redo2, Rocket, Save, Sun, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import type { TgBlockStats } from "@/hooks/useTgBoard";
@@ -34,6 +35,18 @@ function SaveButton({ status, onSave }: { status: string; onSave: () => void }) 
   );
 }
 
+/** Proteger o fluxo todo: ninguém encaminha, salva ou copia o que o robô manda (menos o código do PIX). */
+function ProtectAll({ flow }: { flow: TgFlow }) {
+  const on = !!flow.settings?.protect_all;
+  const m = useMergeFlowSettings(flow.id, on ? "Proteção desligada para o fluxo todo." : "Proteção ligada para o fluxo todo.");
+  return (
+    <label className="flex items-center gap-2 text-sm" title="Vale para todas as mensagens e mídias do quadro. O código do PIX continua copiável.">
+      <Switch checked={on} disabled={m.isPending} onCheckedChange={(v) => m.mutate({ protect_all: v })} aria-label="Proteger o conteúdo do fluxo todo" />
+      <Lock className="size-4" />Proteger tudo
+    </label>
+  );
+}
+
 export function BoardToolbar({ flow, onOrganize, status, setEngine, statsUi, history, theme, setTheme, onTemplate, onImport, onSave, onVersions }: {
   flow: TgFlow; onOrganize: () => void; status: string; setEngine: (on: boolean) => void; statsUi: StatsUi; history: HistoryUi;
   theme: BoardTheme; setTheme: (t: BoardTheme) => void; onTemplate: () => void; onImport: () => void; onSave: () => void; onVersions: () => void;
@@ -45,6 +58,7 @@ export function BoardToolbar({ flow, onOrganize, status, setEngine, statsUi, his
         <Switch checked={on} onCheckedChange={setEngine} aria-label="Usar o quadro no robô" />
         {on ? <span className="flex items-center gap-1 text-success"><Rocket className="size-4" />O robô segue este quadro</span> : "Robô usando o fluxo de formulário"}
       </label>
+      <ProtectAll flow={flow} />
       <StatsControls {...statsUi} />
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <Button size="icon" variant="ghost" className="size-8" aria-label="Desfazer (Ctrl+Z)" title="Desfazer (Ctrl+Z)" disabled={!history.canUndo} onClick={history.undo}><Undo2 className="size-4" /></Button>

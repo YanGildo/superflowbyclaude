@@ -13,6 +13,7 @@ import { ComboRules } from "../ComboRules";
 import { PixBlockSettings } from "./PixBlock";
 import { UpsellMode, UpsellPackFields } from "./UpsellPack";
 import { MediaTargets } from "./MediaTargets";
+import { useBoardFlow } from "@/lib/tgBoardFlow";
 import { BlockPreview } from "./BlockPreview";
 
 type Props = { flow: TgFlow; wsId: string; type: TgBoardKind; data: TgBoardData; set: (p: Partial<TgBoardData>) => void };
@@ -51,6 +52,7 @@ function Flag({ label, on, set }: { label: string; on: boolean; set: (v: boolean
 
 /** Mídias (até 10) e como a mensagem aparece no Telegram. */
 function MediaAndStyle({ data, set, wsId }: Pick<Props, "data" | "set" | "wsId">) {
+  const protectAll = !!useBoardFlow().protect_all;
   const n = (data.media ?? []).filter((m) => m.type !== "audio").length;
   return (
     <>
@@ -61,7 +63,7 @@ function MediaAndStyle({ data, set, wsId }: Pick<Props, "data" | "set" | "wsId">
         <Flag label="Texto em cima da mídia" on={data.text_pos === "acima"} set={(v) => set({ text_pos: v ? "acima" : "abaixo" })} />
         {n > 1 && <Flag label="Mídias soltas (uma por mensagem, em vez de álbum)" on={data.media_mode === "soltas"} set={(v) => set({ media_mode: v ? "soltas" : "album" })} />}
         <Flag label="Mídia com spoiler (borrada até tocar)" on={!!data.media_spoiler} set={(v) => set({ media_spoiler: v })} />
-        <Flag label="Proteger (não deixa encaminhar nem salvar)" on={!!data.protect} set={(v) => set({ protect: v })} />
+        {protectAll ? <p className="text-xs text-success">🔒 Proteção ligada para o fluxo todo (botão &quot;Proteger tudo&quot; no topo do quadro).</p> : <Flag label="Proteger (não deixa encaminhar, salvar nem copiar)" on={!!data.protect} set={(v) => set({ protect: v })} />}
         <Flag label="Sem prévia do link no texto" on={!!data.no_preview} set={(v) => set({ no_preview: v })} />
         <p className="text-[11px] text-muted-foreground">Uma mídia com texto de até 1024 letras vai na mesma mensagem (com os botões). Álbum ou texto maior: o texto e os botões vão numa mensagem logo {data.text_pos === "acima" ? "antes" : "depois"}.</p>
       </fieldset>
