@@ -22,7 +22,11 @@ async function canManage(auth: string, ws: string) {
 // TG_WEBHOOK_BASE (opcional): o robô responde de outro servidor (ex.: a VPS, https://bot.seudominio.com). Vazio = Supabase.
 const HOOK_BASE = (Deno.env.get("TG_WEBHOOK_BASE") ?? "").replace(/\/+$/, "") || `${SUPABASE_URL}/functions/v1`;
 
-const ourUrl = (bot: Bot) => `${HOOK_BASE}/telegram/tg/${bot.id}`;
+// O Telegram chama de Amsterdã; sem isto a função roda em Frankfurt e cada consulta ao banco (São Paulo) custa ~200 ms.
+const HOOK_REGION = Deno.env.get("TG_WEBHOOK_BASE") ? "" : `?forceFunctionRegion=${Deno.env.get("TG_FUNCTION_REGION") ?? "sa-east-1"}`;
+const ourUrl = (bot: Bot) => `${HOOK_BASE}/telegram/tg/${bot.id}${HOOK_REGION}`;
+/** É o nosso endereço (com ou sem a região fixa: webhooks antigos não tinham). */
+const isOurs = (bot: Bot, url?: string) => !!url && url.split("?")[0] === ourUrl(bot).split("?")[0];
 async function setWebhook(bot: Bot, token: string) {
   await tg(token, "setWebhook", {
     url: ourUrl(bot), secret_token: await webhookSecret(bot.id),
@@ -93,9 +97,9 @@ async function setMode(bot: Bot, mode: string) {
   if (mode === "ativo") { await setWebhook(bot, token); return { mode }; }
   const info = await tg<Any>(token, "getWebhookInfo");
   // Só mexe se o robô estiver apontando para o Superflow; se já estiver em outro sistema, deixa como está.
-  if (info.url === ourUrl(bot)) await tg(token, "deleteWebhook", { drop_pending_updates: false });
+  if (isOurs(bot, info.url)) await tg(token, "deleteWebhook", { drop_pending_updates: false });
   await db.from("bots").update({ webhook_set_at: null, status: "inativo" }).eq("id", bot.id);
-  return { mode, released: info.url === ourUrl(bot) };
+  return { mode, released: isOurs(bot, info.url) };
 }
 
 /** Remove o robô do Superflow: devolve o robô no Telegram (tira o webhook do Superflow), mantém os fluxos e os pagamentos. */
@@ -110,7 +114,7 @@ async function deleteBot(bot: Bot) {
 async function botStatus(bot: Bot) {
   const token = await botToken(bot);
   const info = await tg<Any>(token, "getWebhookInfo");
-  const connected = info.url === ourUrl(bot);
+  const connected = isOurs(bot, info.url);
   return {
     connected, pending: info.pending_update_count ?? 0, mode: bot.mode ?? "registro",
     // Onde o robô está ligado hoje (só o endereço do site, sem o resto do link).

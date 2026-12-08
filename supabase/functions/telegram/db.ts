@@ -37,13 +37,28 @@ export type Gateway = {
 // Cada consulta ao banco leva ~50–150 ms. No /start e nos cliques, robô, token, fluxo, planos e etapas
 // vêm desta memória (vale alguns segundos), então a resposta sai sem esperar o banco.
 const memo = new Map<string, { at: number; v: unknown }>();
+const loading = new Map<string, Promise<unknown>>();
+/**
+ * Memória "guardada no robô": depois da 1ª leitura, responde sempre na hora com o que tem e, se passou do prazo,
+ * atualiza em segundo plano (a mudança no Quadro chega na interação seguinte, sem ninguém esperar o banco).
+ */
 export async function cached<T>(key: string, ms: number, fn: () => Promise<T>): Promise<T> {
+  const load = () => {
+    let p = loading.get(key) as Promise<T> | undefined;
+    if (!p) {
+      p = fn().then((v) => { if (v != null) memo.set(key, { at: Date.now(), v }); return v; }).finally(() => loading.delete(key));
+      loading.set(key, p);
+    }
+    return p;
+  };
   const hit = memo.get(key);
-  if (hit && Date.now() - hit.at < ms) return hit.v as T;
-  const v = await fn();
-  if (v != null) memo.set(key, { at: Date.now(), v });
-  if (memo.size > 2000) memo.delete(memo.keys().next().value as string);
-  return v;
+  if (!hit) {
+    const v = await load();
+    if (memo.size > 2000) memo.delete(memo.keys().next().value as string);
+    return v;
+  }
+  if (Date.now() - hit.at >= ms) later(load());
+  return hit.v as T;
 }
 export const forget = (key: string) => memo.delete(key);
 

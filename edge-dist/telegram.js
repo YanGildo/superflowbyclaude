@@ -16,13 +16,27 @@ async function readSecret(id) {
   return data ?? null;
 }
 var memo = /* @__PURE__ */ new Map();
+var loading = /* @__PURE__ */ new Map();
 async function cached(key, ms, fn) {
+  const load2 = () => {
+    let p = loading.get(key);
+    if (!p) {
+      p = fn().then((v) => {
+        if (v != null) memo.set(key, { at: Date.now(), v });
+        return v;
+      }).finally(() => loading.delete(key));
+      loading.set(key, p);
+    }
+    return p;
+  };
   const hit = memo.get(key);
-  if (hit && Date.now() - hit.at < ms) return hit.v;
-  const v = await fn();
-  if (v != null) memo.set(key, { at: Date.now(), v });
-  if (memo.size > 2e3) memo.delete(memo.keys().next().value);
-  return v;
+  if (!hit) {
+    const v = await load2();
+    if (memo.size > 2e3) memo.delete(memo.keys().next().value);
+    return v;
+  }
+  if (Date.now() - hit.at >= ms) later(load2());
+  return hit.v;
 }
 function later(p) {
   const q = p.catch((e) => console.error("depois", e.message));
@@ -1705,7 +1719,9 @@ async function canManage(auth2, ws) {
   if (error || data !== true) throw new Error("S\xF3 quem administra o espa\xE7o pode fazer isso.");
 }
 var HOOK_BASE = (Deno.env.get("TG_WEBHOOK_BASE") ?? "").replace(/\/+$/, "") || `${SUPABASE_URL}/functions/v1`;
-var ourUrl = (bot) => `${HOOK_BASE}/telegram/tg/${bot.id}`;
+var HOOK_REGION = Deno.env.get("TG_WEBHOOK_BASE") ? "" : `?forceFunctionRegion=${Deno.env.get("TG_FUNCTION_REGION") ?? "sa-east-1"}`;
+var ourUrl = (bot) => `${HOOK_BASE}/telegram/tg/${bot.id}${HOOK_REGION}`;
+var isOurs = (bot, url) => !!url && url.split("?")[0] === ourUrl(bot).split("?")[0];
 async function setWebhook(bot, token2) {
   await tg(token2, "setWebhook", {
     url: ourUrl(bot),
@@ -1783,9 +1799,9 @@ async function setMode(bot, mode) {
     return { mode };
   }
   const info = await tg(token2, "getWebhookInfo");
-  if (info.url === ourUrl(bot)) await tg(token2, "deleteWebhook", { drop_pending_updates: false });
+  if (isOurs(bot, info.url)) await tg(token2, "deleteWebhook", { drop_pending_updates: false });
   await db.from("bots").update({ webhook_set_at: null, status: "inativo" }).eq("id", bot.id);
-  return { mode, released: info.url === ourUrl(bot) };
+  return { mode, released: isOurs(bot, info.url) };
 }
 async function deleteBot(bot) {
   if (bot.token_secret_id) await setMode(bot, "registro").catch((e) => console.error("remover rob\xF4", e.message));
@@ -1797,7 +1813,7 @@ async function deleteBot(bot) {
 async function botStatus(bot) {
   const token2 = await botToken(bot);
   const info = await tg(token2, "getWebhookInfo");
-  const connected = info.url === ourUrl(bot);
+  const connected = isOurs(bot, info.url);
   return {
     connected,
     pending: info.pending_update_count ?? 0,
