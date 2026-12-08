@@ -93,7 +93,9 @@ export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw
   if (g.already && !opts.resend) return "ja_liberado";
   const bot = p.bot_id ? await loadBot(p.bot_id) : null;
   if (bot) await sendInvites(await botToken(bot), p, g, await loadFlow(bot));
-  if (!g.already) await scheduleUpsell(p).catch((e) => console.error("upsell", (e as Error).message));
+  const board = (bot ? (await loadFlow(bot))?.settings as { engine?: string } | undefined : undefined)?.engine === "quadro";
+  // Com o quadro, o upsell é o do quadro (saída "Pagou" do PIX); as etapas de upsell do formulário não saem.
+  if (!g.already && !board) await scheduleUpsell(p).catch((e) => console.error("upsell", (e as Error).message));
   if (!g.already) await boardPaid(p).catch((e) => console.error("quadro pago", (e as Error).message));
   if (!g.already && bot) await track("paid", { bot, leadId: p.lead_id, payment: p });
   if (!g.already && bot) await notifySale(bot, p).catch((e) => console.error("aviso de venda", (e as Error).message));

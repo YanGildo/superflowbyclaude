@@ -105,11 +105,13 @@ export async function runQueue() {
     let status = "enviado";
     try {
       const [s, lead, bot] = await Promise.all([stepById(row.step_id), leadOf(row.lead_id), loadBot(row.bot_id)]);
-      if (!s || !lead || !bot || lead.is_blocked) status = "pulado";
+      const flow = bot ? await loadFlow(bot) : null;
+      // Robô seguindo o quadro: o quadro manda as mensagens; as etapas do formulário não saem.
+      if (!s || !lead || !bot || lead.is_blocked || (flow?.settings as { engine?: string } | undefined)?.engine === "quadro") status = "pulado";
       else if (s.kind === "downsell" && (await boughtSince(lead.id, row.created_at) || (s.options.only_pix && !(await hasPix(lead.id))))) status = "pulado";
       else {
         const token = await botToken(bot);
-        const text = s.kind === "downsell" ? await sendDownsell(bot, await loadFlow(bot), token, lead, s) : await sendUpsell(bot.id, await loadFlow(bot), token, lead, s);
+        const text = s.kind === "downsell" ? await sendDownsell(bot, flow, token, lead, s) : await sendUpsell(bot.id, flow, token, lead, s);
         if (text) { await logMessage(lead.workspace_id, lead.id, "out", text, s.kind); sent++; } else status = "pulado";
       }
     } catch (e) {

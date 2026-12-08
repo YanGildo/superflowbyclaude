@@ -18,6 +18,7 @@ import { DefaultDeliveryCard, PixOptionsCard, RenewMediaCard, SocialProofCard, W
 import { PaymentSection, RenewSection, WelcomeSection, type SectionProps } from "./SettingsSections";
 import { DownsellSection, StepsSection } from "./StepSections";
 import { TopSection } from "./TopSection";
+import { BoardNotice } from "./BoardNotice";
 import { AlertsCard, ButtonsSection, IntlSection } from "./StyleIntl";
 
 const GROUPS: { title: string; items: { id: string; label: string }[] }[] = [
@@ -158,6 +159,7 @@ export function FlowEditor({ flow, wsId, tab, setTab, onBack }: { flow: TgFlow; 
       <div className="grid gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
         <FlowNav flow={flow} tab={tab} go={setTab} />
         <div className={cn("min-w-0", WIDE.has(tab) ? "max-w-6xl" : "max-w-3xl")}>
+          <BoardNotice flow={flow} tab={tab} />
           {STAGE_OF[tab] && <StageStrip flow={flow} stage={STAGE_OF[tab]} />}
           <Section tab={tab} flow={flow} props={props} go={setTab} />
           {dirty && !SETTINGS_TABS.has(tab) && <p className="mt-3 text-sm text-warning">Você tem alterações não salvas em outra seção. Volte nela e toque em Salvar alterações.</p>}
