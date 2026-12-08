@@ -20,6 +20,16 @@ type Group = { subscription_id: string; chat_id: number; title: string; kind: st
 type Delivery = { text?: string; media?: { url: string; type: string }[] };
 type Grant = { already: boolean; groups: Group[]; offer: string | null; chat_id: number | null; ends_at?: string | null; deliveries?: Delivery[] };
 
+/** Conta de teste: plano sem grupo ligado ganha um link de mentira com o nome dele, só para ver como a entrega aparece. */
+async function testLinks(p: Payment) {
+  const { data: pay } = await db.from("payments").select("extra_offer_ids").eq("id", p.id).maybeSingle();
+  const ids = [p.offer_id, ...((pay?.extra_offer_ids as string[] | null) ?? [])].filter(Boolean);
+  const { data } = await db.from("offers").select("id,name,offer_vip_groups(vip_group_id)").in("id", ids);
+  return ((data ?? []) as { id: string; name: string; offer_vip_groups: unknown[] | null }[])
+    .filter((o) => !o.offer_vip_groups?.length)
+    .map((o) => [{ text: `Entrar: ${o.name}`, url: `https://t.me/+TESTE-${o.id.slice(0, 8)}` }]);
+}
+
 /** Cria um convite de uso único (1 pessoa, vale 24 h) para cada grupo e manda para quem pagou. */
 async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | null) {
   if (!g.chat_id) return;
@@ -39,12 +49,16 @@ async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | nul
       console.error("convite falhou", grp.chat_id, (e as Error).message);
     }
   }
+  const fake = p.is_test ? await testLinks(p).catch(() => []) : [];
+  buttons.push(...fake);
   const until = g.ends_at ? `\nAcesso válido até ${new Date(g.ends_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}.` : "";
   const { data: lead } = await db.from("bot_leads").select("first_name").eq("id", p.lead_id).maybeSingle();
   const head = fill(flow?.settings.paid_text || "✅ <b>Pagamento confirmado!</b> {plano}", { plano: esc(g.offer ?? ""), valor: brl(p.amount), nome: esc(lead?.first_name ?? "") });
   const lines = [
     `${head}${until}`,
-    buttons.length ? "Toque para entrar (cada link funciona uma vez e vale por 24 h):" : "",
+    buttons.length ? "👇 Toque para entrar:" : "",
+    buttons.length ? "⚠️ <i>Cada link de acesso é único: funciona uma única vez e vale por 24 h. Se perder o link ou o acesso, será preciso fazer uma nova compra.</i>" : "",
+    fake.length ? "🧪 Modo teste: os planos sem grupo ligado ganharam um link de mentira (não abre nada)." : "",
     failed.length ? `⚠️ Não consegui gerar o convite de: ${esc(failed.join(", "))}. A equipe já foi avisada e vai te mandar o acesso.` : "",
   ].filter(Boolean);
   await tg(token, "sendMessage", {
