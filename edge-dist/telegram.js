@@ -1240,13 +1240,15 @@ async function sendPix(bot, flow, token2, chatId, p, label, firstName) {
   const s = flow?.settings ?? {};
   const buttons = { inline_keyboard: [[paint({ text: "\u2705 J\xE1 paguei", callback_data: `check:${p.id}` }, colorOf(flow, "pay"))]] };
   if (s.pix_media?.length) await sendMedia(token2, chatId, s.pix_media).catch((e) => console.error("m\xEDdia pix", e.message));
-  const head = fill(s.pix_text || DEFAULT_PIX, { nome: esc(firstName), plano: esc(label), valor: brl(p.amount) });
+  const head = fill(s.pix_text || ((s.pix_layout ?? "passos") === "passos" ? DEFAULT_STEPS : DEFAULT_PIX), { nome: esc(firstName), plano: esc(label), valor: brl(p.amount) });
   const tail = "Assim que o pagamento cair, eu libero seu acesso aqui. Se demorar, toque em <b>J\xE1 paguei</b>.";
   const showQr = s.pix_show_qr !== false;
   let text;
   if (!p.pix_code) {
     text = `\u{1F4B8} Seu PIX de ${brl(p.amount)} est\xE1 sendo gerado. Toque em <b>J\xE1 paguei</b> depois de pagar, ou em alguns segundos para ver o c\xF3digo.`;
     await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", reply_markup: buttons, text });
+  } else if ((s.pix_layout ?? "passos") === "passos") {
+    text = await sendPixSteps(flow, token2, chatId, p, head, showQr);
   } else if (s.pix_layout === "compacto" && showQr) {
     text = `${head}
 
@@ -1274,6 +1276,30 @@ ${tail}`;
   }
   await logMessage(bot.workspace_id, p.lead_id, "out", text, "pix");
   await socialProof(flow, token2, chatId, label);
+}
+var DEFAULT_STEPS = '\u2705 <b>Como realizar o pagamento:</b>\n\n1. Abra o aplicativo do seu banco.\n2. Selecione a op\xE7\xE3o "Pagar" ou "PIX".\n3. Escolha "PIX Copia e Cola".\n4. Cole o c\xF3digo abaixo e finalize o pagamento com seguran\xE7a.';
+function helpUrl(flow) {
+  const s = flow?.settings ?? {};
+  if (/^https:\/\//.test(s.pix_help_url ?? "")) return s.pix_help_url;
+  const sup = (s.support ?? "").trim().replace(/^@/, "");
+  return /^[A-Za-z0-9_]{4,32}$/.test(sup) ? `https://t.me/${sup}` : null;
+}
+async function sendPixSteps(flow, token2, chatId, p, head, showQr) {
+  const s = flow?.settings ?? {};
+  const code = p.pix_code ?? "";
+  if (showQr) await sendQr(token2, chatId, code, (s.pix_qr_caption || "Escaneie o QR Code para pagar").slice(0, 1024)).catch((e) => console.error("qr", e.message));
+  await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: head });
+  await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: s.pix_copy_label || "Copie o c\xF3digo abaixo:" });
+  await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `<code>${esc(code)}</code>` });
+  const kb = [[paint({ text: s.pix_check_text || "\u2705 Verificar status", callback_data: `check:${p.id}` }, colorOf(flow, "pay"))]];
+  if (code.length <= 256) kb.push([{ text: s.pix_copy_text || "\u{1F4CB} Copiar c\xF3digo", copy_text: { text: code } }]);
+  const help = helpUrl(flow);
+  if (help && s.pix_help_text !== "-") kb.push([{ text: s.pix_help_text || "\u2753 Problemas com o PIX? Fale com o suporte", url: help }]);
+  const cta = s.pix_cta || "Ap\xF3s efetuar o pagamento, clique no bot\xE3o abaixo \u2935\uFE0F";
+  await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: cta, reply_markup: { inline_keyboard: kb } });
+  return `${head}
+
+<code>${esc(code)}</code>`;
 }
 async function createPix(bot, flow, token2, chatId, leadId, from, o) {
   const extras = o.extras ?? [];
