@@ -1029,9 +1029,16 @@ async function ownedOffers(leadId) {
   const { data } = await db.from("payments").select("offer_id,extra_offer_ids").eq("lead_id", leadId).in("status", ["pago", "teste"]).limit(200);
   return new Set((data ?? []).flatMap((p) => [p.offer_id, ...p.extra_offer_ids ?? []]).filter(Boolean));
 }
+async function notOwned(leadId) {
+  const ids = await ownedOffers(leadId);
+  if (!ids.size) return () => true;
+  const { data } = await db.from("offers").select("tag").in("id", [...ids]);
+  const tags = new Set((data ?? []).map((o) => o.tag?.trim().toLowerCase()).filter(Boolean));
+  return (o) => !ids.has(o.id) && !(o.tag && tags.has(o.tag.trim().toLowerCase()));
+}
 async function packFor(cfg, all, leadId) {
-  const owned = cfg.skip_owned === false ? /* @__PURE__ */ new Set() : await ownedOffers(leadId);
-  const items = comboOffers(cfg, all).filter((o) => !owned.has(o.id));
+  const keep = cfg.skip_owned === false ? () => true : await notOwned(leadId);
+  const items = comboOffers(cfg, all).filter(keep);
   const price = comboPrice(cfg, items);
   return { items, ...price };
 }
@@ -1184,8 +1191,7 @@ var comboKb = (n, offers, picked) => comboKeyboard(n.data ?? {}, offers, picked,
 async function comboItems(c, d) {
   const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack", "upsell"]));
   if (!d.as_upsell && !d.as_bump) return offers;
-  const owned = await ownedOffers(c.leadId);
-  return offers.filter((o) => !owned.has(o.id));
+  return offers.filter(await notOwned(c.leadId));
 }
 async function bumpBase(c) {
   const s = await getState(c);

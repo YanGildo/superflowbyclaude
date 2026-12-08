@@ -12,10 +12,22 @@ export async function ownedOffers(leadId: string): Promise<Set<string>> {
   return new Set((data ?? []).flatMap((p: { offer_id: string | null; extra_offer_ids: string[] | null }) => [p.offer_id, ...(p.extra_offer_ids ?? [])]).filter(Boolean) as string[]);
 }
 
+/**
+ * "Ainda não tem": nem o mesmo plano, nem outro com a mesma etiqueta (o upsell costuma usar cópias dos planos,
+ * com outro código e outro preço, mas é o mesmo grupo: comprou o Acervo, não oferece o Acervo de novo).
+ */
+export async function notOwned(leadId: string): Promise<(o: Offer) => boolean> {
+  const ids = await ownedOffers(leadId);
+  if (!ids.size) return () => true;
+  const { data } = await db.from("offers").select("tag").in("id", [...ids]);
+  const tags = new Set((data ?? []).map((o: { tag: string | null }) => o.tag?.trim().toLowerCase()).filter(Boolean));
+  return (o) => !ids.has(o.id) && !(o.tag && tags.has(o.tag.trim().toLowerCase()));
+}
+
 /** Itens do pacote que ainda faltam para a pessoa, e o preço deles. */
 export async function packFor(cfg: ComboCfg & { skip_owned?: boolean }, all: Offer[], leadId: string) {
-  const owned = cfg.skip_owned === false ? new Set<string>() : await ownedOffers(leadId);
-  const items = comboOffers(cfg, all).filter((o) => !owned.has(o.id));
+  const keep = cfg.skip_owned === false ? () => true : await notOwned(leadId);
+  const items = comboOffers(cfg, all).filter(keep);
   const price = comboPrice(cfg, items);
   return { items, ...price };
 }

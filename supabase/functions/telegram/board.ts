@@ -9,7 +9,7 @@ import { discounted, offersOf, type Offer } from "./plans.ts";
 import { botToken } from "./db.ts";
 import { brl, cachedIds, esc, fileIdOf, remember, tg } from "./tg.ts";
 import { bumpSel, comboKeyboard, comboOffers, comboPrice, comboRules, isUpgrade, toggle, upgradeNote, type ComboCfg } from "./combo.ts";
-import { ownedOffers, packFor, packVars } from "./pack.ts";
+import { notOwned, packFor, packVars } from "./pack.ts";
 import { cleanLabel, focusVars, getFocus, lifetimeOf, mediaForFocus, setFocus } from "./focus.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -154,8 +154,7 @@ const comboKb = (n: BNode, offers: Offer[], picked: string[]): Kb =>
 async function comboItems(c: BCtx, d: ComboCfg & { as_upsell?: boolean }) {
   const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack", "upsell"]));
   if (!d.as_upsell && !(d as Any).as_bump) return offers;
-  const owned = await ownedOffers(c.leadId);
-  return offers.filter((o) => !owned.has(o.id));
+  return offers.filter(await notOwned(c.leadId));
 }
 
 /** Order bump em forma de combo: o plano que a pessoa acabou de escolher entra no preço, mas não aparece na lista. */
