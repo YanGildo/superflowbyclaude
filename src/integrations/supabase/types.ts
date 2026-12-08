@@ -603,6 +603,8 @@ export interface TgSecretStatus {
 }
 
 export interface TgMedia { url: string; type: "photo" | "video" | "audio" }
+/** Item do menu de comandos do robô. */
+export interface TgCommand { command: string; description: string; action: "start" | "suporte" | "status" | "texto"; text?: string }
 /** Combo "monte o seu" (Planos › Combo e bloco do Quadro): mesma regra no robô. */
 export interface TgComboSettings {
   enabled?: boolean; button_text?: string; text?: string; offer_ids?: string[]; exclusive?: string[]; finish_text?: string;
@@ -635,7 +637,7 @@ export interface TgFlowSettings {
   /** Entrega padrão (quando o plano não libera grupo nem tem entrega própria). */
   default_delivery?: { text?: string; media?: TgMedia[] };
   pix_layout?: "passos" | "padrao" | "compacto";
-  pix_qr_caption?: string; pix_copy_label?: string; pix_cta?: string; pix_check_text?: string; pix_copy_text?: string; pix_help_text?: string; pix_help_url?: string; pix_show_qr?: boolean; pix_code_separate?: boolean; pix_confirm?: boolean; pix_media?: TgMedia[]; /** Proteger tudo que o quadro manda (não encaminha, não salva, não copia). */ protect_all?: boolean;
+  pix_qr_caption?: string; pix_copy_label?: string; pix_cta?: string; pix_check_text?: string; pix_copy_text?: string; pix_help_text?: string; pix_help_url?: string; pix_show_qr?: boolean; pix_code_separate?: boolean; pix_confirm?: boolean; pix_media?: TgMedia[]; /** Proteger tudo que o quadro manda (não encaminha, não salva, não copia). */ protect_all?: boolean; /** Menu de comandos do robô (☰ no Telegram). Vazio = padrão (/start, /suporte, /status). */ commands?: TgCommand[];
   social_proof?: { enabled?: boolean; messages?: string[] };
   renew_media?: TgMedia[]; expire_action?: "expulsar" | "manter";
   /** Cor dos botões no Telegram (primary = azul, success = verde, danger = vermelho). */

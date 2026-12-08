@@ -12,6 +12,7 @@ import { BotsSection, PlansSection } from "./DataSections";
 import { ComboCard } from "./ComboCard";
 import { MenuCard } from "./MenuCard";
 import { NotifyCard } from "./NotifySection";
+import { CommandsCard } from "./CommandsCard";
 import { PaymentPreview, PricingCard, WelcomeDeleteCard, WelcomePreview } from "./ExtraSections";
 import { ConversionsSection, FlowSummary, StageStrip } from "./Overview";
 import { DefaultDeliveryCard, PixOptionsCard, RenewMediaCard, SocialProofCard, WelcomeButtonsCard } from "./MoreSections";
@@ -114,7 +115,7 @@ const stack = (...nodes: ReactNode[]) => <div className="space-y-4">{nodes}</div
 
 /** O que cada seção mostra (a chave é o id do menu). */
 const SECTIONS: Record<string, (a: SectionArgs) => ReactNode> = {
-  robos: ({ flow, props }) => stack(<FlowSummary key="s" flow={flow} />, <BotsSection key="b" flow={flow} />, <NotifyCard key="n" flow={flow} {...props} />, <AlertsCard key="a" {...props} />),
+  robos: ({ flow, props }) => stack(<FlowSummary key="s" flow={flow} />, <BotsSection key="b" flow={flow} />, <NotifyCard key="n" flow={flow} {...props} />, <CommandsCard key="c" {...props} />, <AlertsCard key="a" {...props} />),
   upsell: ({ flow, props }) => <StepsSection flow={flow} kind="upsell" wsId={props.wsId} />,
   downsell: ({ flow, props }) => <DownsellSection flow={flow} wsId={props.wsId} />,
   bump: ({ flow, props }) => <StepsSection flow={flow} kind="bump" wsId={props.wsId} />,
@@ -147,6 +148,7 @@ export function FlowEditor({ flow, wsId, tab, setTab, onBack }: { flow: TgFlow; 
     setDirty(false); toast.success("Fluxo salvo");
     // Mídias novas vão já para o canal de cache (sem esperar o agendador).
     if (draft.notify_group_id) void tgAdmin({ action: "cache_media", flow_id: flow.id }).catch(() => undefined);
+    void tgAdmin({ action: "set_commands", flow_id: flow.id }).catch(() => undefined);
   };
   const props = { s: draft, set, wsId };
   return (

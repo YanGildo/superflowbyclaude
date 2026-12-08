@@ -1,6 +1,7 @@
 // Webhook do Telegram: /telegram/tg/<bot_id>
 // /start → boas-vindas do fluxo + planos (+ prévia e packs); compra → order bump → PIX; "Já paguei" → consulta o gateway;
 // upsell/downsell → aceitar gera o PIX; bot vira admin num grupo/canal → cadastra; lead bloqueia o bot → marca.
+import { ensureCommands, onCommand } from "./commands.ts";
 import { botToken, cached, colorOf, db, fill, later, loadBot, loadFlow, loadGateway, logMessage, paint, sameText, webhookSecret, type Bot, type Flow } from "./db.ts";
 import { confirmAndDeliver, type Payment } from "./deliver.ts";
 import { check } from "./gateways.ts";
@@ -89,6 +90,7 @@ async function onStart(bot: Bot, token: string, msg: Any) {
   // Lead e fluxo ao mesmo tempo; a resposta sai antes de qualquer registro.
   const [lead, flow] = await Promise.all([upsertLead(bot, msg.from, msg.chat.id, param), loadFlow(bot)]);
   const board = boardOf(flow);
+  ensureCommands(bot, token, flow);
   let sent = "";
   const ids: number[] = [];
   if (board && flow) {
@@ -390,6 +392,12 @@ export async function handleTelegram(req: Request, botId: string): Promise<Respo
   try {
     const m = u.message;
     if (m?.chat?.type === "private" && m.text?.startsWith("/start")) await onStart(bot, token, m);
+    else if (m?.chat?.type === "private" && m.text?.startsWith("/")) {
+      // Menu de comandos (/suporte, /status…). Comando desconhecido vira mensagem normal.
+      const r = await onCommand(bot, token, m, await loadFlow(bot));
+      if (r === "start") await onStart(bot, token, m);
+      await onOtherMessage(bot, m);
+    }
     else if (m?.chat?.type === "private") await onOtherMessage(bot, m);
     else if (u.callback_query) await onCallback(bot, token, u.callback_query);
     else if (u.my_chat_member) await onChatMember(bot, u.my_chat_member);

@@ -1,4 +1,4 @@
-import { Lock, Check, FileInput, History, LayoutGrid, LayoutTemplate, Loader2, Moon, Redo2, Rocket, Save, Sun, Undo2  } from "lucide-react";
+import { Lock, Menu, Check, FileInput, History, LayoutGrid, LayoutTemplate, Loader2, Moon, Redo2, Rocket, Save, Sun, Undo2 } from "lucide-react";
 import { useMergeFlowSettings } from "@/hooks/useFlowSettings";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -47,9 +47,9 @@ function ProtectAll({ flow }: { flow: TgFlow }) {
   );
 }
 
-export function BoardToolbar({ flow, onOrganize, status, setEngine, statsUi, history, theme, setTheme, onTemplate, onImport, onSave, onVersions }: {
+export function BoardToolbar({ flow, onOrganize, status, setEngine, statsUi, history, theme, setTheme, onTemplate, onImport, onSave, onVersions, onMenu }: {
   flow: TgFlow; onOrganize: () => void; status: string; setEngine: (on: boolean) => void; statsUi: StatsUi; history: HistoryUi;
-  theme: BoardTheme; setTheme: (t: BoardTheme) => void; onTemplate: () => void; onImport: () => void; onSave: () => void; onVersions: () => void;
+  theme: BoardTheme; setTheme: (t: BoardTheme) => void; onTemplate: () => void; onImport: () => void; onSave: () => void; onVersions: () => void; onMenu: () => void;
 }) {
   const on = (flow.settings as { engine?: string })?.engine === "quadro";
   return (
@@ -66,6 +66,7 @@ export function BoardToolbar({ flow, onOrganize, status, setEngine, statsUi, his
         <Button size="sm" variant="ghost" onClick={onOrganize} title="Organiza os blocos. Cada clique troca o jeito: colunas, linhas por tipo, de cima para baixo"><LayoutGrid className="size-4" />Organizar</Button>
         <Button size="icon" variant="ghost" className="size-8" aria-label={theme === "escuro" ? "Quadro claro" : "Quadro escuro"} title={theme === "escuro" ? "Quadro claro" : "Quadro escuro"}
           onClick={() => setTheme(theme === "escuro" ? "claro" : "escuro")}>{theme === "escuro" ? <Sun className="size-4" /> : <Moon className="size-4" />}</Button>
+        <Button size="sm" variant="ghost" onClick={onMenu} title="Menu de comandos do robô (☰ no Telegram)"><Menu className="size-4" />Menu</Button>
         <Button size="sm" variant="ghost" onClick={onVersions} title="Histórico de versões"><History className="size-4" />Versões</Button>
         <SaveButton status={status} onSave={onSave} />
         <ConfirmButton icon={<FileInput className="size-4" />} label="Montar do formulário" question="Troca o quadro pelo que está preenchido nas abas do fluxo. Continuar?" onYes={onImport} />

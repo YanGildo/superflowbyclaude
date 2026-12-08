@@ -1,3 +1,4 @@
+import { CommandsPanel } from "./CommandsPanel";
 import { BoardFlowContext, BoardPreviewContext } from "@/lib/tgBoardFlow";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, MarkerType, SelectionMode, useReactFlow, type Edge, type NodeTypes } from "@xyflow/react";
@@ -96,18 +97,21 @@ function useShownEdges(edges: Edge[], sel: string | null) {
 
 /** Conta para a página das abas se há alteração não salva e entrega o "salvar" (para trocar de aba salvando). Também guarda se o painel de versões está aberto. */
 function useLinkSave(model: { dirty: boolean; save: () => Promise<void> }, { onDirty, register }: Hooks) {
-  const state = useState(false);
+  const state = useState<Panel>(null);
   useEffect(() => { onDirty?.(model.dirty); }, [model.dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { register?.(() => model.save()); }, [model.save]); // eslint-disable-line react-hooks/exhaustive-deps
   return state;
 }
 
 /** Painel da direita: o bloco escolhido (Inspector) ou o histórico de versões. */
+type Panel = "versoes" | "menu" | null;
+
 function Side({ node, versions, flow, wsId, model, ui, onCloseVersions, onRestore, onOpenFlow }: {
-  node: BoardFlowNode | null; versions: boolean; flow: TgFlow; wsId: string; model: ReturnType<typeof useBoardModel>; ui: Ui;
+  node: BoardFlowNode | null; versions: Panel; flow: TgFlow; wsId: string; model: ReturnType<typeof useBoardModel>; ui: Ui;
   onCloseVersions: () => void; onRestore: (b: TgBoard) => void; onOpenFlow: (id: string) => void;
 }) {
   if (node) return <Inspector key={node.id} flow={flow} wsId={wsId} type={node.type as TgBoardKind} data={node.data} set={(p) => model.patchNode(node.id, p)} onClose={() => ui.setSel(null)} onDelete={() => ui.setAsk([node.id])} preview={ui.preview} setPreview={ui.setPreview} />;
+  if (versions === "menu") return <CommandsPanel key={flow.id} flow={flow} onClose={onCloseVersions} />;
   return versions ? <VersionsPanel flow={flow} onClose={onCloseVersions} onRestore={onRestore} onOpenFlow={onOpenFlow} /> : null;
 }
 
@@ -145,7 +149,7 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
       <BoardPreviewContext.Provider value={(id) => { ui.setSel(id); ui.setPreview(true); }}>
       <BoardItemsContext.Provider value={model.items}>
         <div className="flex h-full flex-col">
-          <BoardToolbar flow={flow} onOrganize={a.organize} status={model.status} setEngine={model.setEngine} onSave={() => void model.save()} onVersions={() => { ui.setSel(null); setVersions((v) => !v); }} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
+          <BoardToolbar flow={flow} onOrganize={a.organize} status={model.status} setEngine={model.setEngine} onSave={() => void model.save()} onVersions={() => { ui.setSel(null); setVersions((v) => (v === "versoes" ? null : "versoes")); }} onMenu={() => { ui.setSel(null); setVersions((v) => (v === "menu" ? null : "menu")); }} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
             onImport={() => load(boardFromForm((flow.settings ?? {}) as TgFlowSettings, offers, steps))}
             statsUi={{ on: ui.showStats, setOn: ui.setShowStats, days: ui.days, setDays: ui.setDays, stats }} />
           <div className="flex min-h-0 flex-1">
@@ -165,7 +169,7 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
               </ReactFlow>
             </div>
             <Side node={node} versions={versions} flow={flow} wsId={wsId} model={model} ui={ui}
-              onCloseVersions={() => setVersions(false)} onRestore={(b) => { load(b); toast.info("Versão carregada. Confira e clique em Salvar para ficar com ela."); }} onOpenFlow={(id) => onOpenFlow?.(id)} />
+              onCloseVersions={() => setVersions(null)} onRestore={(b) => { load(b); toast.info("Versão carregada. Confira e clique em Salvar para ficar com ela."); }} onOpenFlow={(id) => onOpenFlow?.(id)} />
           </div>
         </div>
         {ui.menu && <BoardMenu menu={ui.menu} close={() => ui.setMenu(null)} a={a} node={menuNode ? { type: menuNode.type as TgBoardKind, data: menuNode.data } : undefined} />}

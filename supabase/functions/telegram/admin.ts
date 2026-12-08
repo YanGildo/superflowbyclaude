@@ -1,6 +1,7 @@
 // Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
-// create_bot · delete_bot · cache_media · cache_status · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
-import { asUser, botToken, db, loadBot, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot } from "./db.ts";
+// create_bot · delete_bot · cache_media · cache_status · set_commands · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
+import { applyCommands } from "./commands.ts";
+import { asUser, botToken, db, loadBot, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot, type Flow } from "./db.ts";
 import { test as testGatewayKey } from "./gateways.ts";
 import { tg } from "./tg.ts";
 import { testWebhook } from "./webhooks.ts";
@@ -221,6 +222,7 @@ export async function handleAdmin(req: Request): Promise<Response> {
     if (b.action === "test_webhook") return json(await testWebhook(b.webhook_id));
     if (b.action === "cache_media") return json(await cacheFlow(String(b.flow_id), 12, true));
     if (b.action === "cache_status") return json(await cacheFlow(String(b.flow_id), 0, true));
+    if (b.action === "set_commands") return json(await setFlowCommands(String(b.flow_id)));
     const target = (b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id))!;
     if (b.action === "save_bot_token") return json(await saveBotToken(auth, b));
     if (b.action === "set_mode") return json(await setMode(target as Bot, String(b.mode)));
@@ -263,4 +265,16 @@ export function publicMessage(e: unknown) {
   const m = (e as Error)?.message ?? "Erro";
   if (INTERNAL.test(m)) { console.error("interno", m); return "Não consegui concluir agora. Tente de novo em instantes."; }
   return m;
+}
+
+/** Atualiza o menu de comandos de todos os robôs que usam o fluxo. */
+async function setFlowCommands(flowId: string) {
+  const { data: bots } = await db.from("bots").select("*").eq("default_flow_id", flowId).not("token_secret_id", "is", null);
+  const { data: flow } = await db.from("bot_flows").select("id,name,settings").eq("id", flowId).maybeSingle();
+  let ok = 0;
+  const falhas: string[] = [];
+  for (const bot of (bots ?? []) as Bot[]) {
+    try { await applyCommands(await botToken(bot), flow as Flow | null); ok++; } catch (e) { falhas.push(`${bot.name}: ${(e as Error).message}`); }
+  }
+  return { robos: ok, falhas };
 }
