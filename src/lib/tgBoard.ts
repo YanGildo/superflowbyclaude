@@ -47,6 +47,14 @@ export type TgBoardData = {
   skip_owned?: boolean;
   /** Combo depois da compra: esconde o que a pessoa já tem e o PIX conta como upsell. */
   as_upsell?: boolean;
+  /** Downsell que segue a VIP escolhida: oferece o vitalício da última tela de planos que a pessoa abriu (saída "buy"). */
+  dynamic?: boolean;
+  /** Downsell que segue a VIP: texto do botão de comprar ({produto}, {valor}, {vip}). */
+  buy_text?: string;
+  /** Tela de planos: nome da VIP que vai no {vip} do downsell. */
+  vip_name?: string;
+  /** Espera: recomeça a sequência (cancela as outras esperas agendadas desta pessoa neste quadro). */
+  restart?: boolean;
 };
 export interface TgBoardNode { id: string; type: TgBoardKind; position: { x: number; y: number }; data: TgBoardData; width?: number; height?: number }
 export interface TgBoardEdge { id: string; source: string; sourceHandle?: string | null; target: string }
@@ -144,7 +152,7 @@ const OUTPUTS: Record<TgBoardKind, (d: TgBoardData, name: (id: string) => string
   delay: () => [{ id: "out", label: "depois" }],
   message: (d) => [...(d.buttons ?? []).filter((b) => !b.url).map((b) => ({ id: b.id, label: b.text || "botão" })), { id: "next", label: "em seguida" }],
   plans: (d, name) => [...(d.offer_ids ?? []).map((id) => ({ id, label: name(id) })), ...(d.buttons ?? []).filter((b) => !b.url).map((b) => ({ id: b.id, label: b.text || "botão" }))],
-  downsell: (d, name) => (d.offer_ids ?? []).map((id) => ({ id, label: name(id) })),
+  downsell: (d, name) => (d.dynamic ? [{ id: "buy", label: "Comprou (VIP aberta)" }] : (d.offer_ids ?? []).map((id) => ({ id, label: name(id) }))),
   combo: () => [{ id: "ok", label: "Finalizou" }],
   bump: () => [{ id: "yes", label: "Sim" }, { id: "no", label: "Não" }],
   upsell: () => [{ id: "yes", label: "Aceitou" }, { id: "no", label: "Recusou" }],

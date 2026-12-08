@@ -10,6 +10,7 @@ import { botToken } from "./db.ts";
 import { brl, cachedIds, esc, fileIdOf, remember, tg } from "./tg.ts";
 import { comboKeyboard, comboOffers, comboPrice, comboRules, toggle, type ComboCfg } from "./combo.ts";
 import { ownedOffers, packFor, packVars } from "./pack.ts";
+import { cleanLabel, focusVars, getFocus, lifetimeOf, setFocus } from "./focus.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -18,7 +19,7 @@ export type BNode = { id: string; type: string; data: Any };
 type BEdge = { source: string; sourceHandle?: string | null; target: string };
 export type Board = { nodes: BNode[]; edges: BEdge[] };
 type State = { offer?: string; pct?: number; extras?: string[]; stage?: string; combo?: string[]; total?: number };
-export type BCtx = { bot: Bot; flow: Flow; board: Board; token: string; chatId: number; leadId: string; from: { first_name?: string; last_name?: string }; depth?: number; messageId?: number };
+export type BCtx = { bot: Bot; flow: Flow; board: Board; token: string; chatId: number; leadId: string; from: { first_name?: string; last_name?: string }; depth?: number; messageId?: number; /** Texto do botão que a pessoa tocou (vira o {vip} do downsell). */ tap?: string };
 
 /** O fluxo usa o quadro? */
 export function boardOf(flow: Flow | null): Board | null {
@@ -102,11 +103,35 @@ async function runMessage(c: BCtx, n: BNode) {
   await follow(c, n.id, "next");
 }
 
+/** Downsell que segue a VIP escolhida: o plano vitalício da tela que a pessoa abriu por último. */
+async function focusOffer(c: BCtx, all: Offer[]) {
+  const f = await getFocus(c.leadId, c.flow.id);
+  const offer = lifetimeOf((f?.offers ?? []).map((id) => all.find((o) => o.id === id)).filter(Boolean) as Offer[]);
+  return { f, offer };
+}
+
+/** Downsell "segue a VIP": um botão só (saída "buy") com o vitalício da VIP que a pessoa abriu. */
+async function runDynamicDownsell(c: BCtx, n: BNode) {
+  const d = n.data ?? {};
+  const { f, offer } = await focusOffer(c, await offersOf(c.bot, ["plano", "pack"]));
+  if (!offer) return;
+  const pct = Math.min(90, Math.max(0, Number(d.discount ?? 0)));
+  const price = discounted(offer.price, pct);
+  const v = { ...vars(c), ...focusVars(f), produto: esc(offer.name), valor: brl(price), de: brl(offer.price) };
+  const text = fill(d.text || "Ainda dá tempo! Liberei um desconto no <b>{vip}</b>:", v);
+  const btn = fill(d.buy_text || "{produto} · {valor}", v).replace(/<[^>]+>/g, "").slice(0, 64);
+  await sendRich(c, d, text, [[paint({ text: btn, callback_data: `g:${n.id}:buy` }, colorOf(c.flow, "plans"))]]);
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, "downsell");
+}
+
 /** Planos (ou downsell com desconto): um botão por plano; cada plano tem sua seta. */
 async function runPlans(c: BCtx, n: BNode) {
   const d = n.data ?? {};
+  if (n.type === "downsell" && d.dynamic) return await runDynamicDownsell(c, n);
   const all = await offersOf(c.bot, ["plano", "pack"]);
   const offers = ((d.offer_ids ?? []) as string[]).map((id) => all.find((o) => o.id === id)).filter(Boolean) as Offer[];
+  // Guarda qual VIP a pessoa abriu (para o downsell que segue a VIP escolhida).
+  if (n.type !== "downsell" && offers.length) later(setFocus(c.leadId, c.flow.id, { offers: offers.map((o) => o.id), label: cleanLabel(d.vip_name || c.tap || d.label || offers[0].name) }));
   const pct = Math.min(90, Math.max(0, Number(d.discount ?? 0)));
   const lines = offers.map((o) => `• <b>${esc(o.name)}</b> — ${pct ? `<s>${brl(o.price)}</s> ` : ""}${brl(discounted(o.price, pct))}`);
   const head = fill(d.text || (n.type === "downsell" ? "Ainda dá tempo! Liberei um desconto para você:" : "Escolha seu plano:"), vars(c));
@@ -229,6 +254,8 @@ async function runPix(c: BCtx, n: BNode) {
 /** Espera X minutos (0 = na hora). Pode parar se a pessoa comprar nesse meio-tempo. */
 async function runDelay(c: BCtx, n: BNode) {
   const min = Math.max(0, Math.min(43200, Number(n.data?.minutes ?? 0)));
+  // "Recomeçar a sequência": cancela as esperas que já estavam agendadas para esta pessoa neste quadro (ex.: abriu outra VIP).
+  if (n.data?.restart) await db.from("tg_board_runs").update({ status: "cancelado" }).eq("lead_id", c.leadId).eq("flow_id", c.flow.id).eq("handle", "out").eq("status", "agendado");
   if (!min) return await follow(c, n.id, "out");
   await db.from("tg_board_runs").insert({
     workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, flow_id: c.flow.id, node_id: n.id, handle: "out",
@@ -273,10 +300,12 @@ export async function onBoardClick(c: BCtx, id: string, handle: string): Promise
   await mark(c, n.id, "toque", handle);
   const has = (h: string) => targets(c, n.id, h).length > 0;
   if (n.type === "combo") return await onCombo(c, n, handle);
-  if (((n.data?.buttons ?? []) as Btn[]).some((b) => b.id === handle)) {
-    await follow(c, n.id, handle);
+  const btn = ((n.data?.buttons ?? []) as Btn[]).find((b) => b.id === handle);
+  if (btn) {
+    await follow({ ...c, tap: btn.text }, n.id, handle);
     return "";
   }
+  if (n.type === "downsell" && n.data?.dynamic && handle === "buy") return await onDynamicBuy(c, n, has("buy"));
   // Qualquer bloco pode ter planos (vitrine, downsell ou mensagem): tocar no plano escolhe e segue a seta dele (ou gera o PIX).
   if (((n.data?.offer_ids ?? []) as string[]).includes(handle) && ["plans", "downsell", "message"].includes(n.type)) {
     const s: State = { offer: handle, pct: Number(n.data?.discount ?? 0), extras: [], stage: n.type === "downsell" ? "downsell" : "inicial" };
@@ -304,6 +333,16 @@ export async function onBoardClick(c: BCtx, id: string, handle: string): Promise
     return "Tudo bem!";
   }
   await follow(c, n.id, handle);
+  return "";
+}
+
+/** Toque no downsell que segue a VIP: escolhe o vitalício dela com o desconto do bloco e segue "buy" (ou gera o PIX). */
+async function onDynamicBuy(c: BCtx, n: BNode, linked: boolean) {
+  const { offer } = await focusOffer(c, await offersOf(c.bot, ["plano", "pack"]));
+  if (!offer) return "Essa oferta não está mais disponível.";
+  await setState(c, { offer: offer.id, pct: Number(n.data?.discount ?? 0), extras: [], stage: "downsell" });
+  await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "clique", offer_id: offer.id, meta: { etapa: "downsell", quadro: n.id } }).then(() => undefined, () => undefined);
+  if (linked) await follow(c, n.id, "buy"); else await runPix(c, { id: n.id, type: "pix", data: {} });
   return "";
 }
 

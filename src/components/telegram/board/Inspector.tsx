@@ -100,13 +100,29 @@ function ExtraButtons({ data, set }: Pick<Props, "data" | "set">) {
   );
 }
 
+/** Downsell que segue a VIP escolhida (um texto para todas as VIPs). */
+function DynamicToggle({ data, set }: Pick<Props, "data" | "set">) {
+  return (
+    <fieldset className="space-y-2 rounded-md border p-2">
+      <label className="flex items-center gap-2 text-sm"><Switch checked={!!data.dynamic} onCheckedChange={(v) => set({ dynamic: v })} />Seguir a VIP que a pessoa abriu</label>
+      <p className="text-[11px] text-muted-foreground">Um downsell só para todas as VIPs: oferece o plano vitalício da última tela de planos que a pessoa abriu, com o desconto abaixo. No texto use {"{vip}"} (ou {"{VIP}"} em maiúsculas), {"{produto}"}, {"{valor}"} e {"{de}"}. Ligue a bolinha do botão no PIX.</p>
+      {data.dynamic && <div className="space-y-1"><Label htmlFor="bd-buy">Texto do botão</Label><EmojiInput id="bd-buy" value={data.buy_text ?? ""} onValue={(v) => set({ buy_text: v })} placeholder="{produto} · {valor}" /></div>}
+    </fieldset>
+  );
+}
+
+const DYN_VARS = [...VARS, "vip", "VIP", "produto", "valor", "de"];
+
 function PlansEditor({ flow, type, data, set, wsId }: Props) {
+  const dyn = type === "downsell" && !!data.dynamic;
   return (
     <>
-      <PlansPicker flow={flow} data={data} set={set} />
+      {type === "downsell" && <DynamicToggle data={data} set={set} />}
+      {!dyn && <PlansPicker flow={flow} data={data} set={set} />}
+      {type === "plans" && <div className="space-y-1"><Label htmlFor="bd-vip">Nome da VIP (vai no {"{vip}"} dos downsells)</Label><Input id="bd-vip" value={data.vip_name ?? ""} onChange={(e) => set({ vip_name: e.target.value || undefined })} placeholder="Vazio = texto do botão que a pessoa tocou" className="h-9" /></div>}
       {type === "downsell" && <Num id="bd-disc" label="Desconto (%)" value={Number(data.discount ?? 0)} max={90} onChange={(n) => set({ discount: n })} />}
-      <MessageField id="bd-text" label="Texto acima dos planos" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={VARS} rows={3} />
-      <label className="flex items-center gap-2 text-sm"><Switch checked={data.list_plans === true} onCheckedChange={(v) => set({ list_plans: v })} />Listar os planos também no texto (desligado = só nos botões)</label>
+      <MessageField id="bd-text" label="Texto acima dos planos" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={dyn ? DYN_VARS : VARS} rows={3} />
+      {!dyn && <label className="flex items-center gap-2 text-sm"><Switch checked={data.list_plans === true} onCheckedChange={(v) => set({ list_plans: v })} />Listar os planos também no texto (desligado = só nos botões)</label>}
       {type === "plans" && <ExtraButtons data={data} set={set} />}
       <MediaAndStyle data={data} set={set} wsId={wsId} />
     </>
@@ -170,6 +186,7 @@ function Editor(p: Props) {
       <>
         <Num id="bd-min" label="Esperar (minutos)" value={Number(p.data.minutes ?? 0)} max={43200} onChange={(n) => p.set({ minutes: n })} help="0 = na hora. 60 = 1 hora. 1440 = 1 dia." />
         <label className="flex items-center gap-2 text-sm"><Switch checked={p.data.only_if_not_bought !== false} onCheckedChange={(c) => p.set({ only_if_not_bought: c })} />Só continua se a pessoa ainda não comprou</label>
+        <label className="flex items-center gap-2 text-sm"><Switch checked={!!p.data.restart} onCheckedChange={(c) => p.set({ restart: c })} />Recomeçar a sequência (cancela as outras esperas desta pessoa; use na primeira espera)</label>
       </>
     );
   }

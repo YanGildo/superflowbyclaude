@@ -16,3 +16,14 @@ export function useMergeFlowSettings(flowId: string) {
     onError: () => toast.error("Não deu para salvar os textos do PIX. Tente de novo."),
   });
 }
+
+/** Quadro como está salvo agora no servidor (para não salvar por cima de mudança feita em outra aba). */
+export async function fetchSavedBoard(flowId: string): Promise<unknown> {
+  const { data, error } = await supabase.from("bot_flows").select("settings").eq("id", flowId).maybeSingle();
+  if (error) throw error;
+  return ((data as { settings?: { board?: unknown } } | null)?.settings?.board) ?? null;
+}
+
+/** JSON com as chaves em ordem (o banco reordena as chaves; assim dá para comparar). */
+export const canonJson = (v: unknown) =>
+  JSON.stringify(v, (_k, x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]])) : x));

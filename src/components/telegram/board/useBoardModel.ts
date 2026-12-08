@@ -4,6 +4,7 @@ import { addEdge, useEdgesState, useNodesState, type Connection, type Edge } fro
 import { useCrmMutations } from "@/hooks/useCrm";
 import { tgAdmin } from "@/hooks/useTelegram";
 import { useSaveVersion } from "@/hooks/useBoardVersions";
+import { canonJson, fetchSavedBoard } from "@/hooks/useFlowSettings";
 import { toast } from "sonner";
 import type { TgFlow } from "@/integrations/supabase/types";
 import { newNode, shortId, type TgBoard, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
@@ -28,6 +29,12 @@ const boardKey = (b: TgBoard) => JSON.stringify(b);
 
 const mediaKey = (b: TgBoard) => b.nodes.flatMap((n) => (n.data.media ?? []).map((x) => x.url)).sort().join("|");
 
+/** O quadro no servidor mudou desde que foi aberto (ou desde o último salvar daqui)? */
+async function changedElsewhere(flowId: string, base: string | null) {
+  const now = await fetchSavedBoard(flowId).catch(() => undefined);
+  return now !== undefined && canonJson(now) !== base;
+}
+
 /**
  * Salvar na mão (botão Salvar ou Ctrl+S). Cada salvamento guarda uma versão no histórico.
  * Enquanto houver alteração não salva, o navegador pergunta antes de sair da página.
@@ -43,11 +50,21 @@ function useBoardSave(flow: TgFlow, board: TgBoard) {
   if (saved.current === null) saved.current = key;
   const lastMedia = useRef(mediaKey(board));
   const dirty = key !== saved.current;
-  const save = useCallback(async (note?: string) => {
+  const base = useRef<string | null>(null);
+  if (base.current === null) base.current = canonJson((flow.settings as { board?: unknown })?.board ?? null);
+  const save = useCallback(async (note?: string, force?: boolean) => {
     setSaving(true);
     try {
+      if (!force && (await changedElsewhere(flow.id, base.current))) {
+        toast.warning("Este quadro foi alterado em outro lugar (outra aba ou pelo Claude).", {
+          description: "Recarregue para ver a versão nova, ou salve por cima (o que mudou lá se perde).", duration: 20000,
+          action: { label: "Salvar por cima", onClick: () => void save(note, true) }, cancel: { label: "Recarregar", onClick: () => window.location.reload() },
+        });
+        return;
+      }
       await m.patch.mutateAsync({ id: flow.id, values: { settings: { ...(latest.current ?? {}), board }, updated_at: new Date().toISOString() } });
       saved.current = key;
+      base.current = canonJson(board);
       await saveVersion(flow.id, board, note).catch(() => undefined);
       // Mídia nova no quadro: manda já para o canal de cache (sem esperar o agendador).
       const media = mediaKey(board);

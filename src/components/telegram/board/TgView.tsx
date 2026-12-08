@@ -122,6 +122,7 @@ function PlanLines({ offers, pct }: { offers: TgOffer[]; pct: number }) {
 
 /** Vitrine de planos (ou downsell). */
 export function PlansView({ id, data, offers }: { id: string; data: TgBoardData; offers: TgOffer[] }) {
+  if (data.dynamic) return <MessageView id={id} data={data} keys={[{ id: "buy", text: `${data.buy_text || "{produto} · {valor}"} (vitalício da VIP aberta${data.discount ? `, -${data.discount}%` : ""})` }]} />;
   const chosen = (data.offer_ids ?? []).map((x) => offers.find((o) => o.id === x)).filter(Boolean) as TgOffer[];
   const keys = [...planKeys(data, offers), ...buttonKeys(data)];
   return <MessageView id={id} data={data} keys={keys} extra={data.list_plans === true || !chosen.length ? <PlanLines offers={chosen} pct={Number(data.discount ?? 0)} /> : null} />;
@@ -201,6 +202,7 @@ export function DelayView({ data }: { data: TgBoardData }) {
   return (
     <div className="relative rounded-xl px-2.5 py-2 text-center text-[12px]" style={{ background: t.bubble, color: t.text }}>
       ⏱ {when}{m > 0 && data.only_if_not_bought !== false ? <span className="block text-[10px] opacity-70">só se ainda não comprou</span> : null}
+      {data.restart ? <span className="block text-[10px] opacity-70">🔁 recomeça a sequência</span> : null}
       <Out id="out" />
     </div>
   );
