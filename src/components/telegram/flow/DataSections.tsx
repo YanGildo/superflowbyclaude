@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/telegram/Bits";
 import { OfferForm, type OfferInput } from "@/components/telegram/OfferForm";
+import { OfferTag } from "@/components/telegram/OfferTag";
 import { useCrmMutations } from "@/hooks/useCrm";
 import { useScope } from "@/hooks/useScope";
 import { useFlowStats } from "@/hooks/useTgPanel";
@@ -70,7 +71,7 @@ function PlanRow({ o, role, groups: gs, sold, onEdit }: { o: TgOffer; role: TgOf
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2">
       <div className="min-w-0 flex-1">
-        <p className="font-medium">{o.name} <span className="ml-1 font-heading">{brl(o.price)}</span></p>
+        <p className="flex flex-wrap items-center gap-1.5 font-medium"><OfferTag tag={o.tag} />{o.name} <span className="font-heading">{brl(o.price)}</span></p>
         <p className="text-xs text-muted-foreground">{accessLabel(o.access_days)} · {gs.length ? `${gs.length > 1 ? "combo: " : ""}${gs.join(" + ")}` : o.delivery?.text ? "entrega por mensagem" : "nenhum grupo escolhido"}</p>
       </div>
       <Sold s={sold} />

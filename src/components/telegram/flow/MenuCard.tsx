@@ -8,6 +8,7 @@ import type { TgFlow, TgMenuItem } from "@/integrations/supabase/types";
 import { brl } from "@/lib/format";
 import { shortId } from "@/lib/tgBoard";
 import { Card, MediaList, MessageField } from "./Fields";
+import { OfferTag } from "@/components/telegram/OfferTag";
 import type { SectionProps } from "./SettingsSections";
 
 type ItemProps = { item: TgMenuItem; i: number; total: number; wsId: string; flow: TgFlow; put: (p: Partial<TgMenuItem>) => void; move: (d: -1 | 1) => void; remove: () => void; comboOn: boolean };
@@ -21,7 +22,7 @@ function PlanChecks({ item, flow, put }: Pick<ItemProps, "item" | "flow" | "put"
       {offers.map((o) => (
         <label key={o.id} className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="size-4 accent-primary" checked={ids.includes(o.id)} onChange={() => put({ offer_ids: ids.includes(o.id) ? ids.filter((x) => x !== o.id) : [...ids, o.id] })} />
-          {o.name} · {brl(Number(o.price))}
+          <OfferTag tag={o.tag} />{o.name} · {brl(Number(o.price))}
         </label>
       ))}
       {!offers.length && <p className="text-xs text-muted-foreground">Crie os planos na aba Planos.</p>}

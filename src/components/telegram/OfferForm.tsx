@@ -24,7 +24,8 @@ export function OfferForm({ open, onOpenChange, offer, groupIds, flowId, gateway
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { if (open) { setPicked(groupIds); setError(null); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const fields: Field[] = [
-    { key: "name", label: "Nome do plano", required: true, placeholder: "🔥 VIP mensal" },
+    { key: "name", label: "Nome do plano (aparece no botão)", required: true, placeholder: "🔥 VIP mensal" },
+    { key: "tag", label: "Etiqueta (só para você)", placeholder: "Ex.: VIP2, Grupo SP", help: "Não aparece no Telegram. Serve para diferenciar planos com o mesmo nome (ex.: vários \"Acesso único vitalício\")." },
     { key: "price", label: "Preço (R$)", type: "number", required: true, half: true },
     { key: "duration", label: "Acesso por", type: "select", options: DURATIONS, initial: "30", half: true },
     { key: "description", label: "Descrição (aparece no bot)", type: "textarea", rows: 2 },
@@ -43,7 +44,7 @@ export function OfferForm({ open, onOpenChange, offer, groupIds, flowId, gateway
         const days = v.duration === "vitalicio" ? null : Number(v.duration ?? 30);
         const { duration: _d, delivery_text: dt, ...rest } = v;
         setError(null);
-        await onSave({ row: { ...rest, flow_id: flowId, role, delivery: dt ? { ...(offer?.delivery ?? {}), text: String(dt) } : {}, price, access_days: days, billing: billingOf(days), active: v.active !== "false" }, groups: picked });
+        await onSave({ row: { ...rest, tag: String(v.tag ?? "").trim().slice(0, 40) || null, flow_id: flowId, role, delivery: dt ? { ...(offer?.delivery ?? {}), text: String(dt) } : {}, price, access_days: days, billing: billingOf(days), active: v.active !== "false" }, groups: picked });
       }}
       onDelete={onDelete}>
       <fieldset className="space-y-2">

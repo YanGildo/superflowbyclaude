@@ -3,13 +3,13 @@ import type { TgOffer } from "@/integrations/supabase/types";
 import { brl } from "./format";
 import type { TgBoardButton, TgBoardData } from "./tgBoard";
 
-export type Key = { id?: string; text: string; color?: TgBoardButton["color"]; url?: string; at?: string };
+export type Key = { id?: string; text: string; color?: TgBoardButton["color"]; url?: string; at?: string; tag?: string | null };
 
 const planKey = (o: TgOffer, d: TgBoardData): Key => {
   const pct = Number(d.discount ?? 0);
   const price = pct ? Math.max(0.01, Math.round(Number(o.price) * (100 - pct)) / 100) : Number(o.price);
   const custom = d.plan_buttons?.[o.id];
-  return { id: o.id, text: custom?.text || `${o.name} · ${brl(price)}`, color: custom?.color, at: `p:${o.id}` };
+  return { id: o.id, text: custom?.text || `${o.name} · ${brl(price)}`, color: custom?.color, at: `p:${o.id}`, tag: o.tag };
 };
 /** Botões de um bloco como teclas do Telegram (cada um é uma peça que dá para copiar/arrastar). */
 export const buttonKeys = (d: TgBoardData): Key[] => (d.buttons ?? []).filter((b) => b.text || !b.url).map((b) => ({ id: b.url ? undefined : b.id, text: b.text, color: b.color, url: b.url, at: `b:${b.id}` }));

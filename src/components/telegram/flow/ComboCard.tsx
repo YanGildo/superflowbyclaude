@@ -7,6 +7,7 @@ import { comboTotal } from "@/lib/tgBoard";
 import { brl } from "@/lib/format";
 import { ComboRules } from "../ComboRules";
 import { Card, MessageField } from "./Fields";
+import { OfferTag } from "@/components/telegram/OfferTag";
 import type { SectionProps } from "./SettingsSections";
 
 /** Exemplo do total para 2, 3, 4 e 5 itens (com os primeiros itens do combo). */
@@ -44,7 +45,7 @@ export function ComboCard({ s, set, flow }: SectionProps & { flow: TgFlow }) {
             {offers.map((o) => (
               <label key={o.id} className="flex items-center gap-2 text-sm">
                 <input type="checkbox" className="size-4 accent-primary" checked={ids.includes(o.id)} onChange={() => put({ offer_ids: ids.includes(o.id) ? ids.filter((x) => x !== o.id) : [...ids, o.id] })} />
-                {o.name} · {brl(Number(o.price))}
+                <OfferTag tag={o.tag} />{o.name} · {brl(Number(o.price))}
               </label>
             ))}
             {!offers.length && <p className="text-xs text-muted-foreground">Crie os planos acima primeiro.</p>}

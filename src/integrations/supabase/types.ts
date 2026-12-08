@@ -574,6 +574,8 @@ export interface TgOffer {
   billing: "unica" | "mensal" | "anual" | "vitalicio" | "gratuita"; access_days: number | null; active: boolean;
   bot_id: string | null; gateway_id: string | null; flow_id: string | null; position: number; created_at: string;
   role: "plano" | "upsell" | "bump" | "pack"; delivery: { text?: string } | null;
+  /** Etiqueta interna (só no painel). Ex.: "VIP2". */
+  tag?: string | null;
 }
 export interface VipGroup {
   id: string; workspace_id: string; bot_id: string; chat_id: number; title: string; kind: "grupo" | "canal";

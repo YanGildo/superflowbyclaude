@@ -9,6 +9,7 @@ import { TgText } from "../flow/Preview";
 import { InlineText } from "./InlineText";
 import { buttonKeys, planKeys, type Key } from "@/lib/tgBoardKeys";
 import { Piece } from "./Piece";
+import { OfferTag } from "../OfferTag";
 
 /** Bolinha de saída na borda direita do bloco, na altura do botão. */
 export function Out({ id }: { id: string }) {
@@ -66,6 +67,7 @@ export function Keyboard({ rows, node }: { rows: Key[]; node?: string }) {
         const style: CSSProperties = { background: k.color ? TG_BTN_COLORS[k.color] : t.button };
         const key = (
           <div className="relative flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-center text-[12px] font-medium text-white" style={style}>
+            {k.tag && <OfferTag tag={k.tag} className="absolute left-1 top-1/2 -translate-y-1/2" />}
             <span className="truncate">{k.text || "botão"}</span>{k.url && <ExternalLink className="size-3 shrink-0 opacity-80" />}
             {k.id && <Out id={k.id} />}
           </div>
@@ -131,7 +133,7 @@ export function ComboView({ id, data, offers }: { id: string; data: TgBoardData;
   const chosen = (data.offer_ids ?? []).map((x) => offers.find((o) => o.id === x)).filter(Boolean) as TgOffer[];
   const sample = chosen.filter((o) => !(data.exclusive ?? []).includes(o.id) || o.id === (data.exclusive ?? []).find((e) => chosen.some((c) => c.id === e))).slice(0, 2);
   const price = comboTotal(data, sample.map((o) => Number(o.price)));
-  const keys: Key[] = chosen.map((o) => ({ text: `${sample.includes(o) ? "✅" : "⬜"} ${data.plan_buttons?.[o.id]?.text || `${o.name} · ${brl(Number(o.price))}`}`, color: data.plan_buttons?.[o.id]?.color, at: `p:${o.id}` }));
+  const keys: Key[] = chosen.map((o) => ({ text: `${sample.includes(o) ? "✅" : "⬜"} ${data.plan_buttons?.[o.id]?.text || `${o.name} · ${brl(Number(o.price))}`}`, color: data.plan_buttons?.[o.id]?.color, at: `p:${o.id}`, tag: o.tag }));
   const tiers = data.price_mode === "fixed"
     ? (data.prices ?? []).filter((x) => x.price > 0).map((x) => `${x.qty} = ${brl(x.price)}`).join(" · ")
     : (data.tiers ?? []).filter((x) => x.pct > 0).map((x) => `${x.min}+ = -${x.pct}%`).join(" · ");

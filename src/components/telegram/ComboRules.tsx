@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmojiInput } from "@/components/common/Emoji";
 import type { TgOffer } from "@/integrations/supabase/types";
+import { OfferTag } from "@/components/telegram/OfferTag";
 import type { ComboRulesData } from "@/lib/tgBoard";
 
 type Props = { value: ComboRulesData & { offer_ids?: string[] }; set: (p: Partial<ComboRulesData>) => void; offers: TgOffer[]; idPrefix: string };
@@ -24,7 +25,7 @@ function Exclusive({ value, set, offers }: Props) {
       {ids.map((id) => (
         <label key={id} className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="size-4 accent-primary" checked={ex.includes(id)} onChange={() => set({ exclusive: ex.includes(id) ? ex.filter((x) => x !== id) : [...ex, id] })} />
-          {offers.find((o) => o.id === id)?.name ?? "plano"}
+          <OfferTag tag={offers.find((o) => o.id === id)?.tag} />{offers.find((o) => o.id === id)?.name ?? "plano"}
         </label>
       ))}
     </fieldset>
