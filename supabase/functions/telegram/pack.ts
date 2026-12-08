@@ -6,10 +6,31 @@ import { comboOffers, comboPrice, type ComboCfg } from "./combo.ts";
 import { esc, brl } from "./tg.ts";
 import type { Offer } from "./plans.ts";
 
-/** Ofertas que a pessoa já pagou (plano principal + extras de combo/bump). */
+type Paid = { offer_id: string | null; extra_offer_ids: string[] | null; paid_at: string | null; created_at: string };
+
+/** Planos com acesso ainda valendo: vitalício sempre; mensal/trimestral só até vencer (aí volta a ser oferecido). */
+export function stillActive(rows: Paid[], days: Map<string, number | null>, now = Date.now()) {
+  const out = new Set<string>();
+  for (const p of rows) {
+    const at = new Date(p.paid_at ?? p.created_at).getTime();
+    for (const id of [p.offer_id, ...(p.extra_offer_ids ?? [])]) {
+      if (!id) continue;
+      const d = days.get(id);
+      if (d == null || at + d * 86_400_000 > now) out.add(id);
+    }
+  }
+  return out;
+}
+
+/** Ofertas que a pessoa já pagou e ainda valem (plano principal + extras de combo/bump). */
 export async function ownedOffers(leadId: string): Promise<Set<string>> {
-  const { data } = await db.from("payments").select("offer_id,extra_offer_ids").eq("lead_id", leadId).in("status", ["pago", "teste"]).limit(200);
-  return new Set((data ?? []).flatMap((p: { offer_id: string | null; extra_offer_ids: string[] | null }) => [p.offer_id, ...(p.extra_offer_ids ?? [])]).filter(Boolean) as string[]);
+  const { data } = await db.from("payments").select("offer_id,extra_offer_ids,paid_at,created_at").eq("lead_id", leadId).in("status", ["pago", "teste"]).limit(200);
+  const rows = (data ?? []) as Paid[];
+  const ids = [...new Set(rows.flatMap((p) => [p.offer_id, ...(p.extra_offer_ids ?? [])]).filter(Boolean))] as string[];
+  if (!ids.length) return new Set();
+  const { data: offs } = await db.from("offers").select("id,access_days").in("id", ids);
+  // shortcut: conta cada pagamento desde a data dele (não soma renovações seguidas); trocar por subscriptions quando os grupos estiverem ligados.
+  return stillActive(rows, new Map((offs ?? []).map((o: { id: string; access_days: number | null }) => [o.id, o.access_days])));
 }
 
 /**

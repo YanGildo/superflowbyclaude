@@ -1025,9 +1025,25 @@ var upgradeNote = (base2, offers) => {
 };
 
 // supabase/functions/telegram/pack.ts
+function stillActive(rows, days, now = Date.now()) {
+  const out = /* @__PURE__ */ new Set();
+  for (const p of rows) {
+    const at = new Date(p.paid_at ?? p.created_at).getTime();
+    for (const id of [p.offer_id, ...p.extra_offer_ids ?? []]) {
+      if (!id) continue;
+      const d = days.get(id);
+      if (d == null || at + d * 864e5 > now) out.add(id);
+    }
+  }
+  return out;
+}
 async function ownedOffers(leadId) {
-  const { data } = await db.from("payments").select("offer_id,extra_offer_ids").eq("lead_id", leadId).in("status", ["pago", "teste"]).limit(200);
-  return new Set((data ?? []).flatMap((p) => [p.offer_id, ...p.extra_offer_ids ?? []]).filter(Boolean));
+  const { data } = await db.from("payments").select("offer_id,extra_offer_ids,paid_at,created_at").eq("lead_id", leadId).in("status", ["pago", "teste"]).limit(200);
+  const rows = data ?? [];
+  const ids = [...new Set(rows.flatMap((p) => [p.offer_id, ...p.extra_offer_ids ?? []]).filter(Boolean))];
+  if (!ids.length) return /* @__PURE__ */ new Set();
+  const { data: offs } = await db.from("offers").select("id,access_days").in("id", ids);
+  return stillActive(rows, new Map((offs ?? []).map((o) => [o.id, o.access_days])));
 }
 async function notOwned(leadId) {
   const ids = await ownedOffers(leadId);
