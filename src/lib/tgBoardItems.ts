@@ -88,3 +88,19 @@ export type ItemsApi = {
 };
 export const ITEM_DRAG = "application/superflow-tg-item";
 export const BoardItemsContext = createContext<ItemsApi>({ picked: null, pick: () => undefined, copy: () => undefined, duplicate: () => undefined, remove: () => undefined, drop: () => undefined });
+
+/** Planos usados por um bloco (vitrine, combo, mensagem, order bump, upsell). */
+export const offersIn = (d: TgBoardData) => [...(d.offer_ids ?? []), ...(d.offer_id ? [d.offer_id] : [])];
+
+/** Troca os planos do bloco pelas cópias (map: original → cópia). Botões personalizados e "só um destes" vão junto. */
+export function remapOffers(d: TgBoardData, map: Map<string, string>): TgBoardData {
+  if (!map.size) return d;
+  const m = (id: string) => map.get(id) ?? id;
+  return {
+    ...d,
+    ...(d.offer_ids ? { offer_ids: d.offer_ids.map(m) } : {}),
+    ...(d.exclusive ? { exclusive: d.exclusive.map(m) } : {}),
+    ...(d.offer_id ? { offer_id: m(d.offer_id) } : {}),
+    ...(d.plan_buttons ? { plan_buttons: Object.fromEntries(Object.entries(d.plan_buttons).map(([k, v]) => [m(k), v])) } : {}),
+  };
+}

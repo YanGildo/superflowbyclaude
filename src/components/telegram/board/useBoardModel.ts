@@ -9,6 +9,8 @@ import type { BoardFlowNode } from "./BoardNode";
 import { useBoardHistory } from "./useBoardHistory";
 import { useBoardClipboard } from "./useBoardClipboard";
 import { useBoardItems } from "./useBoardItems";
+import { useCloneOffers } from "@/hooks/useTgOffers";
+import { offersIn, remapOffers } from "@/lib/tgBoardItems";
 import { autoLayout } from "@/lib/tgBoardLayout";
 
 export const toFlow = (b?: TgBoard) => ({
@@ -85,13 +87,16 @@ export function useBoardModel(flow: TgFlow, ask: (ids: string[]) => void) {
   };
   const insert = (n: BoardFlowNode) => setNodes((ns) => [...ns.map((x) => ({ ...x, selected: false })), { ...n, selected: true }]);
   const addAt = (kind: TgBoardKind, pos: { x: number; y: number }, data?: Partial<TgBoardData>) => { const n = { ...newNode(kind, pos, data), width: kind === "delay" ? 240 : 300 } as unknown as BoardFlowNode; insert(n); return n.id; };
-  const duplicate = (id: string) => {
+  const clone = useCloneOffers(flow.id);
+  const duplicate = async (id: string) => {
     const o = nodes.find((n) => n.id === id);
-    if (o) insert({ ...o, id: shortId(), position: { x: o.position.x + 40, y: o.position.y + 40 }, data: structuredClone({ ...o.data, stats: undefined }) });
+    if (!o) return;
+    const map = await clone(offersIn(o.data)).catch(() => new Map<string, string>());
+    insert({ ...o, id: shortId(), position: { x: o.position.x + 40, y: o.position.y + 40 }, data: remapOffers(structuredClone({ ...o.data, stats: undefined }), map) });
   };
   useDeleteKey(nodes, edges, ask, dropEdges);
-  const { items, pasteItem } = useBoardItems({ nodes, setNodes, setEdges });
-  const clip = useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pasteItem });
+  const { items, pasteItem } = useBoardItems({ nodes, setNodes, setEdges, clone });
+  const clip = useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pasteItem, clone });
   /** Organiza os blocos em colunas seguindo as setas. */
   const organize = () => {
     const pos = autoLayout(nodes, edges);

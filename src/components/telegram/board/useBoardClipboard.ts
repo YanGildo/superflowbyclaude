@@ -3,7 +3,7 @@ import { useCallback, useEffect } from "react";
 import type { Edge } from "@xyflow/react";
 import { toast } from "sonner";
 import { shortId } from "@/lib/tgBoard";
-import type { BoardItem, ItemsApi } from "@/lib/tgBoardItems";
+import { offersIn, remapOffers, type BoardItem, type ItemsApi } from "@/lib/tgBoardItems";
 import type { BoardFlowNode } from "./BoardNode";
 import { CLIP_KEY as KEY, type ItemClip } from "./useBoardItems";
 
@@ -18,10 +18,11 @@ const read = (): Clip | null => { const c = readAny(); return c && c.type !== "i
 
 type Opts = {
   nodes: BoardFlowNode[]; edges: Edge[]; setNodes: (f: (ns: BoardFlowNode[]) => BoardFlowNode[]) => void; setEdges: (f: (es: Edge[]) => Edge[]) => void;
-  items: ItemsApi; pasteItem: (to: string, item: BoardItem) => void;
+  items: ItemsApi; pasteItem: (to: string, item: BoardItem) => void | Promise<void>;
+  clone: (ids: string[]) => Promise<Map<string, string>>;
 };
 
-export function useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pasteItem }: Opts) {
+export function useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pasteItem, clone }: Opts) {
   const copy = useCallback((ids?: string[]) => {
     const pick = nodes.filter((n) => (ids ? ids.includes(n.id) : n.selected) && n.type !== "start");
     if (!pick.length) return;
@@ -32,18 +33,23 @@ export function useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pas
   }, [nodes, edges]);
 
   /** Cola com as setas entre eles. at = posição do canto (botão direito); sem at, um pouco abaixo do original. */
-  const paste = useCallback((at?: { x: number; y: number }) => {
+  const paste = useCallback(async (at?: { x: number; y: number }) => {
     const clip = read();
-    if (!clip?.nodes.length) return toast.info("Nada copiado ainda. Selecione blocos e aperte Ctrl+C.");
+    if (!clip?.nodes.length) return toast.info("Nada copiado ainda. Selecione blocos e aperte Ctrl+V.");
+    // Os planos dos blocos colados viram cópias próprias: mexer na cópia não muda o original.
+    const map = await clone(clip.nodes.flatMap((n) => offersIn(n.data))).catch((e: Error) => { toast.error(`Planos não copiados: ${e.message}`); return new Map<string, string>(); });
     const ids = new Map(clip.nodes.map((n) => [n.id, shortId()]));
     const nid = (old: string) => ids.get(old) ?? old;
     const minX = Math.min(...clip.nodes.map((n) => n.position.x)), minY = Math.min(...clip.nodes.map((n) => n.position.y));
     const dx = at ? at.x - minX : 60, dy = at ? at.y - minY : 60;
-    const fresh = clip.nodes.map((n) => ({ ...n, id: nid(n.id), position: { x: n.position.x + dx, y: n.position.y + dy }, selected: true, data: structuredClone(n.data) }));
-    const links = clip.edges.map((e) => ({ ...e, id: `${nid(e.source)}-${e.sourceHandle}-${nid(e.target)}`, source: nid(e.source), target: nid(e.target), selected: false }));
+    const fresh = clip.nodes.map((n) => ({ ...n, id: nid(n.id), position: { x: n.position.x + dx, y: n.position.y + dy }, selected: true, data: remapOffers(structuredClone(n.data), map) }));
+    const links = clip.edges.map((e) => {
+      const h = e.sourceHandle ? map.get(e.sourceHandle) ?? e.sourceHandle : e.sourceHandle;
+      return { ...e, id: `${nid(e.source)}-${h}-${nid(e.target)}`, source: nid(e.source), sourceHandle: h, target: nid(e.target), selected: false };
+    });
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), ...fresh]);
     setEdges((es) => [...es, ...links]);
-  }, [setNodes, setEdges]);
+  }, [setNodes, setEdges, clone]);
 
   /** Ctrl+V: peça copiada vai para dentro do bloco escolhido; blocos copiados viram blocos novos. */
   const pasteAny = useCallback(() => {
