@@ -128,6 +128,17 @@ export function PlansView({ id, data, offers }: { id: string; data: TgBoardData;
   return <MessageView id={id} data={data} keys={keys} extra={data.list_plans === true || !chosen.length ? <PlanLines offers={chosen} pct={Number(data.discount ?? 0)} /> : null} />;
 }
 
+/** Order bump em combo: o botão de seguir só com o plano escolhido. */
+function BumpSkip({ text }: { text?: string }) {
+  const t = useBoardTheme();
+  return (
+    <>
+      <div className="rounded-md px-2 py-1.5 text-center text-[12px] text-white" style={{ background: t.button }}>{text || "➡️ Não, quero só o meu plano"} (também segue &quot;Finalizou&quot;)</div>
+      <p className="text-center text-[10px]" style={{ color: t.muted }}>order bump: o plano escolhido entra no preço e não aparece</p>
+    </>
+  );
+}
+
 /** Monte seu combo: cada item é um botão de marcar; o de finalizar mostra o total com desconto. */
 export function ComboView({ id, data, offers }: { id: string; data: TgBoardData; offers: TgOffer[] }) {
   const t = useBoardTheme();
@@ -144,6 +155,7 @@ export function ComboView({ id, data, offers }: { id: string; data: TgBoardData;
       <div className="relative flex items-center justify-center rounded-md px-2 py-1.5 text-[12px] font-semibold text-white" style={{ background: TG_BTN_COLORS.success }}>
         {data.finish_text || "💰 Finalizar"} · {brl(price.total)}{price.label ? ` (${price.label})` : ""}<Out id="ok" />
       </div>
+      {data.as_bump && <BumpSkip text={data.skip_text} />}
       {!chosen.length && <p className="rounded-md px-2 py-1 text-[11px]" style={bubbleStyle(t)}>⚠️ Escolha os itens do combo</p>}
       <p className="text-center text-[10px]" style={{ color: t.muted }}>exemplo com 2 itens marcados</p>
     </div>

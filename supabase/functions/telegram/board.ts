@@ -150,36 +150,75 @@ async function runPlans(c: BCtx, n: BNode) {
 const comboKb = (n: BNode, offers: Offer[], picked: string[]): Kb =>
   comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint as never);
 
-/** Itens do combo. Combo "depois da compra" (as_upsell) esconde o que a pessoa já tem. */
+/** Itens do combo. Combo "depois da compra" (as_upsell) e order bump (as_bump) escondem o que a pessoa já tem. */
 async function comboItems(c: BCtx, d: ComboCfg & { as_upsell?: boolean }) {
   const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack", "upsell"]));
-  if (!d.as_upsell) return offers;
+  if (!d.as_upsell && !(d as Any).as_bump) return offers;
   const owned = await ownedOffers(c.leadId);
   return offers.filter((o) => !owned.has(o.id));
 }
 
+/** Order bump em forma de combo: o plano que a pessoa acabou de escolher entra no preço, mas não aparece na lista. */
+type BumpBase = { base: Offer; s: State };
+async function bumpBase(c: BCtx): Promise<BumpBase | null> {
+  const s = await getState(c);
+  const base = await offerById(c, s.offer);
+  return base ? { base: { ...base, price: discounted(base.price, s.pct ?? 0) }, s } : null;
+}
+
+function bumpKb(n: BNode, offers: Offer[], picked: string[], base: Offer): Kb {
+  const d = (n.data ?? {}) as Any;
+  const custom = (d.plan_buttons ?? {}) as Record<string, { text?: string; color?: Btn["color"] }>;
+  const rows: Kb = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "✅" : "⬜"} ${custom[o.id]?.text || `${o.name} · ${brl(Number(o.price))}`}`.slice(0, 64), callback_data: `g:${n.id}:t:${o.id}` }, custom[o.id]?.color ?? null)]);
+  const sel = offers.filter((o) => picked.includes(o.id));
+  const p = comboPrice(d, [base, ...sel]);
+  rows.push([sel.length
+    ? paint({ text: `${d.finish_text || "💰 Finalizar"} · ${brl(p.total)}${p.label}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, "success")
+    : paint({ text: `${d.skip_text || "➡️ Não, quero só o meu plano"} · ${brl(base.price)}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, null)]);
+  return rows;
+}
+
 async function runCombo(c: BCtx, n: BNode) {
-  const d = (n.data ?? {}) as ComboCfg;
-  const offers = await comboItems(c, d);
-  if (!offers.length) return await follow(c, n.id, "ok");
-  await setState(c, { ...(await getState(c)), combo: [] });
+  const d = (n.data ?? {}) as ComboCfg & { as_bump?: boolean };
+  const bb = d.as_bump ? await bumpBase(c) : null;
+  if (d.as_bump && !bb) return await follow(c, n.id, "ok");
+  const offers = (await comboItems(c, d)).filter((o) => o.id !== bb?.base.id);
+  if (!offers.length) {
+    if (bb) await setState(c, { ...bb.s, combo: [] });
+    return await follow(c, n.id, "ok");
+  }
+  await setState(c, { ...(bb?.s ?? await getState(c)), combo: [] });
   const rules = comboRules(d);
-  const text = `${fill(d.text || "Monte seu combo 👇", vars(c))}${rules ? `\n\n${rules}` : ""}`;
-  await sendRich(c, d, text, comboKb(n, offers, []));
-  await logMessage(c.bot.workspace_id, c.leadId, "out", text, "combo");
+  const v = { ...vars(c), produto: esc(bb?.base.name ?? ""), valor: brl(bb?.base.price ?? 0) };
+  const text = `${fill(d.text || (bb ? "Antes de pagar: quer levar mais grupos com desconto? 👇" : "Monte seu combo 👇"), v)}${rules ? `\n\n${rules}` : ""}`;
+  await sendRich(c, d, text, bb ? bumpKb(n, offers, [], bb.base) : comboKb(n, offers, []));
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, bb ? "bump" : "combo");
+}
+
+/** Fim do order bump: o plano escolhido + os marcados (com o desconto do combo), ou só o plano. */
+async function finishBump(c: BCtx, n: BNode, offers: Offer[], bb: BumpBase) {
+  const sel = offers.filter((o) => (bb.s.combo ?? []).includes(o.id));
+  const { total } = comboPrice(n.data ?? {}, [bb.base, ...sel]);
+  await setState(c, { ...bb.s, extras: sel.map((o) => o.id), ...(sel.length ? { total } : {}), combo: [] });
+  if (targets(c, n.id, "ok").length) await follow(c, n.id, "ok"); else await runPix(c, { id: n.id, type: "pix", data: {} });
+  return "";
 }
 
 /** Toque no combo: marca/desmarca (atualiza os botões da mesma mensagem) ou finaliza. */
 async function onCombo(c: BCtx, n: BNode, handle: string) {
   const d = (n.data ?? {}) as ComboCfg;
-  const s = await getState(c);
-  const offers = await comboItems(c, d);
+  const bb = (d as Any).as_bump ? await bumpBase(c) : null;
+  if ((d as Any).as_bump && !bb) return "Escolha um plano primeiro.";
+  const s = bb?.s ?? await getState(c);
+  const offers = (await comboItems(c, d)).filter((o) => o.id !== bb?.base.id);
   if (handle.startsWith("t:")) {
     const picked = toggle(d, s.combo ?? [], handle.slice(2));
     await setState(c, { ...s, combo: picked });
-    if (c.messageId) await tg(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: c.messageId, reply_markup: { inline_keyboard: comboKb(n, offers, picked) } }).catch(() => {});
+    const kb = bb ? bumpKb(n, offers, picked, bb.base) : comboKb(n, offers, picked);
+    if (c.messageId) await tg(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: c.messageId, reply_markup: { inline_keyboard: kb } }).catch(() => {});
     return "";
   }
+  if (bb) return await finishBump(c, n, offers, bb);
   const sel = offers.filter((o) => (s.combo ?? []).includes(o.id));
   if (!sel.length) return "Marque pelo menos um item.";
   const { total } = comboPrice(d, sel);

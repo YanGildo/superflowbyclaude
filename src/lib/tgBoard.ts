@@ -47,6 +47,10 @@ export type TgBoardData = {
   skip_owned?: boolean;
   /** Combo depois da compra: esconde o que a pessoa já tem e o PIX conta como upsell. */
   as_upsell?: boolean;
+  /** Combo como order bump: o plano que a pessoa escolheu entra no preço (e não aparece na lista); "pular" leva só ele. */
+  as_bump?: boolean;
+  /** Order bump em combo: texto do botão de seguir só com o plano escolhido. */
+  skip_text?: string;
   /** Downsell que segue a VIP escolhida: oferece o vitalício da última tela de planos que a pessoa abriu (saída "buy"). */
   dynamic?: boolean;
   /** Downsell que segue a VIP: texto do botão de comprar ({produto}, {valor}, {vip}). */
@@ -140,6 +144,9 @@ export const TG_PRESETS: TgPreset[] = [
   { key: "p:back", kind: "message", label: "Voltar ao menu", group: "Conversa", color: "#475569", icon: Undo2,
     hint: "Um botão \"↩️ Voltar\": ligue a seta dele no bloco do menu.",
     data: () => ({ label: "Voltar", text: "Quer ver as outras opções?", buttons: [btn("↩️ Voltar ao menu")] }) },
+  { key: "p:bumpcombo", kind: "combo", label: "Order bump em combo", group: "Vendas", color: "#be185d", icon: Gift,
+    hint: "Entre o plano escolhido e o PIX: a pessoa marca outros grupos com desconto (o plano dela entra no preço e não aparece). Ligue o plano nele e a saída \"Finalizou\" no PIX.",
+    data: () => ({ label: "Order bump · leve mais grupos", as_bump: true, price_mode: "pct", tiers: [{ min: 2, pct: 15 }, { min: 3, pct: 20 }, { min: 4, pct: 25 }, { min: 5, pct: 30 }], text: "🔥 <b>Antes de pagar:</b> quer levar mais grupos com desconto?\n\nMarque os que você quer (o seu {produto} já está incluído) 👇", finish_text: "💰 Finalizar", skip_text: "➡️ Não, quero só o meu plano" }) },
   { key: "p:pixrec", kind: "message", label: "Recuperação do PIX", group: "Vendas", color: "#15803d", icon: RefreshCw,
     hint: "Para quem gerou o PIX e não pagou: pergunta se deu problema e oferece um código novo no mesmo valor. Ligue na saída \"Não pagou\" e a seta do botão de volta no mesmo PIX.",
     data: () => ({ label: "Recuperação do PIX", text: PIX_RECOVERY_TEXT, buttons: [btn("🔄 Gerar novo código PIX"), btn("💬 Falar com o suporte", "https://t.me/seu_suporte")] }) },

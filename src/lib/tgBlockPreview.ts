@@ -56,7 +56,7 @@ function yesNoPreview(p: In): Out {
 
 function keysPreview({ type, data, offers }: In): Out {
   const keys = type === "message" ? buttonKeys(data) : [...planKeys(data, offers), ...buttonKeys(data)];
-  if (type === "combo") keys.push({ id: "ok", text: data.finish_text || "💰 Finalizar" });
+  if (type === "combo") keys.push({ id: "ok", text: data.finish_text || "💰 Finalizar" }, ...(data.as_bump ? [{ id: "skip", text: data.skip_text || "➡️ Não, quero só o meu plano" }] : []));
   return { text: fillSample(data.text || DEFAULT_TEXT[type] || ""), buttons: keys.map((k) => k.text) };
 }
 
