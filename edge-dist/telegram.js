@@ -1453,7 +1453,7 @@ var kind = (m) => m.type === "video" ? "video" : "photo";
 async function sendRich(c, d, text, kb) {
   const media = (await mediaForFocus((d.media ?? []).filter((m) => m?.url), d.media_for, c.leadId, c.flow.id)).slice(0, 10);
   const vis = media.filter((m) => m.type !== "audio");
-  const base2 = { chat_id: c.chatId, ...d.protect ? { protect_content: true } : {} };
+  const base2 = { chat_id: c.chatId, ...d.protect || c.flow.settings?.protect_all ? { protect_content: true } : {} };
   const markup = kb.length ? { reply_markup: { inline_keyboard: kb } } : {};
   const key = c.token.split(":")[0];
   const ids = await cachedIds(key, media.map((m) => m.url)).catch(() => /* @__PURE__ */ new Map());
@@ -1779,6 +1779,7 @@ async function runBoardQueue() {
         const c = await ctxFor(r.bot_id, r.lead_id);
         if (!c) status = "cancelado";
         else {
+          if (r.handle === "unpaid" && r.ctx) await setState(c, r.ctx);
           await follow(c, r.node_id, r.handle);
           n++;
         }
