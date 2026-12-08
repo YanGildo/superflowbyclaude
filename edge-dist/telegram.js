@@ -1553,33 +1553,65 @@ ${lines.join("\n")}` : head;
 var comboKb = (n, offers, picked) => comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint);
 async function comboItems(c, d) {
   const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack", "upsell"]));
-  if (!d.as_upsell) return offers;
+  if (!d.as_upsell && !d.as_bump) return offers;
   const owned = await ownedOffers(c.leadId);
   return offers.filter((o) => !owned.has(o.id));
 }
+async function bumpBase(c) {
+  const s = await getState(c);
+  const base2 = await offerById2(c, s.offer);
+  return base2 ? { base: { ...base2, price: discounted(base2.price, s.pct ?? 0) }, s } : null;
+}
+function bumpKb(n, offers, picked, base2) {
+  const d = n.data ?? {};
+  const custom = d.plan_buttons ?? {};
+  const rows = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "\u2705" : "\u2B1C"} ${custom[o.id]?.text || `${o.name} \xB7 ${brl(Number(o.price))}`}`.slice(0, 64), callback_data: `g:${n.id}:t:${o.id}` }, custom[o.id]?.color ?? null)]);
+  const sel = offers.filter((o) => picked.includes(o.id));
+  const p = comboPrice(d, [base2, ...sel]);
+  rows.push([sel.length ? paint({ text: `${d.finish_text || "\u{1F4B0} Finalizar"} \xB7 ${brl(p.total)}${p.label}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, "success") : paint({ text: `${d.skip_text || "\u27A1\uFE0F N\xE3o, quero s\xF3 o meu plano"} \xB7 ${brl(base2.price)}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, null)]);
+  return rows;
+}
 async function runCombo(c, n) {
   const d = n.data ?? {};
-  const offers = await comboItems(c, d);
-  if (!offers.length) return await follow(c, n.id, "ok");
-  await setState(c, { ...await getState(c), combo: [] });
+  const bb = d.as_bump ? await bumpBase(c) : null;
+  if (d.as_bump && !bb) return await follow(c, n.id, "ok");
+  const offers = (await comboItems(c, d)).filter((o) => o.id !== bb?.base.id);
+  if (!offers.length) {
+    if (bb) await setState(c, { ...bb.s, combo: [] });
+    return await follow(c, n.id, "ok");
+  }
+  await setState(c, { ...bb?.s ?? await getState(c), combo: [] });
   const rules = comboRules(d);
-  const text = `${fill(d.text || "Monte seu combo \u{1F447}", vars(c))}${rules ? `
+  const v = { ...vars(c), produto: esc(bb?.base.name ?? ""), valor: brl(bb?.base.price ?? 0) };
+  const text = `${fill(d.text || (bb ? "Antes de pagar: quer levar mais grupos com desconto? \u{1F447}" : "Monte seu combo \u{1F447}"), v)}${rules ? `
 
 ${rules}` : ""}`;
-  await sendRich(c, d, text, comboKb(n, offers, []));
-  await logMessage(c.bot.workspace_id, c.leadId, "out", text, "combo");
+  await sendRich(c, d, text, bb ? bumpKb(n, offers, [], bb.base) : comboKb(n, offers, []));
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, bb ? "bump" : "combo");
+}
+async function finishBump(c, n, offers, bb) {
+  const sel = offers.filter((o) => (bb.s.combo ?? []).includes(o.id));
+  const { total } = comboPrice(n.data ?? {}, [bb.base, ...sel]);
+  await setState(c, { ...bb.s, extras: sel.map((o) => o.id), ...sel.length ? { total } : {}, combo: [] });
+  if (targets(c, n.id, "ok").length) await follow(c, n.id, "ok");
+  else await runPix(c, { id: n.id, type: "pix", data: {} });
+  return "";
 }
 async function onCombo(c, n, handle) {
   const d = n.data ?? {};
-  const s = await getState(c);
-  const offers = await comboItems(c, d);
+  const bb = d.as_bump ? await bumpBase(c) : null;
+  if (d.as_bump && !bb) return "Escolha um plano primeiro.";
+  const s = bb?.s ?? await getState(c);
+  const offers = (await comboItems(c, d)).filter((o) => o.id !== bb?.base.id);
   if (handle.startsWith("t:")) {
     const picked = toggle(d, s.combo ?? [], handle.slice(2));
     await setState(c, { ...s, combo: picked });
-    if (c.messageId) await tg(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: c.messageId, reply_markup: { inline_keyboard: comboKb(n, offers, picked) } }).catch(() => {
+    const kb = bb ? bumpKb(n, offers, picked, bb.base) : comboKb(n, offers, picked);
+    if (c.messageId) await tg(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: c.messageId, reply_markup: { inline_keyboard: kb } }).catch(() => {
     });
     return "";
   }
+  if (bb) return await finishBump(c, n, offers, bb);
   const sel = offers.filter((o) => (s.combo ?? []).includes(o.id));
   if (!sel.length) return "Marque pelo menos um item.";
   const { total } = comboPrice(d, sel);
