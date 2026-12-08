@@ -37,7 +37,8 @@ function Phone({ title, text, media, buttons, above }: { title: string; text: st
   );
 }
 
-const followsVip = (type: TgBoardKind, d: TgBoardData) => (type === "downsell" && !!d.dynamic) || Object.values(d.media_for ?? {}).some((v) => v.length);
+// Order bump em combo também: o plano base dele é o vitalício da VIP aberta.
+const followsVip = (type: TgBoardKind, d: TgBoardData) => (type === "downsell" && !!d.dynamic) || (type === "combo" && !!d.as_bump) || Object.values(d.media_for ?? {}).some((v) => v.length);
 
 function MessagePreview({ type, data }: Omit<P, "flow" | "wsId">) {
   const offers = useOffers().data ?? [];

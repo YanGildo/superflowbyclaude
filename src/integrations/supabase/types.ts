@@ -315,6 +315,14 @@ export interface Script {
   position: number;
 }
 
+/** Segundo cérebro: robô de Telegram só do dono (token no cofre, nunca aqui). */
+export interface BrainBot {
+  id: string; user_id: string; workspace_id: string; business_id: string | null; username: string | null;
+  telegram_bot_id: number | null; token_secret_id: string | null; tg_user_id: number | null; chat_id: number | null;
+  link_expires_at: string | null; summary_on: boolean; summary_hour: number; last_summary_on: string | null;
+  webhook_set_at: string | null; last_error: string | null;
+}
+
 export interface UserNote { id: string; user_id: string; body: string; done: boolean; page: string | null; position: number; created_at: string }
 
 export interface ChatThread {
@@ -584,8 +592,8 @@ export interface VipGroup {
 export interface OfferVipGroup { offer_id: string; vip_group_id: string; workspace_id: string }
 export interface TgPayment {
   id: string; workspace_id: string; bot_id: string | null; lead_id: string | null; offer_id: string | null; gateway_id: string;
-  external_id: string; amount: number; fee: number | null; status: "gerado" | "pago" | "expirado" | "cancelado" | "reembolsado" | "falhou";
-  paid_at: string | null; created_at: string; kind?: string;
+  external_id: string; amount: number; fee: number | null; status: "gerado" | "pago" | "expirado" | "cancelado" | "reembolsado" | "falhou" | "teste";
+  paid_at: string | null; created_at: string; kind?: string; is_test?: boolean;
   bot_leads?: { first_name: string | null; last_name: string | null; username: string | null } | null;
 }
 export interface TgSubscription {
@@ -664,6 +672,8 @@ export interface TgLead {
   id: string; workspace_id: string; bot_id: string; telegram_user_id: number; chat_id: number;
   first_name: string | null; last_name: string | null; username: string | null; start_param: string | null;
   is_blocked: boolean; total_spent: number; first_seen_at: string; last_seen_at: string;
+  /** Conta de teste (o dono): PIX falso, entrega liberada, nada conta nas métricas. */
+  is_test?: boolean;
 }
 export interface TgEvent {
   id: number; bot_id: string; lead_id: string | null; type: string; offer_id: string | null; amount: number | null; at: string;

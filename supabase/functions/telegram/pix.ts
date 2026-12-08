@@ -85,6 +85,12 @@ async function sendPixSteps(flow: Flow | null, token: string, chatId: number, p:
   return `${head}\n\n<code>${esc(code)}</code>`;
 }
 
+/** Cobrança de mentira da conta de teste: código aleatório, nada vai ao gateway. */
+const fakeCharge = <G,>(gateway: G, id: string) => ({
+  gateway, tried: [] as string[],
+  charge: { externalId: `teste-${id}`, code: `00020126TESTE-SUPERFLOW-NAO-PAGUE-${id.replace(/-/g, "").slice(0, 16).toUpperCase()}6304TEST`, raw: { teste: true } },
+});
+
 export interface PixOrder {
   offer: Offer; amount: number; kind: string; extras?: Offer[]; stepId?: string | null; campaignId?: string | null;
   /** Valor final já calculado (combo com desconto). Se vier, substitui plano + extras. */
@@ -109,21 +115,28 @@ export async function createPix(bot: Bot, flow: Flow | null, token: string, chat
   const list = await candidates(bot.workspace_id, [o.offer.gateway_id, bot.gateway_id]);
   if (!list.length) return "Pagamento indisponível no momento.";
   const id = crypto.randomUUID();
+  const { data: lead } = await db.from("bot_leads").select("is_test").eq("id", leadId).maybeSingle();
+  const test = !!lead?.is_test;
+  // Conta de teste: não fala com o gateway (o gateway só fica registrado porque a coluna é obrigatória).
   // Se o primeiro gateway falhar, tenta o próximo ligado (ordem de prioridade da tela Gateways).
-  const { gateway: gw, charge, tried } = await chargeWithFallback(list, {
+  const { gateway: gw, charge, tried } = test ? fakeCharge(list[0], id) : await chargeWithFallback(list, {
     amount: total, description: label.slice(0, 255), magicId: id,
     webhookFor: (g) => `${SUPABASE_URL}/functions/v1/telegram/pay/${g.id}`,
     payerName: [from.first_name, from.last_name].filter(Boolean).join(" ") || undefined,
   });
   const { data: p, error } = await db.from("payments").insert({
     id, workspace_id: bot.workspace_id, bot_id: bot.id, lead_id: leadId, offer_id: o.offer.id, gateway_id: gw.id, kind: o.kind,
-    extra_offer_ids: extras.map((x) => x.id), step_id: o.stepId ?? null, campaign_id: o.campaignId ?? null,
+    extra_offer_ids: extras.map((x) => x.id), step_id: o.stepId ?? null, campaign_id: o.campaignId ?? null, is_test: test,
     external_id: charge.externalId, amount: total, pix_code: charge.code, raw: tried.length ? { gateway: charge.raw, fallback_de: tried } : charge.raw, qr_sent: !!charge.code,
   }).select("*").single();
   if (error) throw new Error(error.message);
   if (o.onCreated) await o.onCreated(p as Payment).catch((e) => console.error("quadro pix", (e as Error).message));
   // O evento "pix_gerado" é registrado pelo gatilho payments_on_create do banco.
   await sendPix(bot, flow, token, chatId, p as Payment, label, from.first_name ?? "");
+  if (test) {
+    await tg(token, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: "🧪 <b>Modo teste:</b> este PIX é de mentira. Toque em <b>Verificar status</b> (ou Já paguei) para simular o pagamento aprovado." });
+    return "PIX de teste gerado!";
+  }
   await track("pix", { bot, leadId, payment: p as Payment, label });
   // Downsell "PIX gerado": só no formulário (no Quadro, quem faz isso é a saída "Não pagou" do bloco PIX).
   if ((flow?.settings as { engine?: string } | undefined)?.engine !== "quadro" && o.kind !== "renovacao") later(schedulePixSeq(bot, leadId));

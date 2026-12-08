@@ -141,8 +141,8 @@ export function useBoardModel(flow: TgFlow, ask: (ids: string[]) => void) {
     insert({ ...o, id: shortId(), position: { x: o.position.x + 40, y: o.position.y + 40 }, data: remapOffers(structuredClone({ ...o.data, stats: undefined }), map) });
   };
   useDeleteKey(nodes, edges, ask, dropEdges);
-  const { items, pasteItem } = useBoardItems({ nodes, setNodes, setEdges, clone });
-  const clip = useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pasteItem, clone });
+  const { items, pasteItems } = useBoardItems({ nodes, setNodes, setEdges, clone });
+  const clip = useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pasteItems, clone });
   const organize = useOrganize(nodes, edges, setNodes);
   return { nodes, edges, onNodesChange, onEdgesChange, onConnect, apply, history, ...save, patchNode, dropEdges, removeNodes, addAt, duplicate, organize, items, ...clip };
 }

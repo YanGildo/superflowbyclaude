@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { ClipboardPaste, Copy, CopyPlus, LayoutGrid, Maximize, Moon, Pencil, Redo2, Sun, Trash2, Type, Undo2, Unlink } from "lucide-react";
+import { ChevronsDownUp, ChevronsUpDown, ClipboardPaste, Copy, CopyPlus, LayoutGrid, Maximize, Moon, Pencil, Redo2, Sun, Trash2, Type, Undo2, Unlink } from "lucide-react";
 import { BLOCK_SWATCHES, TG_BLOCKS, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import type { BoardTheme } from "@/lib/tgBoardTheme";
 
@@ -49,7 +49,10 @@ function NodeItems({ id, kind, data, a }: { id: string; kind: TgBoardKind; data:
       <Item icon={<Pencil className="size-4" />} onClick={() => a.configure(id)}>Configurar bloco</Item>
       {texty && <Item icon={<Type className="size-4" />} onClick={() => a.editText(id)}>Editar o texto aqui</Item>}
       {kind !== "start" && <Item icon={<CopyPlus className="size-4" />} onClick={() => a.duplicate(id)}>Duplicar <span className="ml-auto text-xs text-muted-foreground">Ctrl+D</span></Item>}
-      {kind !== "start" && <Item icon={<Copy className="size-4" />} onClick={() => a.copy(id)}>Copiar (cola em qualquer fluxo) <span className="ml-auto text-xs text-muted-foreground">Ctrl+C</span></Item>}
+      {(kind !== "start" || data.collapsed) && <Item icon={<Copy className="size-4" />} onClick={() => a.copy(id)}>Copiar{data.collapsed ? " com o recolhido" : " (cola em qualquer fluxo)"} <span className="ml-auto text-xs text-muted-foreground">Ctrl+C</span></Item>}
+      {data.collapsed
+        ? <Item icon={<ChevronsUpDown className="size-4" />} onClick={() => a.patch(id, { collapsed: false })}>Expandir o que vem depois</Item>
+        : <Item icon={<ChevronsDownUp className="size-4" />} onClick={() => a.patch(id, { collapsed: true })}>Recolher a partir daqui</Item>}
       <Sep />
       <p className="px-2 pt-1 text-[11px] text-muted-foreground">Cor do bloco</p>
       <div className="flex flex-wrap gap-1 px-2 py-1">
@@ -91,7 +94,7 @@ export function BoardMenu({ menu, close, a, node }: { menu: NonNullable<MenuStat
   }, [close]);
   const run = (fn: () => void) => () => { fn(); close(); };
   const wrapped: MenuActions = {
-    ...a, editText: (id) => run(() => a.editText(id))(), configure: (id) => run(() => a.configure(id))(), duplicate: (id) => run(() => a.duplicate(id))(),
+    ...a, patch: (id, p) => run(() => a.patch(id, p))(), editText: (id) => run(() => a.editText(id))(), configure: (id) => run(() => a.configure(id))(), duplicate: (id) => run(() => a.duplicate(id))(),
     remove: (id) => run(() => a.remove(id))(), add: (k, at) => run(() => a.add(k, at))(), removeEdge: (id) => run(() => a.removeEdge(id))(),
     undo: run(a.undo), redo: run(a.redo), fit: run(a.fit), setTheme: (t) => run(() => a.setTheme(t))(),
     copy: (id) => run(() => a.copy(id))(), paste: (at) => run(() => a.paste(at))(), organize: run(a.organize),

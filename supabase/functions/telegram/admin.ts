@@ -1,7 +1,10 @@
 // Ações do painel (só pessoa logada que administra o espaço): /telegram/admin
 // create_bot · delete_bot · cache_media · cache_status · set_commands · save_bot_token · set_mode · reset_webhook · bot_status · save_gateway_keys · refresh_groups · test_gateway · send_message
+// set_test_lead (liga/desliga a conta de teste) · run_block (▶ do quadro: manda o bloco salvo para as contas de teste)
 import { applyCommands } from "./commands.ts";
-import { asUser, botToken, db, loadBot, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot, type Flow } from "./db.ts";
+import { asUser, botToken, db, loadBot, loadFlow, loadGateway, logMessage, SUPABASE_URL, webhookSecret, type Bot, type Flow } from "./db.ts";
+import { ctxFor, run } from "./board.ts";
+import { setTestMenu } from "./testmode.ts";
 import { test as testGatewayKey } from "./gateways.ts";
 import { tg } from "./tg.ts";
 import { testWebhook } from "./webhooks.ts";
@@ -176,7 +179,7 @@ async function saveTrackingKeys(auth: string, b: Any) {
 async function ownerOf(b: Any): Promise<string | null> {
   if (b.bot_id) return (await loadBot(b.bot_id))?.workspace_id ?? null;
   if (b.gateway_id) return (await loadGateway(b.gateway_id))?.workspace_id ?? null;
-  const [table, id] = b.profile_id ? ["tracking_profiles", b.profile_id] : b.webhook_id ? ["outgoing_webhooks", b.webhook_id] : b.flow_id ? ["bot_flows", b.flow_id] : [null, null];
+  const [table, id] = b.profile_id ? ["tracking_profiles", b.profile_id] : b.webhook_id ? ["outgoing_webhooks", b.webhook_id] : b.flow_id ? ["bot_flows", b.flow_id] : b.lead_id ? ["bot_leads", b.lead_id] : [null, null];
   if (!table) return null;
   const { data } = await db.from(table).select("workspace_id").eq("id", id).maybeSingle();
   return (data?.workspace_id as string) ?? null;
@@ -223,6 +226,8 @@ export async function handleAdmin(req: Request): Promise<Response> {
     if (b.action === "cache_media") return json(await cacheFlow(String(b.flow_id), 12, true));
     if (b.action === "cache_status") return json(await cacheFlow(String(b.flow_id), 0, true));
     if (b.action === "set_commands") return json(await setFlowCommands(String(b.flow_id)));
+    if (b.action === "set_test_lead") return json(await setTestLead(b));
+    if (b.action === "run_block") return json(await runBlockForTesters(String(b.flow_id), String(b.node_id)));
     const target = (b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id))!;
     if (b.action === "save_bot_token") return json(await saveBotToken(auth, b));
     if (b.action === "set_mode") return json(await setMode(target as Bot, String(b.mode)));
@@ -277,4 +282,32 @@ async function setFlowCommands(flowId: string) {
     try { await applyCommands(await botToken(bot), flow as Flow | null); ok++; } catch (e) { falhas.push(`${bot.name}: ${(e as Error).message}`); }
   }
   return { robos: ok, falhas };
+}
+
+/** Liga/desliga a conta de teste de um lead e ajusta o menu ☰ só no chat dele (/proxima, /recomecar). */
+async function setTestLead(b: Any) {
+  const on = b.on === true;
+  const { data: lead } = await db.from("bot_leads").update({ is_test: on }).eq("id", b.lead_id).select("id,bot_id,chat_id").maybeSingle();
+  if (!lead) throw new Error("Lead não encontrado.");
+  const bot = await loadBot(lead.bot_id);
+  // O menu é um extra: se o robô não estiver ligado, a marca de teste vale do mesmo jeito.
+  if (bot?.mode === "ativo" && bot.token_secret_id) await setTestMenu(await botToken(bot), lead.chat_id, await loadFlow(bot), on).catch((e) => console.error("menu teste", (e as Error).message));
+  return { ok: true };
+}
+
+/** ▶ do quadro: roda o bloco (versão salva) nas contas de teste dos robôs que seguem este fluxo, como se a pessoa tivesse chegado nele. */
+async function runBlockForTesters(flowId: string, nodeId: string) {
+  const { data: bots } = await db.from("bots").select("id").eq("default_flow_id", flowId).eq("mode", "ativo");
+  const ids = (bots ?? []).map((x: Any) => x.id as string);
+  const { data: leads } = ids.length ? await db.from("bot_leads").select("id,bot_id").in("bot_id", ids).eq("is_test", true).eq("is_blocked", false) : { data: [] };
+  if (!leads?.length) throw new Error("Nenhuma conta de teste nos robôs deste fluxo. Mande /start no robô com a sua conta e, em Clientes, abra a sua ficha e ligue \"Conta de teste\".");
+  let n = 0;
+  for (const l of leads as Any[]) {
+    const c = await ctxFor(l.bot_id, l.id);
+    if (!c || c.flow.id !== flowId || !c.board.nodes.some((x) => x.id === nodeId)) continue;
+    await run(c, nodeId);
+    n++;
+  }
+  if (!n) throw new Error("O robô ainda não tem esse bloco: salve o quadro (Ctrl+S) e confira se \"O robô segue este quadro\" está ligado.");
+  return { enviados: n };
 }

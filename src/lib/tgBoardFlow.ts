@@ -9,6 +9,14 @@ export const useBoardFlow = () => useContext(BoardFlowContext);
 export const BoardPreviewContext = createContext<(id: string) => void>(() => undefined);
 export const useOpenPreview = () => useContext(BoardPreviewContext);
 
+/** ▶ do bloco: manda o bloco (versão salva) para as contas de teste no Telegram. */
+export const BoardRunContext = createContext<((id: string) => void) | null>(null);
+export const useRunBlock = () => useContext(BoardRunContext);
+
+/** Recolher/expandir o que vem depois do bloco. */
+export const BoardCollapseContext = createContext<(id: string, collapsed: boolean) => void>(() => undefined);
+export const useCollapse = () => useContext(BoardCollapseContext);
+
 export const PIX_STEPS_DEFAULT = "✅ <b>Como realizar o pagamento:</b>\n\n1. Abra o aplicativo do seu banco.\n2. Selecione a opção \"Pagar\" ou \"PIX\".\n3. Escolha \"PIX Copia e Cola\".\n4. Cole o código abaixo e finalize o pagamento com segurança.";
 export const PIX_PLAIN_DEFAULT = "💸 <b>{plano}</b> — {valor}\n\nCopie o código abaixo e pague no app do seu banco (PIX copia e cola):";
 

@@ -12,6 +12,8 @@ export type Payment = {
   id: string; workspace_id: string; bot_id: string | null; lead_id: string | null; offer_id: string | null;
   gateway_id: string; external_id: string; amount: number; status: string; pix_code: string | null; created_at: string;
   kind?: string; step_id?: string | null; campaign_id?: string | null;
+  /** PIX da conta de teste: aprova sem consultar o gateway e não conta como venda. */
+  is_test?: boolean;
 };
 
 type Group = { subscription_id: string; chat_id: number; title: string; kind: string };
@@ -80,7 +82,7 @@ async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | nul
  * resend = true (botão "Já paguei"): se já estava liberado, reenvia os convites para quem pagou.
  */
 export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw?: unknown }): Promise<"liberado" | "ja_liberado" | "aguardando"> {
-  if (p.status !== "pago") {
+  if (p.status !== "pago" && !p.is_test) {
     const gw = await loadGateway(p.gateway_id);
     if (!gw) throw new Error("Gateway do pagamento não existe mais.");
     const r = await check(gw, p.external_id);
@@ -97,6 +99,8 @@ export async function confirmAndDeliver(p: Payment, opts: { resend: boolean; raw
   // Com o quadro, o upsell é o do quadro (saída "Pagou" do PIX); as etapas de upsell do formulário não saem.
   if (!g.already && !board) await scheduleUpsell(p).catch((e) => console.error("upsell", (e as Error).message));
   if (!g.already) await boardPaid(p).catch((e) => console.error("quadro pago", (e as Error).message));
+  // Teste: sem pixel/UTMify, sem aviso de venda, sem contar conversão de remarketing.
+  if (p.is_test) return g.already ? "ja_liberado" : "liberado";
   if (!g.already && bot) await track("paid", { bot, leadId: p.lead_id, payment: p });
   if (!g.already && bot) await notifySale(bot, p).catch((e) => console.error("aviso de venda", (e as Error).message));
   if (!g.already && p.campaign_id && p.lead_id) await db.from("remarketing_sends").update({ status: "convertido" }).eq("campaign_id", p.campaign_id).eq("lead_id", p.lead_id);

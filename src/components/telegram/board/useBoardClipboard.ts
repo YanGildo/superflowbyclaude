@@ -4,8 +4,9 @@ import type { Edge } from "@xyflow/react";
 import { toast } from "sonner";
 import { shortId } from "@/lib/tgBoard";
 import { offersIn, remapOffers, type BoardItem, type ItemsApi } from "@/lib/tgBoardItems";
+import { withCollapsed } from "@/lib/tgBoardCollapse";
 import type { BoardFlowNode } from "./BoardNode";
-import { CLIP_KEY as KEY, type ItemClip } from "./useBoardItems";
+import { CLIP_KEY as KEY, clipItems, type ItemClip } from "./useBoardItems";
 
 type Clip = { type?: "blocks"; nodes: BoardFlowNode[]; edges: Edge[] };
 
@@ -16,15 +17,30 @@ function readAny(): Clip | ItemClip | null {
 }
 const read = (): Clip | null => { const c = readAny(); return c && c.type !== "item" ? c : null; };
 
+/** Um quadro só tem um Início: colando onde já existe um, o Início copiado fica de fora e os blocos que saíam dele
+ *  (loose) ficam selecionados para você ligar no botão certo. */
+function noSecondStart(clip: Clip | null, nodes: BoardFlowNode[]): (Clip & { loose?: string[] }) | null {
+  const extra = clip?.nodes.find((n) => n.type === "start");
+  if (!clip || !extra || !nodes.some((n) => n.type === "start")) return clip;
+  const loose = clip.edges.filter((e) => e.source === extra.id).map((e) => e.target);
+  toast.info(loose.length
+    ? "Este quadro já tem um Início, então colei sem ele. Os blocos que saíam do Início estão selecionados: ligue-os no botão de onde devem sair."
+    : "Este quadro já tem um Início.");
+  return { nodes: clip.nodes.filter((n) => n !== extra), edges: clip.edges.filter((e) => e.source !== extra.id && e.target !== extra.id), loose };
+}
+
 type Opts = {
   nodes: BoardFlowNode[]; edges: Edge[]; setNodes: (f: (ns: BoardFlowNode[]) => BoardFlowNode[]) => void; setEdges: (f: (es: Edge[]) => Edge[]) => void;
-  items: ItemsApi; pasteItem: (to: string, item: BoardItem) => void | Promise<void>;
+  items: ItemsApi; pasteItems: (to: string, items: BoardItem[]) => void | Promise<void>;
   clone: (ids: string[]) => Promise<Map<string, string>>;
 };
 
-export function useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pasteItem, clone }: Opts) {
+export function useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pasteItems, clone }: Opts) {
   const copy = useCallback((ids?: string[]) => {
-    const pick = nodes.filter((n) => (ids ? ids.includes(n.id) : n.selected) && n.type !== "start");
+    // Bloco recolhido leva junto o que ele esconde. O Início só vai junto quando está recolhido (ao colar, vê se o quadro já tem um).
+    const chosen = nodes.filter((n) => (ids ? ids.includes(n.id) : n.selected) && (n.type !== "start" || n.data.collapsed)).map((n) => n.id);
+    const all = withCollapsed(chosen, nodes, edges);
+    const pick = nodes.filter((n) => all.includes(n.id));
     if (!pick.length) return;
     const set = new Set(pick.map((n) => n.id));
     const clip: Clip = { type: "blocks", nodes: pick.map((n) => ({ ...n, selected: false, data: { ...n.data, stats: undefined } })), edges: edges.filter((e) => set.has(e.source) && set.has(e.target)) };
@@ -34,7 +50,7 @@ export function useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pas
 
   /** Cola com as setas entre eles. at = posição do canto (botão direito); sem at, um pouco abaixo do original. */
   const paste = useCallback(async (at?: { x: number; y: number }) => {
-    const clip = read();
+    const clip = noSecondStart(read(), nodes);
     if (!clip?.nodes.length) return toast.info("Nada copiado ainda. Selecione blocos e aperte Ctrl+V.");
     // Os planos dos blocos colados viram cópias próprias: mexer na cópia não muda o original.
     const map = await clone(clip.nodes.flatMap((n) => offersIn(n.data))).catch((e: Error) => { toast.error(`Planos não copiados: ${e.message}`); return new Map<string, string>(); });
@@ -42,14 +58,14 @@ export function useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pas
     const nid = (old: string) => ids.get(old) ?? old;
     const minX = Math.min(...clip.nodes.map((n) => n.position.x)), minY = Math.min(...clip.nodes.map((n) => n.position.y));
     const dx = at ? at.x - minX : 60, dy = at ? at.y - minY : 60;
-    const fresh = clip.nodes.map((n) => ({ ...n, id: nid(n.id), position: { x: n.position.x + dx, y: n.position.y + dy }, selected: true, data: remapOffers(structuredClone(n.data), map) }));
+    const fresh = clip.nodes.map((n) => ({ ...n, id: nid(n.id), position: { x: n.position.x + dx, y: n.position.y + dy }, selected: !clip.loose || clip.loose.includes(n.id), data: remapOffers(structuredClone(n.data), map) }));
     const links = clip.edges.map((e) => {
       const h = e.sourceHandle ? map.get(e.sourceHandle) ?? e.sourceHandle : e.sourceHandle;
       return { ...e, id: `${nid(e.source)}-${h}-${nid(e.target)}`, source: nid(e.source), sourceHandle: h, target: nid(e.target), selected: false };
     });
     setNodes((ns) => [...ns.map((n) => ({ ...n, selected: false })), ...fresh]);
     setEdges((es) => [...es, ...links]);
-  }, [setNodes, setEdges, clone]);
+  }, [nodes, setNodes, setEdges, clone]);
 
   /** Ctrl+V: peça copiada vai para dentro do bloco escolhido; blocos copiados viram blocos novos. */
   const pasteAny = useCallback(() => {
@@ -57,8 +73,8 @@ export function useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pas
     if (clip?.type !== "item") return paste();
     const to = nodes.find((n) => n.selected)?.id ?? items.picked?.node;
     if (!to) return toast.info("Clique no bloco onde quer colar e aperte Ctrl+V.");
-    pasteItem(to, clip.item);
-  }, [nodes, items.picked, paste, pasteItem]);
+    void pasteItems(to, clipItems(clip));
+  }, [nodes, items.picked, paste, pasteItems]);
 
   /** Teclas de peça (Delete/Esc) — devolve true se tratou. */
   const pieceKey = useCallback((e: KeyboardEvent) => {

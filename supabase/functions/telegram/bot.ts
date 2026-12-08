@@ -2,6 +2,7 @@
 // /start → boas-vindas do fluxo + planos (+ prévia e packs); compra → order bump → PIX; "Já paguei" → consulta o gateway;
 // upsell/downsell → aceitar gera o PIX; bot vira admin num grupo/canal → cadastra; lead bloqueia o bot → marca.
 import { ensureCommands, onCommand } from "./commands.ts";
+import { onTestCommand } from "./testmode.ts";
 import { botToken, cached, colorOf, db, fill, later, loadBot, loadFlow, loadGateway, logMessage, paint, sameText, webhookSecret, type Bot, type Flow } from "./db.ts";
 import { confirmAndDeliver, type Payment } from "./deliver.ts";
 import { check } from "./gateways.ts";
@@ -393,8 +394,8 @@ export async function handleTelegram(req: Request, botId: string): Promise<Respo
     const m = u.message;
     if (m?.chat?.type === "private" && m.text?.startsWith("/start")) await onStart(bot, token, m);
     else if (m?.chat?.type === "private" && m.text?.startsWith("/")) {
-      // Menu de comandos (/suporte, /status…). Comando desconhecido vira mensagem normal.
-      const r = await onCommand(bot, token, m, await loadFlow(bot));
+      // Menu de comandos (/suporte, /status…; /proxima e /recomecar só na conta de teste). Comando desconhecido vira mensagem normal.
+      const r = (await onTestCommand(bot, token, m)) || await onCommand(bot, token, m, await loadFlow(bot));
       if (r === "start") await onStart(bot, token, m);
       await onOtherMessage(bot, m);
     }

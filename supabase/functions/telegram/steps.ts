@@ -86,7 +86,7 @@ async function sendUpsell(botId: string, flow: Flow | null, token: string, lead:
 
 /** Quem já comprou depois de entrar no fluxo não recebe mais downsell. */
 async function boughtSince(leadId: string, since: string) {
-  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId).eq("status", "pago").gte("created_at", since);
+  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId).in("status", ["pago", "teste"]).gte("created_at", since);
   return (count ?? 0) > 0;
 }
 async function hasPix(leadId: string) {

@@ -61,6 +61,8 @@ export type TgBoardData = {
   media_for?: Record<string, string[]>;
   /** Espera: recomeça a sequência (cancela as outras esperas agendadas desta pessoa neste quadro). */
   restart?: boolean;
+  /** Só no painel: o que vem depois deste bloco fica recolhido (tgBoardCollapse.ts). O robô ignora. */
+  collapsed?: boolean;
 };
 export interface TgBoardNode { id: string; type: TgBoardKind; position: { x: number; y: number }; data: TgBoardData; width?: number; height?: number }
 export interface TgBoardEdge { id: string; source: string; sourceHandle?: string | null; target: string }

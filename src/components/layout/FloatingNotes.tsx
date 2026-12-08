@@ -16,13 +16,15 @@ function NoteLine({ n }: { n: UserNote }) {
   const { update, remove } = useUserNotes();
   const [text, setText] = useState(n.body);
   const save = () => { const t = text.trim(); if (t && t !== n.body) update.mutate({ id: n.id, values: { body: t } }); else setText(n.body); };
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setText(n.body); };
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); } if (e.key === "Escape") setText(n.body); };
+  // Ref inline roda a cada render: a caixa cresce com o texto (field-sizing ainda não existe no Safari).
+  const grow = (el: HTMLTextAreaElement | null) => { if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; } };
   return (
     <li className="group flex items-start gap-2 rounded-md px-1 py-1 hover:bg-muted/60">
       <Checkbox className="mt-1.5" checked={n.done} onCheckedChange={(c) => update.mutate({ id: n.id, values: { done: Boolean(c) } })} aria-label={`Feito: ${n.body}`} />
       <div className="min-w-0 flex-1">
-        <input value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={onKey} aria-label="Editar nota"
-          className={cn("w-full bg-transparent text-sm outline-none", n.done && "text-muted-foreground line-through")} />
+        <textarea ref={grow} rows={1} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={onKey} aria-label="Editar nota"
+          className={cn("block w-full resize-none overflow-hidden break-words bg-transparent text-sm outline-none", n.done && "text-muted-foreground line-through")} />
         {n.page && <p className="text-[10px] text-muted-foreground">{pageName(n.page)}</p>}
       </div>
       <button type="button" onClick={() => remove.mutate([n.id])} aria-label={`Apagar nota ${n.body}`}

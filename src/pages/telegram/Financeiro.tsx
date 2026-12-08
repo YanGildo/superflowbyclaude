@@ -12,6 +12,7 @@ import type { PaymentEvent, TgPayment } from "@/integrations/supabase/types";
 const STATUS: Record<TgPayment["status"], { label: string; tone: "good" | "warn" | "bad" | "muted" }> = {
   gerado: { label: "Pendente", tone: "warn" }, pago: { label: "Pago", tone: "good" }, expirado: { label: "Expirado", tone: "muted" },
   cancelado: { label: "Cancelado", tone: "muted" }, reembolsado: { label: "Reembolsado", tone: "bad" }, falhou: { label: "Falhou", tone: "bad" },
+  teste: { label: "🧪 Teste", tone: "muted" },
 };
 const KIND: Record<string, string> = { inicial: "", renovacao: "Renovação", upsell: "Upsell", downsell: "Downsell", remarketing: "Remarketing" };
 const EVENT: Record<string, string> = {

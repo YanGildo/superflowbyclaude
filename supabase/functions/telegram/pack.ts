@@ -8,7 +8,7 @@ import type { Offer } from "./plans.ts";
 
 /** Ofertas que a pessoa já pagou (plano principal + extras de combo/bump). */
 export async function ownedOffers(leadId: string): Promise<Set<string>> {
-  const { data } = await db.from("payments").select("offer_id,extra_offer_ids").eq("lead_id", leadId).eq("status", "pago").limit(200);
+  const { data } = await db.from("payments").select("offer_id,extra_offer_ids").eq("lead_id", leadId).in("status", ["pago", "teste"]).limit(200);
   return new Set((data ?? []).flatMap((p: { offer_id: string | null; extra_offer_ids: string[] | null }) => [p.offer_id, ...(p.extra_offer_ids ?? [])]).filter(Boolean) as string[]);
 }
 

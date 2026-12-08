@@ -1,12 +1,13 @@
 import { CommandsPanel } from "./CommandsPanel";
-import { BoardFlowContext, BoardPreviewContext } from "@/lib/tgBoardFlow";
+import { BoardCollapseContext, BoardFlowContext, BoardPreviewContext, BoardRunContext } from "@/lib/tgBoardFlow";
+import { collapsedView } from "@/lib/tgBoardCollapse";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, MarkerType, SelectionMode, useReactFlow, type Edge, type NodeTypes } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useOffers } from "@/hooks/useTelegram";
+import { tgAdmin, useOffers } from "@/hooks/useTelegram";
 import { useFlowSteps } from "@/hooks/useTgPanel";
 import { useBoardStats, type TgBlockStats } from "@/hooks/useTgBoard";
-import type { TgFlow, TgFlowSettings } from "@/integrations/supabase/types";
+import type { TgFlow, TgFlowSettings, TgOffer } from "@/integrations/supabase/types";
 import { PALETTE, saleTemplate, type TgBoard, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { boardFromForm } from "@/lib/tgBoardImport";
 import { BoardItemsContext } from "@/lib/tgBoardItems";
@@ -17,6 +18,8 @@ import { BoardToolbar } from "./BoardToolbar";
 import { Inspector } from "./Inspector";
 import { useBoardModel } from "./useBoardModel";
 import { VersionsPanel } from "./VersionsPanel";
+import { PaletteItems } from "./PaletteItems";
+import type { BoardItem } from "@/lib/tgBoardItems";
 import { toast } from "sonner";
 
 const nodeTypes: NodeTypes = { start: BoardNode, message: BoardNode, plans: BoardNode, combo: BoardNode, downsell: BoardNode, bump: BoardNode, pix: BoardNode, upsell: BoardNode, delay: BoardNode };
@@ -24,7 +27,7 @@ const edgeOptions = { type: "smoothstep", markerEnd: { type: MarkerType.ArrowClo
 const DRAG = "application/superflow-tg-block";
 const EMPTY: TgBlockStats = { pessoas: 0, vistos: 0, toques: 0 };
 
-function Palette({ onAdd }: { onAdd: (k: TgBoardKind, data?: Partial<TgBoardData>) => void }) {
+function Palette({ onAdd, offers, onAddItem }: { onAdd: (k: TgBoardKind, data?: Partial<TgBoardData>) => void; offers: TgOffer[]; onAddItem: (item: BoardItem) => void }) {
   const groups = [...new Set(PALETTE.map((b) => b.group))];
   return (
     <aside className="w-52 shrink-0 space-y-4 overflow-y-auto border-r bg-card p-3" aria-label="Blocos">
@@ -41,6 +44,7 @@ function Palette({ onAdd }: { onAdd: (k: TgBoardKind, data?: Partial<TgBoardData
           ))}
         </div>
       ))}
+      <PaletteItems offers={offers} onAdd={onAddItem} />
     </aside>
   );
 }
@@ -125,7 +129,14 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
   const steps = (useFlowSteps().data ?? []).filter((s) => s.flow_id === flow.id);
   const wrapper = useRef<HTMLDivElement>(null);
   const stats = useBoardStats(flow.id, ui.days, ui.showStats).data;
-  const shown = useMemo(() => (ui.showStats ? model.nodes.map((n) => ({ ...n, data: { ...n.data, stats: stats?.[n.id] ?? EMPTY } })) : model.nodes), [model.nodes, stats, ui.showStats]);
+  const shown = useMemo(() => {
+    const fold = collapsedView(model.nodes, model.edges);
+    if (!ui.showStats && !fold.counts.size) return model.nodes;
+    return model.nodes.map((n) => ({
+      ...n, hidden: fold.hidden.has(n.id),
+      data: { ...n.data, ...(ui.showStats ? { stats: stats?.[n.id] ?? EMPTY } : {}), ...(n.data.collapsed ? { hiddenCount: fold.counts.get(n.id) ?? 0 } : {}) },
+    }));
+  }, [model.nodes, model.edges, stats, ui.showStats]);
   const a = useActions(ui, model, wrapper);
   const load = (b: TgBoard) => { model.apply(b); ui.setSel(null); setTimeout(() => fitView({ padding: 0.15 }), 60); };
   const template = () => {
@@ -140,6 +151,12 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
   const node = model.nodes.find((n) => n.id === ui.sel) ?? null;
   const menuNode = ui.menu?.kind === "node" ? model.nodes.find((n) => n.id === ui.menu?.id) : undefined;
   const at = (e: { clientX: number; clientY: number }) => ({ x: e.clientX, y: e.clientY });
+  const runBlock = (id: string) => {
+    const unsaved = model.status !== "salvo";
+    tgAdmin<{ enviados: number }>({ action: "run_block", flow_id: flow.id, node_id: id })
+      .then((r) => toast.success(`Enviado para ${r.enviados} conta(s) de teste.${unsaved ? " O quadro tem mudanças não salvas: foi a versão salva." : ""}`))
+      .catch((e: Error) => toast.error(e.message));
+  };
   const confirmDelete = (ids: string[]) => { model.removeNodes(ids); if (ui.sel && ids.includes(ui.sel)) ui.setSel(null); ui.setAsk(null); };
 
   return (
@@ -147,13 +164,16 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
       <InlineEditContext.Provider value={{ editing: ui.editing, setEditing: ui.setEditing }}>
       <BoardFlowContext.Provider value={flow.settings ?? {}}>
       <BoardPreviewContext.Provider value={(id) => { ui.setSel(id); ui.setPreview(true); }}>
+      <BoardRunContext.Provider value={runBlock}>
+      <BoardCollapseContext.Provider value={(id, c) => model.patchNode(id, { collapsed: c })}>
       <BoardItemsContext.Provider value={model.items}>
         <div className="flex h-full flex-col">
           <BoardToolbar flow={flow} onOrganize={a.organize} status={model.status} setEngine={model.setEngine} onSave={() => void model.save()} onVersions={() => { ui.setSel(null); setVersions((v) => (v === "versoes" ? null : "versoes")); }} onMenu={() => { ui.setSel(null); setVersions((v) => (v === "menu" ? null : "menu")); }} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
             onImport={() => load(boardFromForm((flow.settings ?? {}) as TgFlowSettings, offers, steps))}
             statsUi={{ on: ui.showStats, setOn: ui.setShowStats, days: ui.days, setDays: ui.setDays, stats }} />
           <div className="flex min-h-0 flex-1">
-            <Palette onAdd={(k, d) => a.add(k, undefined, d)} />
+            <Palette onAdd={(k, d) => a.add(k, undefined, d)} offers={offers}
+              onAddItem={(item) => (ui.sel ? model.items.add(ui.sel, item) : toast.info("Arraste para dentro de um bloco, ou escolha o bloco antes de clicar."))} />
             <div ref={wrapper} className="relative min-w-0 flex-1" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
               {ui.ask && <ConfirmDelete count={ui.ask.length} onYes={() => confirmDelete(ui.ask ?? [])} onNo={() => ui.setAsk(null)} />}
               <ReactFlow<BoardFlowNode, Edge> nodes={shown} edges={shownEdges} elevateEdgesOnSelect nodeTypes={nodeTypes} defaultEdgeOptions={edgeOptions} colorMode={ui.theme === "escuro" ? "dark" : "light"}
@@ -174,6 +194,8 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
         </div>
         {ui.menu && <BoardMenu menu={ui.menu} close={() => ui.setMenu(null)} a={a} node={menuNode ? { type: menuNode.type as TgBoardKind, data: menuNode.data } : undefined} />}
       </BoardItemsContext.Provider>
+      </BoardCollapseContext.Provider>
+      </BoardRunContext.Provider>
       </BoardPreviewContext.Provider>
       </BoardFlowContext.Provider>
       </InlineEditContext.Provider>

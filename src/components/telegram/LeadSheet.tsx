@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Send } from "lucide-react";
+import { FlaskConical, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import type { TgLead } from "@/integrations/supabase/types";
@@ -49,6 +50,27 @@ function Chat({ lead }: { lead: TgLead }) {
   );
 }
 
+/** Conta de teste: o dono navega pelo funil com PIX falso, entregáveis liberados e sem contar nas métricas. */
+function TestToggle({ lead }: { lead: TgLead }) {
+  const [on, setOn] = useState(!!lead.is_test);
+  const [busy, setBusy] = useState(false);
+  const qc = useQueryClient();
+  const set = async (v: boolean) => {
+    setBusy(true);
+    try { await tgAdmin({ action: "set_test_lead", lead_id: lead.id, on: v }); setOn(v); await qc.invalidateQueries({ queryKey: ["crm"] }); toast.success(v ? "Conta de teste ligada." : "Conta de teste desligada."); }
+    catch (err) { toast.error((err as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <label className="flex items-start gap-3 rounded-lg border p-3">
+      <Switch checked={on} disabled={busy} onCheckedChange={(v) => void set(v)} aria-label="Conta de teste" className="mt-0.5" />
+      <span className="text-sm">
+        <span className="flex items-center gap-1.5 font-medium"><FlaskConical className="size-4" />Conta de teste (a sua)</span>
+        <span className="block text-xs text-muted-foreground">PIX de mentira (aprova no “Verificar status”), entrega liberada todas as vezes, nada conta nas vendas. No ☰ do robô aparecem /proxima (pula a espera) e /recomecar (zera o teste). O ▶ dos blocos no Quadro manda para esta conta.</span>
+      </span>
+    </label>
+  );
+}
+
 /** Ficha do lead: compras, acessos e conversa com o robô. */
 export function LeadSheet({ lead, onClose }: { lead: TgLead | null; onClose: () => void }) {
   const h = useLeadHistory(lead?.id ?? null).data;
@@ -64,13 +86,14 @@ export function LeadSheet({ lead, onClose }: { lead: TgLead | null; onClose: () 
               </SheetDescription>
             </SheetHeader>
             <div className="mt-4 space-y-5">
+              <TestToggle key={lead.id} lead={lead} />
               <section aria-label="Compras">
                 <h3 className="mb-2 text-sm font-medium">Compras</h3>
                 {!h?.payments.length ? <p className="text-sm text-muted-foreground">Nenhum PIX gerado.</p> : (
                   <ul className="space-y-1 text-sm">{h.payments.map((p) => (
                     <li key={p.id} className="flex items-center gap-2"><span className="w-24 text-xs text-muted-foreground">{when(p.created_at)}</span>
                       <span className="flex-1 truncate">{p.offers?.name ?? "—"}</span><span>{brl(p.amount)}</span>
-                      <Pill tone={p.status === "pago" ? "good" : p.status === "gerado" ? "warn" : "muted"}>{p.status === "gerado" ? "pendente" : p.status}</Pill></li>
+                      <Pill tone={p.status === "pago" ? "good" : p.status === "gerado" ? "warn" : "muted"}>{p.status === "gerado" ? "pendente" : p.status === "teste" ? "🧪 teste" : p.status}</Pill></li>
                   ))}</ul>
                 )}
               </section>

@@ -196,6 +196,209 @@ async function onCommand(bot, token2, msg, flow) {
   return true;
 }
 
+// supabase/functions/telegram/plans.ts
+var COLS = "id,name,description,price,access_days,gateway_id,business_id,role,delivery";
+async function offersOf(bot, roles = ["plano"]) {
+  return await cached(`offers:${bot.default_flow_id ?? bot.id}:${roles.join(",")}`, 15e3, async () => {
+    let q = db.from("offers").select(COLS).eq("active", true).in("role", roles);
+    q = bot.default_flow_id ? q.eq("flow_id", bot.default_flow_id) : q.eq("bot_id", bot.id);
+    const { data } = await q.order("position").order("price");
+    return data ?? [];
+  });
+}
+async function offerById(id) {
+  if (!id) return null;
+  const { data } = await db.from("offers").select(COLS).eq("id", id).maybeSingle();
+  return data ?? null;
+}
+var period = (d) => d == null ? "vital\xEDcio" : d === 1 ? "1 dia" : `${d} dias`;
+var discounted = (price, pct) => pct > 0 ? Math.max(0.01, Math.round(price * (100 - pct)) / 100) : Number(price);
+var clampPct = (n) => Math.min(90, Math.max(0, Number(n ?? 0) || 0));
+async function sendPlans(bot, flow, token2, chatId, intro, opts = {}) {
+  const offers = opts.offers ?? await offersOf(bot);
+  if (!offers.length) {
+    const r2 = await tg(token2, "sendMessage", { chat_id: chatId, text: `${intro}
+
+(Nenhum plano dispon\xEDvel no momento.)`, parse_mode: "HTML" });
+    opts.sent?.(r2.message_id);
+    return intro;
+  }
+  const pct = clampPct(opts.pct);
+  const cb = opts.cb ?? ((_i, o) => `buy:${o.id}`);
+  const lines = offers.map((o) => {
+    const now = discounted(o.price, pct);
+    const was = pct ? `<s>${brl(o.price)}</s> ` : "";
+    return `\u2022 <b>${esc(o.name)}</b> \u2014 ${was}${brl(now)} (${period(o.access_days)})${o.description ? `
+  ${esc(o.description)}` : ""}`;
+  });
+  const list = opts.list ?? flow?.settings.list_plans === true;
+  const text = list ? `${intro}
+
+${lines.join("\n")}` : intro;
+  const r = await tg(token2, "sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: [
+      ...offers.map((o, i) => [paint({ text: `${o.name} \xB7 ${brl(discounted(o.price, pct))}`, callback_data: cb(i, o) }, flow?.settings.button_colors?.plan?.[o.id] ?? colorOf(flow, "plans"))]),
+      ...opts.extra ?? []
+    ] }
+  });
+  opts.sent?.(r.message_id);
+  return text;
+}
+
+// supabase/functions/telegram/steps.ts
+async function stepsOf(flowId, kind2) {
+  if (!flowId) return [];
+  return await cached(`steps:${flowId}:${kind2}`, 15e3, async () => {
+    const { data } = await db.from("flow_steps").select("*").eq("flow_id", flowId).eq("kind", kind2).eq("enabled", true).order("position").order("created_at");
+    return data ?? [];
+  });
+}
+async function stepById(id) {
+  const { data } = await db.from("flow_steps").select("*").eq("id", id).maybeSingle();
+  return data ?? null;
+}
+var later2 = (min) => new Date(Date.now() + min * 6e4).toISOString();
+async function enqueue(rows) {
+  for (const r of rows) await db.from("step_sends").insert(r);
+}
+async function scheduleDownsells(bot, leadId) {
+  const steps = (await stepsOf(bot.default_flow_id, "downsell")).filter((s) => !s.options.pix_seq);
+  await enqueue(steps.map((s) => ({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, due_at: later2(s.delay_min) })));
+}
+async function scheduleUpsell(p, afterStep) {
+  if (!p.bot_id || !p.lead_id || !["inicial", "downsell", "upsell"].includes(p.kind ?? "inicial")) return;
+  const bot = await loadBot(p.bot_id);
+  const steps = await stepsOf(bot?.default_flow_id, "upsell");
+  const ref = afterStep ?? (p.kind === "upsell" ? p.step_id : null);
+  const idx = ref ? steps.findIndex((s) => s.id === ref) + 1 : 0;
+  const next = steps[idx];
+  if (!next || ref && idx === 0) return;
+  await enqueue([{ workspace_id: p.workspace_id, step_id: next.id, lead_id: p.lead_id, bot_id: p.bot_id, payment_id: p.id || null, due_at: later2(next.delay_min) }]);
+}
+async function leadOf(id) {
+  const { data } = await db.from("bot_leads").select("id,workspace_id,first_name,chat_id,is_blocked,total_spent").eq("id", id).maybeSingle();
+  return data;
+}
+async function deleteLater(botId, chatId, ids, s) {
+  const h = Math.min(47.9, Math.max(0, Number(s.options?.delete_hours ?? 0)));
+  if (h > 0 && ids.length) await db.from("tg_scheduled_deletes").insert({ bot_id: botId, chat_id: chatId, message_ids: ids, due_at: new Date(Date.now() + h * 36e5).toISOString() });
+}
+async function sendDownsell(bot, flow, token2, lead, s) {
+  const ids = [];
+  if (s.media?.length) ids.push(...await sendMedia(token2, lead.chat_id, s.media).catch((e) => {
+    console.error("m\xEDdia", e.message);
+    return [];
+  }));
+  const intro = fill(s.message || "Ainda d\xE1 tempo! Liberei um desconto especial para voc\xEA:", { nome: esc(lead.first_name ?? "") });
+  const text = await sendPlans(bot, flow, token2, lead.chat_id, intro, { pct: clampPct(s.discount), cb: (i) => `dwn:${s.id}:${i}`, sent: (id) => ids.push(id) });
+  await deleteLater(bot.id, lead.chat_id, ids, s);
+  return text;
+}
+async function sendUpsell(botId, flow, token2, lead, s) {
+  const offer = await offerById(s.offer_id);
+  if (!offer) return null;
+  const ids = [];
+  if (s.media?.length) ids.push(...await sendMedia(token2, lead.chat_id, s.media).catch((e) => {
+    console.error("m\xEDdia", e.message);
+    return [];
+  }));
+  const price = discounted(offer.price, clampPct(s.discount));
+  const text = fill(s.message || "Quer turbinar seu acesso? <b>{produto}</b> por apenas {valor}:", { nome: esc(lead.first_name ?? ""), produto: esc(offer.name), valor: brl(price) });
+  const kb = [[paint({ text: s.options.accept_text || `\u2705 Quero (${brl(price)})`, callback_data: `up:${s.id}:y` }, flow ? colorOf(flow, "accept") : null)]];
+  if (!s.options.hide_decline) kb.push([paint({ text: s.options.decline_text || "N\xE3o, obrigado", callback_data: `up:${s.id}:n` }, flow ? colorOf(flow, "decline") : null)]);
+  const r = await tg(token2, "sendMessage", { chat_id: lead.chat_id, text, parse_mode: "HTML", reply_markup: { inline_keyboard: kb } });
+  await deleteLater(botId, lead.chat_id, [...ids, r.message_id], s);
+  return text;
+}
+async function boughtSince(leadId, since2) {
+  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId).in("status", ["pago", "teste"]).gte("created_at", since2);
+  return (count ?? 0) > 0;
+}
+async function hasPix(leadId) {
+  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId);
+  return (count ?? 0) > 0;
+}
+async function runQueue() {
+  const { data: due } = await db.from("step_sends").select("id").eq("status", "agendado").lte("due_at", (/* @__PURE__ */ new Date()).toISOString()).order("due_at").limit(100);
+  if (!due?.length) return 0;
+  const { data } = await db.from("step_sends").update({ status: "enviando" }).in("id", due.map((d) => d.id)).eq("status", "agendado").select("*");
+  let sent = 0;
+  for (const row of data ?? []) {
+    let status = "enviado";
+    try {
+      const [s, lead, bot] = await Promise.all([stepById(row.step_id), leadOf(row.lead_id), loadBot(row.bot_id)]);
+      const flow = bot ? await loadFlow(bot) : null;
+      if (!s || !lead || !bot || lead.is_blocked || flow?.settings?.engine === "quadro") status = "pulado";
+      else if (s.kind === "downsell" && (await boughtSince(lead.id, row.created_at) || s.options.only_pix && !await hasPix(lead.id))) status = "pulado";
+      else {
+        const token2 = await botToken(bot);
+        const text = s.kind === "downsell" ? await sendDownsell(bot, flow, token2, lead, s) : await sendUpsell(bot.id, flow, token2, lead, s);
+        if (text) {
+          await logMessage(lead.workspace_id, lead.id, "out", text, s.kind);
+          sent++;
+        } else status = "pulado";
+      }
+    } catch (e) {
+      status = "erro";
+      console.error("fila", e.message);
+      if (/blocked|deactivated/i.test(e.message)) await db.from("bot_leads").update({ is_blocked: true }).eq("id", row.lead_id);
+    }
+    await db.from("step_sends").update({ status, sent_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", row.id);
+  }
+  return sent;
+}
+async function markAnswer(stepId, leadId, status) {
+  const { data } = await db.from("step_sends").select("id,payment_id").eq("step_id", stepId).eq("lead_id", leadId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (data) await db.from("step_sends").update({ status }).eq("id", data.id);
+  return data;
+}
+async function bumpOf(flowId, stage = "inicial") {
+  const all = (await stepsOf(flowId, "bump")).filter((x) => x.offer_id);
+  const stageOf = (x) => x.options?.stage || "inicial";
+  const s = all.find((x) => stageOf(x) === stage) ?? (stage !== "inicial" ? all.find((x) => stageOf(x) === "inicial" && x.options?.all_stages) : void 0);
+  if (!s) return null;
+  const offer = await offerById(s.offer_id);
+  return offer ? { step: s, offer } : null;
+}
+async function runPreview(bot, flow, token2, chatId, leadId, firstName, s) {
+  const { error } = await db.from("step_sends").insert({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, status: "enviado", sent_at: (/* @__PURE__ */ new Date()).toISOString() });
+  if (error) return "Voc\xEA j\xE1 viu a pr\xE9via \u{1F609}";
+  const ids = [];
+  for (const m of (s.media ?? []).slice(0, 4)) {
+    const method = m.type === "video" ? "sendVideo" : m.type === "audio" ? "sendAudio" : "sendPhoto";
+    const field = m.type === "video" ? "video" : m.type === "audio" ? "audio" : "photo";
+    const r = await tg(token2, method, { chat_id: chatId, [field]: m.url, protect_content: true }).catch(() => null);
+    if (r) ids.push(r.message_id);
+  }
+  const secs = Math.min(60, Math.max(3, Number(s.options.seconds ?? 15)));
+  const finish2 = (async () => {
+    await new Promise((r) => setTimeout(r, secs * 1e3));
+    for (const id of ids) await tg(token2, "deleteMessage", { chat_id: chatId, message_id: id }).catch(() => {
+    });
+    const intro = fill(s.message || "A pr\xE9via acabou \u{1F440} Quer ver tudo? Escolha seu plano:", { nome: esc(firstName) });
+    const text = await sendPlans(bot, flow, token2, chatId, intro);
+    await logMessage(bot.workspace_id, leadId, "out", text, "previa");
+  })();
+  const rt = globalThis.EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(finish2);
+  else await finish2;
+  return `A pr\xE9via some em ${secs} segundos`;
+}
+async function schedulePixSeq(bot, leadId) {
+  const all = await stepsOf(bot.default_flow_id, "downsell");
+  const seq = all.filter((s) => s.options.pix_seq);
+  if (!seq.length) return;
+  const ids = seq.map((s) => s.id);
+  const { count } = await db.from("step_sends").select("id", { count: "exact", head: true }).eq("lead_id", leadId).in("step_id", ids).eq("status", "agendado");
+  if ((count ?? 0) > 0) return;
+  const general = all.filter((s) => !s.options.pix_seq).map((s) => s.id);
+  if (general.length) await db.from("step_sends").update({ status: "pulado" }).eq("lead_id", leadId).in("step_id", general).eq("status", "agendado");
+  await enqueue(seq.map((s) => ({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, due_at: later2(s.delay_min) })));
+}
+
 // supabase/functions/telegram/nxgate.ts
 var base = (c) => c.sandbox ? "https://sandbox.nxgate.com.br" : "https://api.nxgate.com.br";
 async function post(c, path, body, headers = {}) {
@@ -496,651 +699,6 @@ async function verifySignature(provider, secret, req, raw) {
   return await validSignature(secret, req.headers.get("x-nxgate-timestamp"), req.headers.get("x-nxgate-signature"), raw);
 }
 
-// supabase/functions/telegram/webhooks.ts
-var MAX_TRIES = 4;
-var MAX_FAILS = 5;
-async function sign(secret, ts, body) {
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${ts}.${body}`)));
-  return [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-async function deliver(hook, event, payload) {
-  const body = JSON.stringify(payload);
-  const ts = String(Math.floor(Date.now() / 1e3));
-  try {
-    const r = await fetch(hook.url, {
-      method: "POST",
-      signal: AbortSignal.timeout(8e3),
-      headers: { "Content-Type": "application/json", "User-Agent": "Superflow-Webhooks/1", "X-Superflow-Event": event, "X-Superflow-Timestamp": ts, "X-Superflow-Signature": `sha256=${await sign(hook.signing_secret, ts, body)}` },
-      body
-    });
-    return { ok: r.ok, code: r.status, text: (await r.text().catch(() => "")).slice(0, 500) };
-  } catch (e) {
-    return { ok: false, code: 0, text: e.message.slice(0, 500) };
-  }
-}
-async function after(hook, ok2, code) {
-  const fails = ok2 ? 0 : (hook.fail_count ?? 0) + 1;
-  await db.from("outgoing_webhooks").update({ fail_count: fails, last_status: code, last_at: (/* @__PURE__ */ new Date()).toISOString(), ...fails >= MAX_FAILS ? { active: false } : {} }).eq("id", hook.id);
-  hook.fail_count = fails;
-}
-async function runWebhooks() {
-  const { data: due } = await db.from("webhook_deliveries").select("id").eq("status", "pendente").lte("next_at", (/* @__PURE__ */ new Date()).toISOString()).order("next_at").limit(60);
-  if (!due?.length) return 0;
-  const { data: rows } = await db.from("webhook_deliveries").update({ status: "enviando" }).in("id", due.map((d) => d.id)).eq("status", "pendente").select("*");
-  const hooks = /* @__PURE__ */ new Map();
-  let sent = 0;
-  for (const d of rows ?? []) {
-    if (!hooks.has(d.webhook_id)) {
-      const { data } = await db.from("outgoing_webhooks").select("*").eq("id", d.webhook_id).maybeSingle();
-      hooks.set(d.webhook_id, data);
-    }
-    const hook = hooks.get(d.webhook_id);
-    if (!hook?.active) {
-      await db.from("webhook_deliveries").update({ status: "falhou", response_body: "webhook desligado" }).eq("id", d.id);
-      continue;
-    }
-    const r = await deliver(hook, d.event, d.payload);
-    const attempts = d.attempts + 1;
-    const retry = !r.ok && attempts < MAX_TRIES;
-    await db.from("webhook_deliveries").update({
-      status: r.ok ? "ok" : retry ? "pendente" : "falhou",
-      attempts,
-      response_code: r.code,
-      response_body: r.text,
-      ...retry ? { next_at: new Date(Date.now() + 2 ** (attempts - 1) * 6e4).toISOString() } : {}
-    }).eq("id", d.id);
-    await after(hook, r.ok, r.code);
-    if (r.ok) sent++;
-  }
-  return sent;
-}
-async function testWebhook(id) {
-  const { data: hook } = await db.from("outgoing_webhooks").select("*").eq("id", id).maybeSingle();
-  if (!hook) throw new Error("Webhook n\xE3o encontrado.");
-  const payload = { event: "teste", created_at: (/* @__PURE__ */ new Date()).toISOString(), data: { mensagem: "Aviso de teste do Superflow" } };
-  const r = await deliver(hook, "teste", payload);
-  await db.from("webhook_deliveries").insert({ workspace_id: hook.workspace_id, webhook_id: hook.id, event: "teste", payload, status: r.ok ? "ok" : "falhou", attempts: 1, response_code: r.code, response_body: r.text });
-  await after(hook, r.ok, r.code);
-  return { ok: r.ok, message: r.ok ? `Recebido (HTTP ${r.code}).` : r.code ? `O endere\xE7o respondeu HTTP ${r.code}.` : `N\xE3o consegui chegar no endere\xE7o: ${r.text}` };
-}
-
-// supabase/functions/telegram/cache.ts
-var MAX = 50 * 1024 * 1024;
-var PHOTO_MAX = 10 * 1024 * 1024;
-async function flowMedia(flowId) {
-  const { data: f } = await db.from("bot_flows").select("settings").eq("id", flowId).maybeSingle();
-  const s = f?.settings ?? {};
-  const lists = [s.welcome_media, s.pix_media, s.renew_media, s.default_delivery?.media, s.intl?.media, ...(s.board?.nodes ?? []).map((n) => n?.data?.media)];
-  const { data: steps } = await db.from("flow_steps").select("media").eq("flow_id", flowId);
-  const { data: offers } = await db.from("offers").select("delivery").eq("flow_id", flowId);
-  lists.push(...(steps ?? []).map((x) => x.media), ...(offers ?? []).map((o) => o.delivery?.media));
-  const all = lists.flat().filter((m) => m?.url && /^https:\/\//.test(m.url));
-  return [...new Map(all.map((m) => [m.url, m])).values()];
-}
-async function chatFor(bot, groupId) {
-  const { data: g } = await db.from("vip_groups").select("chat_id").eq("id", groupId).maybeSingle();
-  if (!g) return null;
-  const { data: mine } = await db.from("vip_groups").select("chat_id,can_post,bot_is_admin,kind").eq("bot_id", bot.id).eq("chat_id", g.chat_id).maybeSingle();
-  const ok2 = mine && (mine.can_post || mine.kind === "grupo" && mine.bot_is_admin);
-  return ok2 ? Number(g.chat_id) : null;
-}
-var nameOf = (url) => {
-  try {
-    return decodeURIComponent(new URL(url).pathname.split("/").pop() || "midia");
-  } catch {
-    return "midia";
-  }
-};
-async function upload(token2, chatId, m) {
-  const r = await fetch(m.url);
-  if (!r.ok) throw new Error(`n\xE3o consegui baixar (${r.status})`);
-  const blob = await r.blob();
-  if (blob.size > MAX) throw new Error("acima de 50 MB");
-  if (m.type === "photo" && blob.size > PHOTO_MAX) throw new Error("foto acima de 10 MB");
-  const field = m.type === "video" ? "video" : m.type === "audio" ? "audio" : "photo";
-  const form = new FormData();
-  form.append("chat_id", String(chatId));
-  form.append("caption", `CDN: ${nameOf(m.url)}`.slice(0, 1024));
-  form.append("disable_notification", "true");
-  form.append(field, blob, nameOf(m.url));
-  const res = await fetch(`https://api.telegram.org/bot${token2}/send${field[0].toUpperCase()}${field.slice(1)}`, { method: "POST", body: form });
-  const b = await res.json().catch(() => ({}));
-  if (!b?.ok) throw new Error(b?.description ?? `Telegram recusou (${res.status})`);
-  return fileIdOf(b.result, field);
-}
-async function cacheFlow(flowId, budget = 4, force = false) {
-  const out = { enviadas: 0, ja_estavam: 0, falhas: [], sem_permissao: [], total: 0, faltam: 0, robos: 0 };
-  const { data: f } = await db.from("bot_flows").select("settings").eq("id", flowId).maybeSingle();
-  const groupId = f?.settings?.notify_group_id;
-  if (!groupId) return out;
-  const media = await flowMedia(flowId);
-  out.total = media.length;
-  const { data: bots } = await db.from("bots").select("*").eq("default_flow_id", flowId).not("token_secret_id", "is", null);
-  for (const bot of bots ?? []) {
-    const chat = await chatFor(bot, groupId);
-    if (!chat) {
-      out.sem_permissao.push(bot.username ? `@${bot.username}` : bot.name);
-      continue;
-    }
-    const token2 = await botToken(bot);
-    const key = token2.split(":")[0];
-    const have = await cachedIds(key, media.map((m) => m.url));
-    out.robos++;
-    for (const m of media) {
-      if (have.has(m.url)) {
-        out.ja_estavam++;
-        continue;
-      }
-      if (out.enviadas >= budget) {
-        out.faltam++;
-        continue;
-      }
-      if (!force) {
-        const { data: ok2 } = await db.rpc("rate_ok", { _key: `cache:${key}:${m.url}`.slice(0, 200), _max: 1, _secs: 21600 });
-        if (ok2 === false) {
-          out.faltam++;
-          continue;
-        }
-      }
-      try {
-        await remember(key, m.url, await upload(token2, chat, m));
-        out.enviadas++;
-      } catch (e) {
-        out.faltam++;
-        out.falhas.push(`${nameOf(m.url)}: ${e.message}`);
-      }
-    }
-  }
-  return out;
-}
-async function runMediaCache() {
-  const { data: flows } = await db.from("bot_flows").select("id,settings").not("settings->>notify_group_id", "is", null).limit(50);
-  let budget = 4, sent = 0;
-  for (const f of flows ?? []) {
-    if (budget <= 0) break;
-    const r = await cacheFlow(f.id, budget).catch(() => null);
-    if (r) {
-      sent += r.enviadas;
-      budget -= r.enviadas;
-    }
-  }
-  return sent;
-}
-
-// supabase/functions/telegram/admin.ts
-var UPDATES = ["message", "callback_query", "my_chat_member", "chat_member"];
-async function canManage(auth2, ws) {
-  const { data, error } = await asUser(auth2).rpc("is_manager", { _ws: ws });
-  if (error || data !== true) throw new Error("S\xF3 quem administra o espa\xE7o pode fazer isso.");
-}
-async function setWebhook(bot, token2) {
-  await tg(token2, "setWebhook", {
-    url: `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`,
-    secret_token: await webhookSecret(bot.id),
-    allowed_updates: UPDATES,
-    drop_pending_updates: true
-  });
-  await db.from("bots").update({ webhook_set_at: (/* @__PURE__ */ new Date()).toISOString(), status: "ativo", last_error: null }).eq("id", bot.id);
-}
-var TOKEN_RE = /^\d+:[\w-]{20,}$/;
-async function notTaken(me, ws, selfId) {
-  let q = db.from("bots").select("id,name,workspace_id").eq("telegram_bot_id", me.id);
-  if (selfId) q = q.neq("id", selfId);
-  const { data: other } = await q.limit(1).maybeSingle();
-  if (!other) return;
-  if (other.workspace_id === ws) throw new Error(`Esse token \xE9 do @${me.username}, que j\xE1 est\xE1 cadastrado aqui como "${other.name}". Para vender com ele, abra esse rob\xF4 em Meus rob\xF4s \u203A Editar \u203A "Vender pelo Superflow". Para um rob\xF4 novo, crie outro bot no @BotFather.`);
-  throw new Error(`O @${me.username} j\xE1 est\xE1 ligado a outro espa\xE7o do Superflow. Use um bot novo do @BotFather.`);
-}
-async function createBot(auth2, b) {
-  const token2 = String(b.token ?? "").trim();
-  if (!TOKEN_RE.test(token2)) throw new Error("Esse n\xE3o parece um token do BotFather (formato 123456:ABC...).");
-  const me = await tg(token2, "getMe").catch(() => {
-    throw new Error("O Telegram recusou esse token. Copie de novo do @BotFather.");
-  });
-  await notTaken(me, b.workspace_id, null);
-  const { data: row, error } = await asUser(auth2).from("bots").insert({
-    workspace_id: b.workspace_id,
-    business_id: b.business_id ?? null,
-    name: String(b.name ?? "").trim() || me.first_name || me.username,
-    default_flow_id: b.default_flow_id || null,
-    gateway_id: b.gateway_id || null,
-    mode: "registro"
-  }).select("*").single();
-  if (error) throw new Error(error.message);
-  try {
-    await saveBotToken(auth2, { bot_id: row.id, token: token2 });
-  } catch (e) {
-    await db.from("bots").delete().eq("id", row.id);
-    throw e;
-  }
-  const fresh = b.mode === "ativo" ? await loadBot(row.id) : null;
-  if (fresh) await setMode(fresh, "ativo");
-  return { id: row.id, username: me.username, mode: b.mode === "ativo" ? "ativo" : "registro" };
-}
-async function saveBotToken(auth2, b) {
-  const bot = await loadBot(b.bot_id);
-  if (!bot) throw new Error("Rob\xF4 n\xE3o encontrado.");
-  const token2 = String(b.token ?? "").trim();
-  if (!TOKEN_RE.test(token2)) throw new Error("Esse n\xE3o parece um token do BotFather (formato 123456:ABC...).");
-  const me = await tg(token2, "getMe").catch(() => {
-    throw new Error("O Telegram recusou esse token. Copie de novo do @BotFather.");
-  });
-  await notTaken(me, bot.workspace_id, bot.id);
-  const { error } = await asUser(auth2).rpc("tg_store_secret", { _kind: "bot_token", _id: bot.id, _value: token2 });
-  if (error) throw new Error(error.message);
-  const { error: upErr } = await db.from("bots").update({ username: me.username, telegram_bot_id: me.id, name: bot.name || me.first_name }).eq("id", bot.id);
-  if (upErr) throw new Error(upErr.message);
-  if (bot.mode === "ativo") await setWebhook({ ...bot }, token2);
-  return { username: me.username, mode: bot.mode ?? "registro" };
-}
-var ourUrl = (bot) => `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`;
-var hostOf = (url) => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return null;
-  }
-};
-async function setMode(bot, mode) {
-  if (mode !== "ativo" && mode !== "registro") throw new Error("Modo inv\xE1lido.");
-  await db.from("bots").update({ mode }).eq("id", bot.id);
-  const token2 = bot.token_secret_id ? await botToken(bot) : null;
-  if (!token2) return { mode };
-  if (mode === "ativo") {
-    await setWebhook(bot, token2);
-    return { mode };
-  }
-  const info = await tg(token2, "getWebhookInfo");
-  if (info.url === ourUrl(bot)) await tg(token2, "deleteWebhook", { drop_pending_updates: false });
-  await db.from("bots").update({ webhook_set_at: null, status: "inativo" }).eq("id", bot.id);
-  return { mode, released: info.url === ourUrl(bot) };
-}
-async function deleteBot(bot) {
-  if (bot.token_secret_id) await setMode(bot, "registro").catch((e) => console.error("remover rob\xF4", e.message));
-  await db.from("bot_flows").update({ bot_id: null }).eq("bot_id", bot.id);
-  const { error } = await db.from("bots").delete().eq("id", bot.id);
-  if (error) throw new Error(error.message);
-  return { ok: true };
-}
-async function botStatus(bot) {
-  const token2 = await botToken(bot);
-  const info = await tg(token2, "getWebhookInfo");
-  const connected = info.url === ourUrl(bot);
-  return {
-    connected,
-    pending: info.pending_update_count ?? 0,
-    mode: bot.mode ?? "registro",
-    // Onde o robô está ligado hoje (só o endereço do site, sem o resto do link).
-    elsewhere: !connected && info.url ? hostOf(info.url) : null,
-    last_error: info.last_error_message ?? null,
-    last_error_at: info.last_error_date ? new Date(info.last_error_date * 1e3).toISOString() : null
-  };
-}
-async function refreshGroups(bot) {
-  const token2 = await botToken(bot);
-  const { data: groups } = await db.from("vip_groups").select("id,chat_id").eq("bot_id", bot.id);
-  let ok2 = 0;
-  for (const g of groups ?? []) {
-    try {
-      const m = await tg(token2, "getChatMember", { chat_id: g.chat_id, user_id: bot.telegram_bot_id });
-      const admin = m.status === "administrator";
-      const { data: chat } = await db.from("vip_groups").select("kind").eq("id", g.id).maybeSingle();
-      await db.from("vip_groups").update({
-        bot_is_admin: admin,
-        can_invite: admin && !!m.can_invite_users,
-        can_ban: admin && !!m.can_restrict_members,
-        can_post: admin && (chat?.kind !== "canal" || !!m.can_post_messages),
-        updated_at: (/* @__PURE__ */ new Date()).toISOString()
-      }).eq("id", g.id);
-      if (admin) ok2++;
-    } catch {
-      await db.from("vip_groups").update({ bot_is_admin: false, can_invite: false, can_ban: false, can_post: false }).eq("id", g.id);
-    }
-  }
-  return { total: groups?.length ?? 0, admin: ok2 };
-}
-async function saveGatewayKeys(auth2, b) {
-  const gw = await loadGateway(b.gateway_id);
-  if (!gw) throw new Error("Gateway n\xE3o encontrado.");
-  const user = asUser(auth2);
-  const key = gw.provider === "syncpay" ? b.client_id || b.client_secret ? JSON.stringify({ client_id: String(b.client_id ?? "").trim(), client_secret: String(b.client_secret ?? "").trim() }) : null : b.api_key;
-  if (gw.provider === "syncpay" && key && (!b.client_id?.trim() || !b.client_secret?.trim())) throw new Error("Cole o Client ID e o Client Secret juntos.");
-  for (const [kind2, value] of [["gateway_key", key], ["gateway_webhook", b.hmac]]) {
-    if (!value || !String(value).trim()) continue;
-    const { error } = await user.rpc("tg_store_secret", { _kind: kind2, _id: gw.id, _value: String(value).trim() });
-    if (error) throw new Error(error.message);
-  }
-  return { webhook_url: `${SUPABASE_URL}/functions/v1/telegram/pay/${gw.id}` };
-}
-async function testGateway(b) {
-  const gw = await loadGateway(b.gateway_id);
-  if (!gw) throw new Error("Gateway n\xE3o encontrado.");
-  return await test(gw);
-}
-async function saveTrackingKeys(auth2, b) {
-  const user = asUser(auth2);
-  let saved = 0;
-  for (const [kind2, value] of [["meta_token", b.meta_token], ["tiktok_token", b.tiktok_token], ["utmify_token", b.utmify_token]]) {
-    if (!value || !String(value).trim()) continue;
-    const { error } = await user.rpc("tg_store_secret", { _kind: kind2, _id: b.profile_id, _value: String(value).trim() });
-    if (error) throw new Error(error.message);
-    saved++;
-  }
-  return { saved };
-}
-async function ownerOf(b) {
-  if (b.bot_id) return (await loadBot(b.bot_id))?.workspace_id ?? null;
-  if (b.gateway_id) return (await loadGateway(b.gateway_id))?.workspace_id ?? null;
-  const [table, id] = b.profile_id ? ["tracking_profiles", b.profile_id] : b.webhook_id ? ["outgoing_webhooks", b.webhook_id] : b.flow_id ? ["bot_flows", b.flow_id] : [null, null];
-  if (!table) return null;
-  const { data } = await db.from(table).select("workspace_id").eq("id", id).maybeSingle();
-  return data?.workspace_id ?? null;
-}
-async function sendToLead(auth2, b) {
-  const { data: lead } = await db.from("bot_leads").select("id,workspace_id,bot_id,chat_id").eq("id", b.lead_id).maybeSingle();
-  if (!lead) throw new Error("Lead n\xE3o encontrado.");
-  const { data: lvl } = await asUser(auth2).rpc("member_level", { _ws: lead.workspace_id, _module: "telegram" });
-  if (Number(lvl) < 2) throw new Error("Voc\xEA n\xE3o tem permiss\xE3o para mandar mensagens.");
-  const text = String(b.text ?? "").trim().slice(0, 4e3);
-  if (!text) throw new Error("Escreva a mensagem.");
-  const bot = await loadBot(lead.bot_id);
-  if (!bot) throw new Error("Rob\xF4 n\xE3o encontrado.");
-  try {
-    await tg(await botToken(bot), "sendMessage", { chat_id: lead.chat_id, text });
-  } catch (e) {
-    const m = e.message;
-    if (/blocked|deactivated/i.test(m)) {
-      await db.from("bot_leads").update({ is_blocked: true }).eq("id", lead.id);
-      throw new Error("Esse lead bloqueou o rob\xF4.");
-    }
-    throw e;
-  }
-  await logMessage(lead.workspace_id, lead.id, "out", text, "painel");
-  return { ok: true };
-}
-async function handleAdmin(req) {
-  const auth2 = req.headers.get("authorization") ?? "";
-  const json = (b2, status = 200) => new Response(JSON.stringify(b2), { status, headers: { "Content-Type": "application/json", ...corsFor(req) } });
-  const { data: who } = await asUser(auth2).auth.getUser();
-  if (!who?.user) return json({ error: "Fa\xE7a login de novo." }, 401);
-  const { data: okRate } = await db.rpc("rate_ok", { _key: `admin:${who.user.id}`, _max: 60, _secs: 60 });
-  if (okRate === false) return json({ error: "Muitas a\xE7\xF5es seguidas. Espere um minuto e tente de novo." }, 429);
-  const b = await req.json().catch(() => ({}));
-  try {
-    if (b.action === "send_message") return json(await sendToLead(auth2, b));
-    const ws = b.action === "create_bot" ? String(b.workspace_id ?? "") : await ownerOf(b);
-    if (!ws) throw new Error("Cadastro n\xE3o encontrado.");
-    await canManage(auth2, ws);
-    if (b.action === "create_bot") return json(await createBot(auth2, b));
-    if (b.action === "save_tracking_keys") return json(await saveTrackingKeys(auth2, b));
-    if (b.action === "test_webhook") return json(await testWebhook(b.webhook_id));
-    if (b.action === "cache_media") return json(await cacheFlow(String(b.flow_id), 12, true));
-    if (b.action === "cache_status") return json(await cacheFlow(String(b.flow_id), 0, true));
-    if (b.action === "set_commands") return json(await setFlowCommands(String(b.flow_id)));
-    const target = b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id);
-    if (b.action === "save_bot_token") return json(await saveBotToken(auth2, b));
-    if (b.action === "set_mode") return json(await setMode(target, String(b.mode)));
-    if (b.action === "reset_webhook") {
-      if (target.mode !== "ativo") throw new Error('Esse rob\xF4 est\xE1 como "S\xF3 registro". Mude para "Vender pelo Superflow" antes de reconectar.');
-      await setWebhook(target, await botToken(target));
-      return json({ ok: true });
-    }
-    if (b.action === "bot_status") return json(await botStatus(target));
-    if (b.action === "delete_bot") return json(await deleteBot(target));
-    if (b.action === "refresh_groups") return json(await refreshGroups(target));
-    if (b.action === "save_gateway_keys") return json(await saveGatewayKeys(auth2, b));
-    if (b.action === "test_gateway") return json(await testGateway(b));
-    throw new Error("A\xE7\xE3o desconhecida.");
-  } catch (e) {
-    return json({ error: publicMessage(e) }, 400);
-  }
-}
-var EXTRA = (Deno.env.get("ALLOWED_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-function allowedOrigin(origin) {
-  if (!origin) return null;
-  if (EXTRA.includes(origin)) return origin;
-  if (/^https:\/\/superflowbyclaude(-[a-z0-9-]+)?\.vercel\.app$/.test(origin)) return origin;
-  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
-  return null;
-}
-function corsFor(req) {
-  const o = allowedOrigin(req.headers.get("origin"));
-  return {
-    ...o ? { "Access-Control-Allow-Origin": o } : {},
-    Vary: "Origin",
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-    "Access-Control-Allow-Methods": "POST, OPTIONS"
-  };
-}
-var INTERNAL = /violates|relation |column |syntax error|duplicate key|permission denied for|function .* does not exist|null value in|invalid input syntax|JWT|PGRST/i;
-function publicMessage(e) {
-  const m = e?.message ?? "Erro";
-  if (INTERNAL.test(m)) {
-    console.error("interno", m);
-    return "N\xE3o consegui concluir agora. Tente de novo em instantes.";
-  }
-  return m;
-}
-async function setFlowCommands(flowId) {
-  const { data: bots } = await db.from("bots").select("*").eq("default_flow_id", flowId).not("token_secret_id", "is", null);
-  const { data: flow } = await db.from("bot_flows").select("id,name,settings").eq("id", flowId).maybeSingle();
-  let ok2 = 0;
-  const falhas = [];
-  for (const bot of bots ?? []) {
-    try {
-      await applyCommands(await botToken(bot), flow);
-      ok2++;
-    } catch (e) {
-      falhas.push(`${bot.name}: ${e.message}`);
-    }
-  }
-  return { robos: ok2, falhas };
-}
-
-// supabase/functions/telegram/plans.ts
-var COLS = "id,name,description,price,access_days,gateway_id,business_id,role,delivery";
-async function offersOf(bot, roles = ["plano"]) {
-  return await cached(`offers:${bot.default_flow_id ?? bot.id}:${roles.join(",")}`, 15e3, async () => {
-    let q = db.from("offers").select(COLS).eq("active", true).in("role", roles);
-    q = bot.default_flow_id ? q.eq("flow_id", bot.default_flow_id) : q.eq("bot_id", bot.id);
-    const { data } = await q.order("position").order("price");
-    return data ?? [];
-  });
-}
-async function offerById(id) {
-  if (!id) return null;
-  const { data } = await db.from("offers").select(COLS).eq("id", id).maybeSingle();
-  return data ?? null;
-}
-var period = (d) => d == null ? "vital\xEDcio" : d === 1 ? "1 dia" : `${d} dias`;
-var discounted = (price, pct) => pct > 0 ? Math.max(0.01, Math.round(price * (100 - pct)) / 100) : Number(price);
-var clampPct = (n) => Math.min(90, Math.max(0, Number(n ?? 0) || 0));
-async function sendPlans(bot, flow, token2, chatId, intro, opts = {}) {
-  const offers = opts.offers ?? await offersOf(bot);
-  if (!offers.length) {
-    const r2 = await tg(token2, "sendMessage", { chat_id: chatId, text: `${intro}
-
-(Nenhum plano dispon\xEDvel no momento.)`, parse_mode: "HTML" });
-    opts.sent?.(r2.message_id);
-    return intro;
-  }
-  const pct = clampPct(opts.pct);
-  const cb = opts.cb ?? ((_i, o) => `buy:${o.id}`);
-  const lines = offers.map((o) => {
-    const now = discounted(o.price, pct);
-    const was = pct ? `<s>${brl(o.price)}</s> ` : "";
-    return `\u2022 <b>${esc(o.name)}</b> \u2014 ${was}${brl(now)} (${period(o.access_days)})${o.description ? `
-  ${esc(o.description)}` : ""}`;
-  });
-  const list = opts.list ?? flow?.settings.list_plans === true;
-  const text = list ? `${intro}
-
-${lines.join("\n")}` : intro;
-  const r = await tg(token2, "sendMessage", {
-    chat_id: chatId,
-    text,
-    parse_mode: "HTML",
-    reply_markup: { inline_keyboard: [
-      ...offers.map((o, i) => [paint({ text: `${o.name} \xB7 ${brl(discounted(o.price, pct))}`, callback_data: cb(i, o) }, flow?.settings.button_colors?.plan?.[o.id] ?? colorOf(flow, "plans"))]),
-      ...opts.extra ?? []
-    ] }
-  });
-  opts.sent?.(r.message_id);
-  return text;
-}
-
-// supabase/functions/telegram/steps.ts
-async function stepsOf(flowId, kind2) {
-  if (!flowId) return [];
-  return await cached(`steps:${flowId}:${kind2}`, 15e3, async () => {
-    const { data } = await db.from("flow_steps").select("*").eq("flow_id", flowId).eq("kind", kind2).eq("enabled", true).order("position").order("created_at");
-    return data ?? [];
-  });
-}
-async function stepById(id) {
-  const { data } = await db.from("flow_steps").select("*").eq("id", id).maybeSingle();
-  return data ?? null;
-}
-var later2 = (min) => new Date(Date.now() + min * 6e4).toISOString();
-async function enqueue(rows) {
-  for (const r of rows) await db.from("step_sends").insert(r);
-}
-async function scheduleDownsells(bot, leadId) {
-  const steps = (await stepsOf(bot.default_flow_id, "downsell")).filter((s) => !s.options.pix_seq);
-  await enqueue(steps.map((s) => ({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, due_at: later2(s.delay_min) })));
-}
-async function scheduleUpsell(p, afterStep) {
-  if (!p.bot_id || !p.lead_id || !["inicial", "downsell", "upsell"].includes(p.kind ?? "inicial")) return;
-  const bot = await loadBot(p.bot_id);
-  const steps = await stepsOf(bot?.default_flow_id, "upsell");
-  const ref = afterStep ?? (p.kind === "upsell" ? p.step_id : null);
-  const idx = ref ? steps.findIndex((s) => s.id === ref) + 1 : 0;
-  const next = steps[idx];
-  if (!next || ref && idx === 0) return;
-  await enqueue([{ workspace_id: p.workspace_id, step_id: next.id, lead_id: p.lead_id, bot_id: p.bot_id, payment_id: p.id || null, due_at: later2(next.delay_min) }]);
-}
-async function leadOf(id) {
-  const { data } = await db.from("bot_leads").select("id,workspace_id,first_name,chat_id,is_blocked,total_spent").eq("id", id).maybeSingle();
-  return data;
-}
-async function deleteLater(botId, chatId, ids, s) {
-  const h = Math.min(47.9, Math.max(0, Number(s.options?.delete_hours ?? 0)));
-  if (h > 0 && ids.length) await db.from("tg_scheduled_deletes").insert({ bot_id: botId, chat_id: chatId, message_ids: ids, due_at: new Date(Date.now() + h * 36e5).toISOString() });
-}
-async function sendDownsell(bot, flow, token2, lead, s) {
-  const ids = [];
-  if (s.media?.length) ids.push(...await sendMedia(token2, lead.chat_id, s.media).catch((e) => {
-    console.error("m\xEDdia", e.message);
-    return [];
-  }));
-  const intro = fill(s.message || "Ainda d\xE1 tempo! Liberei um desconto especial para voc\xEA:", { nome: esc(lead.first_name ?? "") });
-  const text = await sendPlans(bot, flow, token2, lead.chat_id, intro, { pct: clampPct(s.discount), cb: (i) => `dwn:${s.id}:${i}`, sent: (id) => ids.push(id) });
-  await deleteLater(bot.id, lead.chat_id, ids, s);
-  return text;
-}
-async function sendUpsell(botId, flow, token2, lead, s) {
-  const offer = await offerById(s.offer_id);
-  if (!offer) return null;
-  const ids = [];
-  if (s.media?.length) ids.push(...await sendMedia(token2, lead.chat_id, s.media).catch((e) => {
-    console.error("m\xEDdia", e.message);
-    return [];
-  }));
-  const price = discounted(offer.price, clampPct(s.discount));
-  const text = fill(s.message || "Quer turbinar seu acesso? <b>{produto}</b> por apenas {valor}:", { nome: esc(lead.first_name ?? ""), produto: esc(offer.name), valor: brl(price) });
-  const kb = [[paint({ text: s.options.accept_text || `\u2705 Quero (${brl(price)})`, callback_data: `up:${s.id}:y` }, flow ? colorOf(flow, "accept") : null)]];
-  if (!s.options.hide_decline) kb.push([paint({ text: s.options.decline_text || "N\xE3o, obrigado", callback_data: `up:${s.id}:n` }, flow ? colorOf(flow, "decline") : null)]);
-  const r = await tg(token2, "sendMessage", { chat_id: lead.chat_id, text, parse_mode: "HTML", reply_markup: { inline_keyboard: kb } });
-  await deleteLater(botId, lead.chat_id, [...ids, r.message_id], s);
-  return text;
-}
-async function boughtSince(leadId, since2) {
-  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId).eq("status", "pago").gte("created_at", since2);
-  return (count ?? 0) > 0;
-}
-async function hasPix(leadId) {
-  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId);
-  return (count ?? 0) > 0;
-}
-async function runQueue() {
-  const { data: due } = await db.from("step_sends").select("id").eq("status", "agendado").lte("due_at", (/* @__PURE__ */ new Date()).toISOString()).order("due_at").limit(100);
-  if (!due?.length) return 0;
-  const { data } = await db.from("step_sends").update({ status: "enviando" }).in("id", due.map((d) => d.id)).eq("status", "agendado").select("*");
-  let sent = 0;
-  for (const row of data ?? []) {
-    let status = "enviado";
-    try {
-      const [s, lead, bot] = await Promise.all([stepById(row.step_id), leadOf(row.lead_id), loadBot(row.bot_id)]);
-      const flow = bot ? await loadFlow(bot) : null;
-      if (!s || !lead || !bot || lead.is_blocked || flow?.settings?.engine === "quadro") status = "pulado";
-      else if (s.kind === "downsell" && (await boughtSince(lead.id, row.created_at) || s.options.only_pix && !await hasPix(lead.id))) status = "pulado";
-      else {
-        const token2 = await botToken(bot);
-        const text = s.kind === "downsell" ? await sendDownsell(bot, flow, token2, lead, s) : await sendUpsell(bot.id, flow, token2, lead, s);
-        if (text) {
-          await logMessage(lead.workspace_id, lead.id, "out", text, s.kind);
-          sent++;
-        } else status = "pulado";
-      }
-    } catch (e) {
-      status = "erro";
-      console.error("fila", e.message);
-      if (/blocked|deactivated/i.test(e.message)) await db.from("bot_leads").update({ is_blocked: true }).eq("id", row.lead_id);
-    }
-    await db.from("step_sends").update({ status, sent_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", row.id);
-  }
-  return sent;
-}
-async function markAnswer(stepId, leadId, status) {
-  const { data } = await db.from("step_sends").select("id,payment_id").eq("step_id", stepId).eq("lead_id", leadId).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  if (data) await db.from("step_sends").update({ status }).eq("id", data.id);
-  return data;
-}
-async function bumpOf(flowId, stage = "inicial") {
-  const all = (await stepsOf(flowId, "bump")).filter((x) => x.offer_id);
-  const stageOf = (x) => x.options?.stage || "inicial";
-  const s = all.find((x) => stageOf(x) === stage) ?? (stage !== "inicial" ? all.find((x) => stageOf(x) === "inicial" && x.options?.all_stages) : void 0);
-  if (!s) return null;
-  const offer = await offerById(s.offer_id);
-  return offer ? { step: s, offer } : null;
-}
-async function runPreview(bot, flow, token2, chatId, leadId, firstName, s) {
-  const { error } = await db.from("step_sends").insert({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, status: "enviado", sent_at: (/* @__PURE__ */ new Date()).toISOString() });
-  if (error) return "Voc\xEA j\xE1 viu a pr\xE9via \u{1F609}";
-  const ids = [];
-  for (const m of (s.media ?? []).slice(0, 4)) {
-    const method = m.type === "video" ? "sendVideo" : m.type === "audio" ? "sendAudio" : "sendPhoto";
-    const field = m.type === "video" ? "video" : m.type === "audio" ? "audio" : "photo";
-    const r = await tg(token2, method, { chat_id: chatId, [field]: m.url, protect_content: true }).catch(() => null);
-    if (r) ids.push(r.message_id);
-  }
-  const secs = Math.min(60, Math.max(3, Number(s.options.seconds ?? 15)));
-  const finish2 = (async () => {
-    await new Promise((r) => setTimeout(r, secs * 1e3));
-    for (const id of ids) await tg(token2, "deleteMessage", { chat_id: chatId, message_id: id }).catch(() => {
-    });
-    const intro = fill(s.message || "A pr\xE9via acabou \u{1F440} Quer ver tudo? Escolha seu plano:", { nome: esc(firstName) });
-    const text = await sendPlans(bot, flow, token2, chatId, intro);
-    await logMessage(bot.workspace_id, leadId, "out", text, "previa");
-  })();
-  const rt = globalThis.EdgeRuntime;
-  if (rt?.waitUntil) rt.waitUntil(finish2);
-  else await finish2;
-  return `A pr\xE9via some em ${secs} segundos`;
-}
-async function schedulePixSeq(bot, leadId) {
-  const all = await stepsOf(bot.default_flow_id, "downsell");
-  const seq = all.filter((s) => s.options.pix_seq);
-  if (!seq.length) return;
-  const ids = seq.map((s) => s.id);
-  const { count } = await db.from("step_sends").select("id", { count: "exact", head: true }).eq("lead_id", leadId).in("step_id", ids).eq("status", "agendado");
-  if ((count ?? 0) > 0) return;
-  const general = all.filter((s) => !s.options.pix_seq).map((s) => s.id);
-  if (general.length) await db.from("step_sends").update({ status: "pulado" }).eq("lead_id", leadId).in("step_id", general).eq("status", "agendado");
-  await enqueue(seq.map((s) => ({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, due_at: later2(s.delay_min) })));
-}
-
 // supabase/functions/telegram/tracking.ts
 var META = { start: "Lead", pix: "InitiateCheckout", paid: "Purchase" };
 var TIKTOK = { start: "Contact", pix: "InitiateCheckout", paid: "CompletePayment" };
@@ -1287,25 +845,6 @@ async function attachOrigin(ws, leadId, param) {
   if (link) await db.from("bot_leads").update({ link_id: link.id }).eq("id", leadId).is("link_id", null);
 }
 
-// supabase/functions/telegram/alerts.ts
-async function alert(bot, what, detail = "") {
-  try {
-    const flow = await loadFlow(bot);
-    const gid = flow?.settings.alert_group_id;
-    if (!gid) return;
-    const { data: ok2 } = await db.rpc("rate_ok", { _key: `alert:${bot.id}:${what}:${detail.slice(0, 80)}`, _max: 1, _secs: 900 });
-    if (ok2 === false) return;
-    const { data: grp } = await db.from("vip_groups").select("chat_id").eq("id", gid).maybeSingle();
-    if (!grp) return;
-    const text = `\u26A0\uFE0F <b>Alerta \xB7 @${esc(bot.username ?? bot.name)}</b>
-${esc(what)}${detail ? `
-<code>${esc(detail.slice(0, 500))}</code>` : ""}`;
-    await tg(await botToken(bot), "sendMessage", { chat_id: grp.chat_id, text, parse_mode: "HTML" });
-  } catch (e) {
-    console.error("alerta", e.message);
-  }
-}
-
 // supabase/functions/telegram/pix.ts
 var DEFAULT_PIX = "\u{1F4B8} <b>{plano}</b> \u2014 {valor}\n\nCopie o c\xF3digo abaixo e pague no app do seu banco (PIX copia e cola):";
 var NAMES = ["Lucas", "Ana", "Pedro", "Julia", "Rafael", "Bruna", "Gabriel", "Camila", "Mateus", "Larissa", "Felipe", "Beatriz"];
@@ -1382,6 +921,11 @@ async function sendPixSteps(flow, token2, chatId, p, head, showQr) {
 
 <code>${esc(code)}</code>`;
 }
+var fakeCharge = (gateway, id) => ({
+  gateway,
+  tried: [],
+  charge: { externalId: `teste-${id}`, code: `00020126TESTE-SUPERFLOW-NAO-PAGUE-${id.replace(/-/g, "").slice(0, 16).toUpperCase()}6304TEST`, raw: { teste: true } }
+});
 async function createPix(bot, flow, token2, chatId, leadId, from, o) {
   const extras = o.extras ?? [];
   const cents = flow?.settings.price_variation ? parseInt(leadId.replace(/-/g, "").slice(-6), 16) % 9 + 1 : 0;
@@ -1397,7 +941,9 @@ async function createPix(bot, flow, token2, chatId, leadId, from, o) {
   const list = await candidates(bot.workspace_id, [o.offer.gateway_id, bot.gateway_id]);
   if (!list.length) return "Pagamento indispon\xEDvel no momento.";
   const id = crypto.randomUUID();
-  const { gateway: gw, charge, tried } = await chargeWithFallback(list, {
+  const { data: lead } = await db.from("bot_leads").select("is_test").eq("id", leadId).maybeSingle();
+  const test2 = !!lead?.is_test;
+  const { gateway: gw, charge, tried } = test2 ? fakeCharge(list[0], id) : await chargeWithFallback(list, {
     amount: total,
     description: label.slice(0, 255),
     magicId: id,
@@ -1415,6 +961,7 @@ async function createPix(bot, flow, token2, chatId, leadId, from, o) {
     extra_offer_ids: extras.map((x) => x.id),
     step_id: o.stepId ?? null,
     campaign_id: o.campaignId ?? null,
+    is_test: test2,
     external_id: charge.externalId,
     amount: total,
     pix_code: charge.code,
@@ -1424,6 +971,10 @@ async function createPix(bot, flow, token2, chatId, leadId, from, o) {
   if (error) throw new Error(error.message);
   if (o.onCreated) await o.onCreated(p).catch((e) => console.error("quadro pix", e.message));
   await sendPix(bot, flow, token2, chatId, p, label, from.first_name ?? "");
+  if (test2) {
+    await tg(token2, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: "\u{1F9EA} <b>Modo teste:</b> este PIX \xE9 de mentira. Toque em <b>Verificar status</b> (ou J\xE1 paguei) para simular o pagamento aprovado." });
+    return "PIX de teste gerado!";
+  }
   await track("pix", { bot, leadId, payment: p, label });
   if (flow?.settings?.engine !== "quadro" && o.kind !== "renovacao") later(schedulePixSeq(bot, leadId));
   return "PIX gerado!";
@@ -1466,7 +1017,7 @@ var comboOffers = (cfg, all) => (cfg.offer_ids ?? []).map((id) => all.find((o) =
 
 // supabase/functions/telegram/pack.ts
 async function ownedOffers(leadId) {
-  const { data } = await db.from("payments").select("offer_id,extra_offer_ids").eq("lead_id", leadId).eq("status", "pago").limit(200);
+  const { data } = await db.from("payments").select("offer_id,extra_offer_ids").eq("lead_id", leadId).in("status", ["pago", "teste"]).limit(200);
   return new Set((data ?? []).flatMap((p) => [p.offer_id, ...p.extra_offer_ids ?? []]).filter(Boolean));
 }
 async function packFor(cfg, all, leadId) {
@@ -1865,7 +1416,7 @@ async function boardPaid(p) {
   if (c) await follow(c, paid.node_id, "paid");
 }
 async function boughtSince2(leadId, since2) {
-  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId).eq("status", "pago").gte("paid_at", since2);
+  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId).in("status", ["pago", "teste"]).gte("paid_at", since2);
   return (count ?? 0) > 0;
 }
 async function runBoardQueue() {
@@ -1876,7 +1427,7 @@ async function runBoardQueue() {
   for (const r of rows ?? []) {
     let status = "feito";
     try {
-      const paidNow = r.payment_id ? (await db.from("payments").select("status").eq("id", r.payment_id).maybeSingle()).data?.status === "pago" : false;
+      const paidNow = r.payment_id ? ["pago", "teste"].includes((await db.from("payments").select("status").eq("id", r.payment_id).maybeSingle()).data?.status) : false;
       if (r.handle === "unpaid" && paidNow || r.cancel_if_paid && await boughtSince2(r.lead_id, r.created_at)) status = "cancelado";
       else {
         const c = await ctxFor(r.bot_id, r.lead_id);
@@ -1894,6 +1445,531 @@ async function runBoardQueue() {
     await db.from("tg_board_runs").update({ status }).eq("id", r.id);
   }
   return n;
+}
+
+// supabase/functions/telegram/testmode.ts
+var TEST_COMMANDS = [
+  { command: "proxima", description: "\u{1F9EA} Teste: pular para a pr\xF3xima etapa" },
+  { command: "recomecar", description: "\u{1F9EA} Teste: recome\xE7ar do zero" }
+];
+async function setTestMenu(token2, chatId, flow, on) {
+  const scope = { type: "chat", chat_id: chatId };
+  if (!on) return await tg(token2, "deleteMyCommands", { scope });
+  const cmds = [...commandsOf(flow).map((c) => ({ command: c.command, description: c.description.slice(0, 256) })), ...TEST_COMMANDS];
+  await tg(token2, "setMyCommands", { scope, commands: cmds });
+}
+async function skipWait(leadId) {
+  const { data: next } = await db.from("tg_board_runs").select("id").eq("lead_id", leadId).eq("status", "agendado").order("due_at").limit(1).maybeSingle();
+  if (!next) return false;
+  await db.from("tg_board_runs").update({ due_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", next.id);
+  await runBoardQueue();
+  return true;
+}
+async function reset(leadId) {
+  await db.from("tg_board_runs").update({ status: "cancelado" }).eq("lead_id", leadId).in("status", ["agendado", "aguardando"]);
+  await db.from("tg_board_state").delete().eq("lead_id", leadId);
+  await db.from("payments").update({ status: "cancelado" }).eq("lead_id", leadId).eq("is_test", true).in("status", ["teste", "gerado"]);
+}
+async function onTestCommand(bot, token2, msg) {
+  const name = String(msg.text ?? "").split(/[\s@]/)[0].slice(1).toLowerCase();
+  if (name !== "proxima" && name !== "recomecar") return false;
+  const { data: lead } = await db.from("bot_leads").select("id,is_test").eq("bot_id", bot.id).eq("telegram_user_id", msg.from?.id).maybeSingle();
+  if (!lead?.is_test) return false;
+  const chat_id = msg.chat.id;
+  if (name === "recomecar") {
+    await reset(lead.id);
+    await tg(token2, "sendMessage", { chat_id, text: "\u{1F9EA} Teste zerado: esperas canceladas e compras de teste desfeitas. Toque em /start para come\xE7ar de novo." });
+    return true;
+  }
+  const ok2 = await skipWait(lead.id);
+  if (!ok2) await tg(token2, "sendMessage", { chat_id, text: "\u{1F9EA} Nada esperando agora: o funil est\xE1 parado aguardando um toque seu." });
+  return true;
+}
+
+// supabase/functions/telegram/webhooks.ts
+var MAX_TRIES = 4;
+var MAX_FAILS = 5;
+async function sign(secret, ts, body) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${ts}.${body}`)));
+  return [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function deliver(hook, event, payload) {
+  const body = JSON.stringify(payload);
+  const ts = String(Math.floor(Date.now() / 1e3));
+  try {
+    const r = await fetch(hook.url, {
+      method: "POST",
+      signal: AbortSignal.timeout(8e3),
+      headers: { "Content-Type": "application/json", "User-Agent": "Superflow-Webhooks/1", "X-Superflow-Event": event, "X-Superflow-Timestamp": ts, "X-Superflow-Signature": `sha256=${await sign(hook.signing_secret, ts, body)}` },
+      body
+    });
+    return { ok: r.ok, code: r.status, text: (await r.text().catch(() => "")).slice(0, 500) };
+  } catch (e) {
+    return { ok: false, code: 0, text: e.message.slice(0, 500) };
+  }
+}
+async function after(hook, ok2, code) {
+  const fails = ok2 ? 0 : (hook.fail_count ?? 0) + 1;
+  await db.from("outgoing_webhooks").update({ fail_count: fails, last_status: code, last_at: (/* @__PURE__ */ new Date()).toISOString(), ...fails >= MAX_FAILS ? { active: false } : {} }).eq("id", hook.id);
+  hook.fail_count = fails;
+}
+async function runWebhooks() {
+  const { data: due } = await db.from("webhook_deliveries").select("id").eq("status", "pendente").lte("next_at", (/* @__PURE__ */ new Date()).toISOString()).order("next_at").limit(60);
+  if (!due?.length) return 0;
+  const { data: rows } = await db.from("webhook_deliveries").update({ status: "enviando" }).in("id", due.map((d) => d.id)).eq("status", "pendente").select("*");
+  const hooks = /* @__PURE__ */ new Map();
+  let sent = 0;
+  for (const d of rows ?? []) {
+    if (!hooks.has(d.webhook_id)) {
+      const { data } = await db.from("outgoing_webhooks").select("*").eq("id", d.webhook_id).maybeSingle();
+      hooks.set(d.webhook_id, data);
+    }
+    const hook = hooks.get(d.webhook_id);
+    if (!hook?.active) {
+      await db.from("webhook_deliveries").update({ status: "falhou", response_body: "webhook desligado" }).eq("id", d.id);
+      continue;
+    }
+    const r = await deliver(hook, d.event, d.payload);
+    const attempts = d.attempts + 1;
+    const retry = !r.ok && attempts < MAX_TRIES;
+    await db.from("webhook_deliveries").update({
+      status: r.ok ? "ok" : retry ? "pendente" : "falhou",
+      attempts,
+      response_code: r.code,
+      response_body: r.text,
+      ...retry ? { next_at: new Date(Date.now() + 2 ** (attempts - 1) * 6e4).toISOString() } : {}
+    }).eq("id", d.id);
+    await after(hook, r.ok, r.code);
+    if (r.ok) sent++;
+  }
+  return sent;
+}
+async function testWebhook(id) {
+  const { data: hook } = await db.from("outgoing_webhooks").select("*").eq("id", id).maybeSingle();
+  if (!hook) throw new Error("Webhook n\xE3o encontrado.");
+  const payload = { event: "teste", created_at: (/* @__PURE__ */ new Date()).toISOString(), data: { mensagem: "Aviso de teste do Superflow" } };
+  const r = await deliver(hook, "teste", payload);
+  await db.from("webhook_deliveries").insert({ workspace_id: hook.workspace_id, webhook_id: hook.id, event: "teste", payload, status: r.ok ? "ok" : "falhou", attempts: 1, response_code: r.code, response_body: r.text });
+  await after(hook, r.ok, r.code);
+  return { ok: r.ok, message: r.ok ? `Recebido (HTTP ${r.code}).` : r.code ? `O endere\xE7o respondeu HTTP ${r.code}.` : `N\xE3o consegui chegar no endere\xE7o: ${r.text}` };
+}
+
+// supabase/functions/telegram/cache.ts
+var MAX = 50 * 1024 * 1024;
+var PHOTO_MAX = 10 * 1024 * 1024;
+async function flowMedia(flowId) {
+  const { data: f } = await db.from("bot_flows").select("settings").eq("id", flowId).maybeSingle();
+  const s = f?.settings ?? {};
+  const lists = [s.welcome_media, s.pix_media, s.renew_media, s.default_delivery?.media, s.intl?.media, ...(s.board?.nodes ?? []).map((n) => n?.data?.media)];
+  const { data: steps } = await db.from("flow_steps").select("media").eq("flow_id", flowId);
+  const { data: offers } = await db.from("offers").select("delivery").eq("flow_id", flowId);
+  lists.push(...(steps ?? []).map((x) => x.media), ...(offers ?? []).map((o) => o.delivery?.media));
+  const all = lists.flat().filter((m) => m?.url && /^https:\/\//.test(m.url));
+  return [...new Map(all.map((m) => [m.url, m])).values()];
+}
+async function chatFor(bot, groupId) {
+  const { data: g } = await db.from("vip_groups").select("chat_id").eq("id", groupId).maybeSingle();
+  if (!g) return null;
+  const { data: mine } = await db.from("vip_groups").select("chat_id,can_post,bot_is_admin,kind").eq("bot_id", bot.id).eq("chat_id", g.chat_id).maybeSingle();
+  const ok2 = mine && (mine.can_post || mine.kind === "grupo" && mine.bot_is_admin);
+  return ok2 ? Number(g.chat_id) : null;
+}
+var nameOf = (url) => {
+  try {
+    return decodeURIComponent(new URL(url).pathname.split("/").pop() || "midia");
+  } catch {
+    return "midia";
+  }
+};
+async function upload(token2, chatId, m) {
+  const r = await fetch(m.url);
+  if (!r.ok) throw new Error(`n\xE3o consegui baixar (${r.status})`);
+  const blob = await r.blob();
+  if (blob.size > MAX) throw new Error("acima de 50 MB");
+  if (m.type === "photo" && blob.size > PHOTO_MAX) throw new Error("foto acima de 10 MB");
+  const field = m.type === "video" ? "video" : m.type === "audio" ? "audio" : "photo";
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", `CDN: ${nameOf(m.url)}`.slice(0, 1024));
+  form.append("disable_notification", "true");
+  form.append(field, blob, nameOf(m.url));
+  const res = await fetch(`https://api.telegram.org/bot${token2}/send${field[0].toUpperCase()}${field.slice(1)}`, { method: "POST", body: form });
+  const b = await res.json().catch(() => ({}));
+  if (!b?.ok) throw new Error(b?.description ?? `Telegram recusou (${res.status})`);
+  return fileIdOf(b.result, field);
+}
+async function cacheFlow(flowId, budget = 4, force = false) {
+  const out = { enviadas: 0, ja_estavam: 0, falhas: [], sem_permissao: [], total: 0, faltam: 0, robos: 0 };
+  const { data: f } = await db.from("bot_flows").select("settings").eq("id", flowId).maybeSingle();
+  const groupId = f?.settings?.notify_group_id;
+  if (!groupId) return out;
+  const media = await flowMedia(flowId);
+  out.total = media.length;
+  const { data: bots } = await db.from("bots").select("*").eq("default_flow_id", flowId).not("token_secret_id", "is", null);
+  for (const bot of bots ?? []) {
+    const chat = await chatFor(bot, groupId);
+    if (!chat) {
+      out.sem_permissao.push(bot.username ? `@${bot.username}` : bot.name);
+      continue;
+    }
+    const token2 = await botToken(bot);
+    const key = token2.split(":")[0];
+    const have = await cachedIds(key, media.map((m) => m.url));
+    out.robos++;
+    for (const m of media) {
+      if (have.has(m.url)) {
+        out.ja_estavam++;
+        continue;
+      }
+      if (out.enviadas >= budget) {
+        out.faltam++;
+        continue;
+      }
+      if (!force) {
+        const { data: ok2 } = await db.rpc("rate_ok", { _key: `cache:${key}:${m.url}`.slice(0, 200), _max: 1, _secs: 21600 });
+        if (ok2 === false) {
+          out.faltam++;
+          continue;
+        }
+      }
+      try {
+        await remember(key, m.url, await upload(token2, chat, m));
+        out.enviadas++;
+      } catch (e) {
+        out.faltam++;
+        out.falhas.push(`${nameOf(m.url)}: ${e.message}`);
+      }
+    }
+  }
+  return out;
+}
+async function runMediaCache() {
+  const { data: flows } = await db.from("bot_flows").select("id,settings").not("settings->>notify_group_id", "is", null).limit(50);
+  let budget = 4, sent = 0;
+  for (const f of flows ?? []) {
+    if (budget <= 0) break;
+    const r = await cacheFlow(f.id, budget).catch(() => null);
+    if (r) {
+      sent += r.enviadas;
+      budget -= r.enviadas;
+    }
+  }
+  return sent;
+}
+
+// supabase/functions/telegram/admin.ts
+var UPDATES = ["message", "callback_query", "my_chat_member", "chat_member"];
+async function canManage(auth2, ws) {
+  const { data, error } = await asUser(auth2).rpc("is_manager", { _ws: ws });
+  if (error || data !== true) throw new Error("S\xF3 quem administra o espa\xE7o pode fazer isso.");
+}
+async function setWebhook(bot, token2) {
+  await tg(token2, "setWebhook", {
+    url: `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`,
+    secret_token: await webhookSecret(bot.id),
+    allowed_updates: UPDATES,
+    drop_pending_updates: true
+  });
+  await db.from("bots").update({ webhook_set_at: (/* @__PURE__ */ new Date()).toISOString(), status: "ativo", last_error: null }).eq("id", bot.id);
+}
+var TOKEN_RE = /^\d+:[\w-]{20,}$/;
+async function notTaken(me, ws, selfId) {
+  let q = db.from("bots").select("id,name,workspace_id").eq("telegram_bot_id", me.id);
+  if (selfId) q = q.neq("id", selfId);
+  const { data: other } = await q.limit(1).maybeSingle();
+  if (!other) return;
+  if (other.workspace_id === ws) throw new Error(`Esse token \xE9 do @${me.username}, que j\xE1 est\xE1 cadastrado aqui como "${other.name}". Para vender com ele, abra esse rob\xF4 em Meus rob\xF4s \u203A Editar \u203A "Vender pelo Superflow". Para um rob\xF4 novo, crie outro bot no @BotFather.`);
+  throw new Error(`O @${me.username} j\xE1 est\xE1 ligado a outro espa\xE7o do Superflow. Use um bot novo do @BotFather.`);
+}
+async function createBot(auth2, b) {
+  const token2 = String(b.token ?? "").trim();
+  if (!TOKEN_RE.test(token2)) throw new Error("Esse n\xE3o parece um token do BotFather (formato 123456:ABC...).");
+  const me = await tg(token2, "getMe").catch(() => {
+    throw new Error("O Telegram recusou esse token. Copie de novo do @BotFather.");
+  });
+  await notTaken(me, b.workspace_id, null);
+  const { data: row, error } = await asUser(auth2).from("bots").insert({
+    workspace_id: b.workspace_id,
+    business_id: b.business_id ?? null,
+    name: String(b.name ?? "").trim() || me.first_name || me.username,
+    default_flow_id: b.default_flow_id || null,
+    gateway_id: b.gateway_id || null,
+    mode: "registro"
+  }).select("*").single();
+  if (error) throw new Error(error.message);
+  try {
+    await saveBotToken(auth2, { bot_id: row.id, token: token2 });
+  } catch (e) {
+    await db.from("bots").delete().eq("id", row.id);
+    throw e;
+  }
+  const fresh = b.mode === "ativo" ? await loadBot(row.id) : null;
+  if (fresh) await setMode(fresh, "ativo");
+  return { id: row.id, username: me.username, mode: b.mode === "ativo" ? "ativo" : "registro" };
+}
+async function saveBotToken(auth2, b) {
+  const bot = await loadBot(b.bot_id);
+  if (!bot) throw new Error("Rob\xF4 n\xE3o encontrado.");
+  const token2 = String(b.token ?? "").trim();
+  if (!TOKEN_RE.test(token2)) throw new Error("Esse n\xE3o parece um token do BotFather (formato 123456:ABC...).");
+  const me = await tg(token2, "getMe").catch(() => {
+    throw new Error("O Telegram recusou esse token. Copie de novo do @BotFather.");
+  });
+  await notTaken(me, bot.workspace_id, bot.id);
+  const { error } = await asUser(auth2).rpc("tg_store_secret", { _kind: "bot_token", _id: bot.id, _value: token2 });
+  if (error) throw new Error(error.message);
+  const { error: upErr } = await db.from("bots").update({ username: me.username, telegram_bot_id: me.id, name: bot.name || me.first_name }).eq("id", bot.id);
+  if (upErr) throw new Error(upErr.message);
+  if (bot.mode === "ativo") await setWebhook({ ...bot }, token2);
+  return { username: me.username, mode: bot.mode ?? "registro" };
+}
+var ourUrl = (bot) => `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`;
+var hostOf = (url) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+};
+async function setMode(bot, mode) {
+  if (mode !== "ativo" && mode !== "registro") throw new Error("Modo inv\xE1lido.");
+  await db.from("bots").update({ mode }).eq("id", bot.id);
+  const token2 = bot.token_secret_id ? await botToken(bot) : null;
+  if (!token2) return { mode };
+  if (mode === "ativo") {
+    await setWebhook(bot, token2);
+    return { mode };
+  }
+  const info = await tg(token2, "getWebhookInfo");
+  if (info.url === ourUrl(bot)) await tg(token2, "deleteWebhook", { drop_pending_updates: false });
+  await db.from("bots").update({ webhook_set_at: null, status: "inativo" }).eq("id", bot.id);
+  return { mode, released: info.url === ourUrl(bot) };
+}
+async function deleteBot(bot) {
+  if (bot.token_secret_id) await setMode(bot, "registro").catch((e) => console.error("remover rob\xF4", e.message));
+  await db.from("bot_flows").update({ bot_id: null }).eq("bot_id", bot.id);
+  const { error } = await db.from("bots").delete().eq("id", bot.id);
+  if (error) throw new Error(error.message);
+  return { ok: true };
+}
+async function botStatus(bot) {
+  const token2 = await botToken(bot);
+  const info = await tg(token2, "getWebhookInfo");
+  const connected = info.url === ourUrl(bot);
+  return {
+    connected,
+    pending: info.pending_update_count ?? 0,
+    mode: bot.mode ?? "registro",
+    // Onde o robô está ligado hoje (só o endereço do site, sem o resto do link).
+    elsewhere: !connected && info.url ? hostOf(info.url) : null,
+    last_error: info.last_error_message ?? null,
+    last_error_at: info.last_error_date ? new Date(info.last_error_date * 1e3).toISOString() : null
+  };
+}
+async function refreshGroups(bot) {
+  const token2 = await botToken(bot);
+  const { data: groups } = await db.from("vip_groups").select("id,chat_id").eq("bot_id", bot.id);
+  let ok2 = 0;
+  for (const g of groups ?? []) {
+    try {
+      const m = await tg(token2, "getChatMember", { chat_id: g.chat_id, user_id: bot.telegram_bot_id });
+      const admin = m.status === "administrator";
+      const { data: chat } = await db.from("vip_groups").select("kind").eq("id", g.id).maybeSingle();
+      await db.from("vip_groups").update({
+        bot_is_admin: admin,
+        can_invite: admin && !!m.can_invite_users,
+        can_ban: admin && !!m.can_restrict_members,
+        can_post: admin && (chat?.kind !== "canal" || !!m.can_post_messages),
+        updated_at: (/* @__PURE__ */ new Date()).toISOString()
+      }).eq("id", g.id);
+      if (admin) ok2++;
+    } catch {
+      await db.from("vip_groups").update({ bot_is_admin: false, can_invite: false, can_ban: false, can_post: false }).eq("id", g.id);
+    }
+  }
+  return { total: groups?.length ?? 0, admin: ok2 };
+}
+async function saveGatewayKeys(auth2, b) {
+  const gw = await loadGateway(b.gateway_id);
+  if (!gw) throw new Error("Gateway n\xE3o encontrado.");
+  const user = asUser(auth2);
+  const key = gw.provider === "syncpay" ? b.client_id || b.client_secret ? JSON.stringify({ client_id: String(b.client_id ?? "").trim(), client_secret: String(b.client_secret ?? "").trim() }) : null : b.api_key;
+  if (gw.provider === "syncpay" && key && (!b.client_id?.trim() || !b.client_secret?.trim())) throw new Error("Cole o Client ID e o Client Secret juntos.");
+  for (const [kind2, value] of [["gateway_key", key], ["gateway_webhook", b.hmac]]) {
+    if (!value || !String(value).trim()) continue;
+    const { error } = await user.rpc("tg_store_secret", { _kind: kind2, _id: gw.id, _value: String(value).trim() });
+    if (error) throw new Error(error.message);
+  }
+  return { webhook_url: `${SUPABASE_URL}/functions/v1/telegram/pay/${gw.id}` };
+}
+async function testGateway(b) {
+  const gw = await loadGateway(b.gateway_id);
+  if (!gw) throw new Error("Gateway n\xE3o encontrado.");
+  return await test(gw);
+}
+async function saveTrackingKeys(auth2, b) {
+  const user = asUser(auth2);
+  let saved = 0;
+  for (const [kind2, value] of [["meta_token", b.meta_token], ["tiktok_token", b.tiktok_token], ["utmify_token", b.utmify_token]]) {
+    if (!value || !String(value).trim()) continue;
+    const { error } = await user.rpc("tg_store_secret", { _kind: kind2, _id: b.profile_id, _value: String(value).trim() });
+    if (error) throw new Error(error.message);
+    saved++;
+  }
+  return { saved };
+}
+async function ownerOf(b) {
+  if (b.bot_id) return (await loadBot(b.bot_id))?.workspace_id ?? null;
+  if (b.gateway_id) return (await loadGateway(b.gateway_id))?.workspace_id ?? null;
+  const [table, id] = b.profile_id ? ["tracking_profiles", b.profile_id] : b.webhook_id ? ["outgoing_webhooks", b.webhook_id] : b.flow_id ? ["bot_flows", b.flow_id] : b.lead_id ? ["bot_leads", b.lead_id] : [null, null];
+  if (!table) return null;
+  const { data } = await db.from(table).select("workspace_id").eq("id", id).maybeSingle();
+  return data?.workspace_id ?? null;
+}
+async function sendToLead(auth2, b) {
+  const { data: lead } = await db.from("bot_leads").select("id,workspace_id,bot_id,chat_id").eq("id", b.lead_id).maybeSingle();
+  if (!lead) throw new Error("Lead n\xE3o encontrado.");
+  const { data: lvl } = await asUser(auth2).rpc("member_level", { _ws: lead.workspace_id, _module: "telegram" });
+  if (Number(lvl) < 2) throw new Error("Voc\xEA n\xE3o tem permiss\xE3o para mandar mensagens.");
+  const text = String(b.text ?? "").trim().slice(0, 4e3);
+  if (!text) throw new Error("Escreva a mensagem.");
+  const bot = await loadBot(lead.bot_id);
+  if (!bot) throw new Error("Rob\xF4 n\xE3o encontrado.");
+  try {
+    await tg(await botToken(bot), "sendMessage", { chat_id: lead.chat_id, text });
+  } catch (e) {
+    const m = e.message;
+    if (/blocked|deactivated/i.test(m)) {
+      await db.from("bot_leads").update({ is_blocked: true }).eq("id", lead.id);
+      throw new Error("Esse lead bloqueou o rob\xF4.");
+    }
+    throw e;
+  }
+  await logMessage(lead.workspace_id, lead.id, "out", text, "painel");
+  return { ok: true };
+}
+async function handleAdmin(req) {
+  const auth2 = req.headers.get("authorization") ?? "";
+  const json = (b2, status = 200) => new Response(JSON.stringify(b2), { status, headers: { "Content-Type": "application/json", ...corsFor(req) } });
+  const { data: who } = await asUser(auth2).auth.getUser();
+  if (!who?.user) return json({ error: "Fa\xE7a login de novo." }, 401);
+  const { data: okRate } = await db.rpc("rate_ok", { _key: `admin:${who.user.id}`, _max: 60, _secs: 60 });
+  if (okRate === false) return json({ error: "Muitas a\xE7\xF5es seguidas. Espere um minuto e tente de novo." }, 429);
+  const b = await req.json().catch(() => ({}));
+  try {
+    if (b.action === "send_message") return json(await sendToLead(auth2, b));
+    const ws = b.action === "create_bot" ? String(b.workspace_id ?? "") : await ownerOf(b);
+    if (!ws) throw new Error("Cadastro n\xE3o encontrado.");
+    await canManage(auth2, ws);
+    if (b.action === "create_bot") return json(await createBot(auth2, b));
+    if (b.action === "save_tracking_keys") return json(await saveTrackingKeys(auth2, b));
+    if (b.action === "test_webhook") return json(await testWebhook(b.webhook_id));
+    if (b.action === "cache_media") return json(await cacheFlow(String(b.flow_id), 12, true));
+    if (b.action === "cache_status") return json(await cacheFlow(String(b.flow_id), 0, true));
+    if (b.action === "set_commands") return json(await setFlowCommands(String(b.flow_id)));
+    if (b.action === "set_test_lead") return json(await setTestLead(b));
+    if (b.action === "run_block") return json(await runBlockForTesters(String(b.flow_id), String(b.node_id)));
+    const target = b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id);
+    if (b.action === "save_bot_token") return json(await saveBotToken(auth2, b));
+    if (b.action === "set_mode") return json(await setMode(target, String(b.mode)));
+    if (b.action === "reset_webhook") {
+      if (target.mode !== "ativo") throw new Error('Esse rob\xF4 est\xE1 como "S\xF3 registro". Mude para "Vender pelo Superflow" antes de reconectar.');
+      await setWebhook(target, await botToken(target));
+      return json({ ok: true });
+    }
+    if (b.action === "bot_status") return json(await botStatus(target));
+    if (b.action === "delete_bot") return json(await deleteBot(target));
+    if (b.action === "refresh_groups") return json(await refreshGroups(target));
+    if (b.action === "save_gateway_keys") return json(await saveGatewayKeys(auth2, b));
+    if (b.action === "test_gateway") return json(await testGateway(b));
+    throw new Error("A\xE7\xE3o desconhecida.");
+  } catch (e) {
+    return json({ error: publicMessage(e) }, 400);
+  }
+}
+var EXTRA = (Deno.env.get("ALLOWED_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+function allowedOrigin(origin) {
+  if (!origin) return null;
+  if (EXTRA.includes(origin)) return origin;
+  if (/^https:\/\/superflowbyclaude(-[a-z0-9-]+)?\.vercel\.app$/.test(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return null;
+}
+function corsFor(req) {
+  const o = allowedOrigin(req.headers.get("origin"));
+  return {
+    ...o ? { "Access-Control-Allow-Origin": o } : {},
+    Vary: "Origin",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS"
+  };
+}
+var INTERNAL = /violates|relation |column |syntax error|duplicate key|permission denied for|function .* does not exist|null value in|invalid input syntax|JWT|PGRST/i;
+function publicMessage(e) {
+  const m = e?.message ?? "Erro";
+  if (INTERNAL.test(m)) {
+    console.error("interno", m);
+    return "N\xE3o consegui concluir agora. Tente de novo em instantes.";
+  }
+  return m;
+}
+async function setFlowCommands(flowId) {
+  const { data: bots } = await db.from("bots").select("*").eq("default_flow_id", flowId).not("token_secret_id", "is", null);
+  const { data: flow } = await db.from("bot_flows").select("id,name,settings").eq("id", flowId).maybeSingle();
+  let ok2 = 0;
+  const falhas = [];
+  for (const bot of bots ?? []) {
+    try {
+      await applyCommands(await botToken(bot), flow);
+      ok2++;
+    } catch (e) {
+      falhas.push(`${bot.name}: ${e.message}`);
+    }
+  }
+  return { robos: ok2, falhas };
+}
+async function setTestLead(b) {
+  const on = b.on === true;
+  const { data: lead } = await db.from("bot_leads").update({ is_test: on }).eq("id", b.lead_id).select("id,bot_id,chat_id").maybeSingle();
+  if (!lead) throw new Error("Lead n\xE3o encontrado.");
+  const bot = await loadBot(lead.bot_id);
+  if (bot?.mode === "ativo" && bot.token_secret_id) await setTestMenu(await botToken(bot), lead.chat_id, await loadFlow(bot), on).catch((e) => console.error("menu teste", e.message));
+  return { ok: true };
+}
+async function runBlockForTesters(flowId, nodeId) {
+  const { data: bots } = await db.from("bots").select("id").eq("default_flow_id", flowId).eq("mode", "ativo");
+  const ids = (bots ?? []).map((x) => x.id);
+  const { data: leads } = ids.length ? await db.from("bot_leads").select("id,bot_id").in("bot_id", ids).eq("is_test", true).eq("is_blocked", false) : { data: [] };
+  if (!leads?.length) throw new Error('Nenhuma conta de teste nos rob\xF4s deste fluxo. Mande /start no rob\xF4 com a sua conta e, em Clientes, abra a sua ficha e ligue "Conta de teste".');
+  let n = 0;
+  for (const l of leads) {
+    const c = await ctxFor(l.bot_id, l.id);
+    if (!c || c.flow.id !== flowId || !c.board.nodes.some((x) => x.id === nodeId)) continue;
+    await run2(c, nodeId);
+    n++;
+  }
+  if (!n) throw new Error('O rob\xF4 ainda n\xE3o tem esse bloco: salve o quadro (Ctrl+S) e confira se "O rob\xF4 segue este quadro" est\xE1 ligado.');
+  return { enviados: n };
+}
+
+// supabase/functions/telegram/alerts.ts
+async function alert(bot, what, detail = "") {
+  try {
+    const flow = await loadFlow(bot);
+    const gid = flow?.settings.alert_group_id;
+    if (!gid) return;
+    const { data: ok2 } = await db.rpc("rate_ok", { _key: `alert:${bot.id}:${what}:${detail.slice(0, 80)}`, _max: 1, _secs: 900 });
+    if (ok2 === false) return;
+    const { data: grp } = await db.from("vip_groups").select("chat_id").eq("id", gid).maybeSingle();
+    if (!grp) return;
+    const text = `\u26A0\uFE0F <b>Alerta \xB7 @${esc(bot.username ?? bot.name)}</b>
+${esc(what)}${detail ? `
+<code>${esc(detail.slice(0, 500))}</code>` : ""}`;
+    await tg(await botToken(bot), "sendMessage", { chat_id: grp.chat_id, text, parse_mode: "HTML" });
+  } catch (e) {
+    console.error("alerta", e.message);
+  }
 }
 
 // supabase/functions/telegram/notify.ts
@@ -2051,7 +2127,7 @@ Acesso v\xE1lido at\xE9 ${new Date(g.ends_at).toLocaleDateString("pt-BR", { time
   }
 }
 async function confirmAndDeliver(p, opts) {
-  if (p.status !== "pago") {
+  if (p.status !== "pago" && !p.is_test) {
     const gw = await loadGateway(p.gateway_id);
     if (!gw) throw new Error("Gateway do pagamento n\xE3o existe mais.");
     const r = await check2(gw, p.external_id);
@@ -2067,6 +2143,7 @@ async function confirmAndDeliver(p, opts) {
   const board = (bot ? (await loadFlow(bot))?.settings : void 0)?.engine === "quadro";
   if (!g.already && !board) await scheduleUpsell(p).catch((e) => console.error("upsell", e.message));
   if (!g.already) await boardPaid(p).catch((e) => console.error("quadro pago", e.message));
+  if (p.is_test) return g.already ? "ja_liberado" : "liberado";
   if (!g.already && bot) await track("paid", { bot, leadId: p.lead_id, payment: p });
   if (!g.already && bot) await notifySale(bot, p).catch((e) => console.error("aviso de venda", e.message));
   if (!g.already && p.campaign_id && p.lead_id) await db.from("remarketing_sends").update({ status: "convertido" }).eq("campaign_id", p.campaign_id).eq("lead_id", p.lead_id);
@@ -2480,7 +2557,7 @@ async function handleTelegram(req, botId) {
     const m = u.message;
     if (m?.chat?.type === "private" && m.text?.startsWith("/start")) await onStart(bot, token2, m);
     else if (m?.chat?.type === "private" && m.text?.startsWith("/")) {
-      const r = await onCommand(bot, token2, m, await loadFlow(bot));
+      const r = await onTestCommand(bot, token2, m) || await onCommand(bot, token2, m, await loadFlow(bot));
       if (r === "start") await onStart(bot, token2, m);
       await onOtherMessage(bot, m);
     } else if (m?.chat?.type === "private") await onOtherMessage(bot, m);

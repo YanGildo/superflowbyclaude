@@ -387,7 +387,7 @@ async function onDynamicBuy(c: BCtx, n: BNode, linked: boolean) {
 }
 
 /** Monta o contexto a partir do robô e do lead (para o agendador e para o pagamento aprovado). */
-async function ctxFor(botId: string, leadId: string): Promise<BCtx | null> {
+export async function ctxFor(botId: string, leadId: string): Promise<BCtx | null> {
   const bot = await loadBot(botId);
   const flow = bot ? await loadFlow(bot) : null;
   const board = boardOf(flow);
@@ -412,7 +412,7 @@ export async function boardPaid(p: Payment) {
 
 /** Comprou desde que entrou na fila? (espera com "só se não comprou") */
 async function boughtSince(leadId: string, since: string) {
-  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId).eq("status", "pago").gte("paid_at", since);
+  const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("lead_id", leadId).in("status", ["pago", "teste"]).gte("paid_at", since);
   return (count ?? 0) > 0;
 }
 
@@ -425,7 +425,7 @@ export async function runBoardQueue() {
   for (const r of (rows ?? []) as Any[]) {
     let status = "feito";
     try {
-      const paidNow = r.payment_id ? (await db.from("payments").select("status").eq("id", r.payment_id).maybeSingle()).data?.status === "pago" : false;
+      const paidNow = r.payment_id ? ["pago", "teste"].includes((await db.from("payments").select("status").eq("id", r.payment_id).maybeSingle()).data?.status) : false;
       if ((r.handle === "unpaid" && paidNow) || (r.cancel_if_paid && await boughtSince(r.lead_id, r.created_at))) status = "cancelado";
       else {
         const c = await ctxFor(r.bot_id, r.lead_id);

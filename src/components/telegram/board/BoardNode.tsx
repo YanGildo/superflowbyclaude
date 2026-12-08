@@ -6,8 +6,8 @@ import { useOffers } from "@/hooks/useTelegram";
 import type { TgBlockStats } from "@/hooks/useTgBoard";
 import { tgBlock, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { useBoardTheme } from "@/lib/tgBoardTheme";
-import { useOpenPreview } from "@/lib/tgBoardFlow";
-import { Eye } from "lucide-react";
+import { useCollapse, useOpenPreview, useRunBlock } from "@/lib/tgBoardFlow";
+import { Eye, Play } from "lucide-react";
 import { StatsBar } from "./BoardStats";
 import { ComboView, DelayView, Keyboard, MessageView, Out, PlansView, StartView, YesNoView } from "./TgView";
 import { PixView } from "./PixView";
@@ -15,7 +15,18 @@ import { buttonKeys, planKeys } from "@/lib/tgBoardKeys";
 import { DropZone } from "./DropZone";
 import type { TgOffer } from "@/integrations/supabase/types";
 
-export type BoardFlowNode = Node<TgBoardData & { stats?: TgBlockStats }, TgBoardKind>;
+export type BoardFlowNode = Node<TgBoardData & { stats?: TgBlockStats; hiddenCount?: number }, TgBoardKind>;
+
+/** Rodapé do bloco recolhido: quantos blocos estão escondidos e o botão de expandir. */
+function Collapsed({ id, count }: { id: string; count: number }) {
+  const toggle = useCollapse();
+  return (
+    <button type="button" className="nodrag flex w-full items-center justify-center gap-1 rounded-b-xl border-t bg-muted px-2 py-1 text-[11px] font-medium hover:bg-accent"
+      onClick={(e) => { e.stopPropagation(); toggle(id, false); }}>
+      ▸ {count} {count === 1 ? "bloco recolhido" : "blocos recolhidos"} · Expandir
+    </button>
+  );
+}
 
 function MessageBody({ id, data, offers }: { id: string; data: TgBoardData; offers: TgOffer[] }) {
   return (
@@ -38,13 +49,27 @@ function Body({ id, type, data }: { id: string; type: TgBoardKind; data: TgBoard
   return <StartView />;
 }
 
+/** Olhinho (prévia no celular) e ▶ (manda o bloco para a conta de teste no Telegram). */
+function HeaderActions({ id, type }: { id: string; type: TgBoardKind }) {
+  const openPreview = useOpenPreview();
+  const runBlock = useRunBlock();
+  if (type === "delay") return null;
+  const btn = "nodrag grid size-6 shrink-0 place-items-center rounded hover:bg-white/20";
+  const click = (f: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); f(); };
+  return (
+    <div className="ml-auto flex shrink-0 items-center">
+      {type !== "start" && <button type="button" className={btn} aria-label="Ver prévia no celular" title="Ver prévia no celular" onClick={click(() => openPreview(id))}><Eye className="size-4" /></button>}
+      {runBlock && <button type="button" className={btn} aria-label="Enviar este bloco para a minha conta de teste no Telegram" title="Enviar para a conta de teste no Telegram" onClick={click(() => runBlock(id))}><Play className="size-4" /></button>}
+    </div>
+  );
+}
+
 /** Bloco do quadro: cabeçalho colorido e, embaixo, a mensagem inteira do jeito que aparece no Telegram (a altura acompanha o texto; a largura dá para puxar pelas bordas quando o bloco está selecionado). Cada botão tem sua bolinha de saída. */
 function BoardNodeImpl({ id, type, data, selected }: NodeProps<BoardFlowNode>) {
   const def = tgBlock(type);
   const t = useBoardTheme();
   const Icon = def.icon;
   const { updateNode } = useReactFlow();
-  const openPreview = useOpenPreview();
   return (
     <div className={cn("flex w-full min-w-[240px] flex-col rounded-xl border bg-card shadow-sm", selected && "ring-2 ring-ring ring-offset-2 ring-offset-background")}>
       {selected && (["left", "right"] as const).map((p) => (
@@ -54,15 +79,13 @@ function BoardNodeImpl({ id, type, data, selected }: NodeProps<BoardFlowNode>) {
       <div className="flex items-center gap-2 rounded-t-xl px-3 py-1.5 text-white" style={{ background: data.color || def.color }}>
         <Icon className="size-4 shrink-0" />
         <p className="truncate text-[13px] font-semibold">{data.label || def.label}</p>
-        {type !== "start" && type !== "delay" && (
-          <button type="button" className="nodrag ml-auto grid size-6 shrink-0 place-items-center rounded hover:bg-white/20" aria-label="Ver prévia no celular" title="Ver prévia no celular"
-            onClick={(e) => { e.stopPropagation(); openPreview(id); }}><Eye className="size-4" /></button>
-        )}
+        <HeaderActions id={id} type={type} />
       </div>
       {data.stats && <StatsBar type={type} s={data.stats} />}
-      <DropZone id={id} className="rounded-b-xl px-2 py-2" style={{ background: t.chat }}>
+      <DropZone id={id} className={cn("px-2 py-2", !data.collapsed && "rounded-b-xl")} style={{ background: t.chat }}>
         <Body id={id} type={type} data={data} />
       </DropZone>
+      {data.collapsed && <Collapsed id={id} count={data.hiddenCount ?? 0} />}
     </div>
   );
 }

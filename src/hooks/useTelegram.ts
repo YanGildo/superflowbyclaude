@@ -26,7 +26,7 @@ export function usePayments(days = 30) {
     queryFn: async () => {
       const since = new Date(Date.now() - days * 86400_000).toISOString();
       const { data, error } = await supabase.from("payments").select("id,workspace_id,bot_id,lead_id,offer_id,gateway_id,external_id,amount,fee,status,kind,paid_at,created_at,bot_leads(first_name,last_name,username)")
-        .eq("workspace_id", scope.wsId).gte("created_at", since).order("created_at", { ascending: false }).limit(1000);
+        .eq("workspace_id", scope.wsId).eq("is_test", false).gte("created_at", since).order("created_at", { ascending: false }).limit(1000);
       if (error) throw error;
       return (data ?? []) as unknown as TgPayment[];
     },
@@ -61,7 +61,9 @@ export type AdminBody =
   | { action: "cache_media" | "cache_status" | "set_commands"; flow_id: string }
   | { action: "set_mode"; bot_id: string; mode: "ativo" | "registro" }
   | { action: "test_gateway"; gateway_id: string }
-  | { action: "send_message"; lead_id: string; text: string };
+  | { action: "send_message"; lead_id: string; text: string }
+  | { action: "set_test_lead"; lead_id: string; on: boolean }
+  | { action: "run_block"; flow_id: string; node_id: string };
 
 /** Endereço de aviso (webhook) do gateway no servidor. */
 export const gatewayWebhookUrl = (id: string) => `${supabaseUrl}/functions/v1/telegram/pay/${id}`;

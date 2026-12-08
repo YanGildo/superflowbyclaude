@@ -78,16 +78,24 @@ export function handleOf(d: TgBoardData, ref: ItemRef): string | undefined {
   return undefined;
 }
 
-/** Peça escolhida no Quadro (clique) e as ações sobre ela; os blocos leem daqui para desenhar o destaque. */
+export type ItemPick = { node: string; ref: ItemRef };
+/** Peças escolhidas no Quadro (clique; Ctrl+clique soma) e as ações sobre elas; os blocos leem daqui para desenhar o destaque. */
 export type ItemsApi = {
-  picked: { node: string; ref: ItemRef } | null;
-  pick: (node: string, ref: ItemRef | null) => void;
+  /** A última escolhida (a que mostra a barrinha de ações). */
+  picked: ItemPick | null;
+  picks: ItemPick[];
+  /** add = Ctrl+clique: soma (ou tira) da seleção em vez de trocar. ref null = limpa. */
+  pick: (node: string, ref: ItemRef | null, add?: boolean) => void;
   copy: () => void; duplicate: () => void; remove: () => void;
-  /** Solta uma peça arrastada em outro bloco. copy = Ctrl/Alt segurado (copia em vez de mover). */
-  drop: (from: string, ref: ItemRef, to: string, copy: boolean) => void;
+  /** Solta peças arrastadas em outro bloco. copy = Ctrl/Alt segurado (copia em vez de mover). */
+  drop: (list: ItemPick[], to: string, copy: boolean) => void;
+  /** Peça nova vinda da aba esquerda (botão, plano). */
+  add: (to: string, item: BoardItem) => void;
 };
+/** O que vai no arraste: peças de blocos (list) ou uma peça nova da aba esquerda (item). */
+export type ItemDrag = { list?: ItemPick[]; item?: BoardItem };
 export const ITEM_DRAG = "application/superflow-tg-item";
-export const BoardItemsContext = createContext<ItemsApi>({ picked: null, pick: () => undefined, copy: () => undefined, duplicate: () => undefined, remove: () => undefined, drop: () => undefined });
+export const BoardItemsContext = createContext<ItemsApi>({ picked: null, picks: [], pick: () => undefined, copy: () => undefined, duplicate: () => undefined, remove: () => undefined, drop: () => undefined, add: () => undefined });
 
 /** Planos usados por um bloco (vitrine, combo, mensagem, order bump, upsell). */
 export const offersIn = (d: TgBoardData) => [...(d.offer_ids ?? []), ...(d.offer_id ? [d.offer_id] : [])];
