@@ -59,3 +59,19 @@ export function comboKeyboard(cfg: ComboCfg, offers: Offer[], picked: string[], 
 
 /** Itens do combo, na ordem escolhida, só os que ainda existem e estão ativos. */
 export const comboOffers = (cfg: ComboCfg, all: Offer[]) => (cfg.offer_ids ?? []).map((id) => all.find((o) => o.id === id)).filter(Boolean) as Offer[];
+
+/** Order bump: item com a mesma etiqueta do plano escolhido (ex.: Acervo mensal → Acervo vitalício) é upgrade. */
+export const isUpgrade = (base: Offer, o: Offer) => !!base.tag && o.tag === base.tag && o.id !== base.id;
+
+/** O que entra no preço do bump: o upgrade marcado toma o lugar do plano (paga um só, não os dois). */
+export function bumpSel(base: Offer, sel: Offer[]) {
+  const up = sel.find((o) => isUpgrade(base, o));
+  const extras = sel.filter((o) => o !== up);
+  return { main: up ?? base, extras, all: [up ?? base, ...extras] };
+}
+
+/** Observação automática no texto do bump quando há upgrade na lista. */
+export const upgradeNote = (base: Offer, offers: Offer[]) => {
+  const up = offers.find((o) => isUpgrade(base, o));
+  return up ? `⬆️ <i>Upgrade: marcando <b>${up.name}</b>, ele substitui o seu ${base.name}. Você paga só a diferença, não os dois.</i>` : "";
+};

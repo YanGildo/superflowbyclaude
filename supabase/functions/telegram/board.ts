@@ -8,7 +8,7 @@ import { createPix } from "./pix.ts";
 import { discounted, offersOf, type Offer } from "./plans.ts";
 import { botToken } from "./db.ts";
 import { brl, cachedIds, esc, fileIdOf, remember, tg } from "./tg.ts";
-import { comboKeyboard, comboOffers, comboPrice, comboRules, toggle, type ComboCfg } from "./combo.ts";
+import { bumpSel, comboKeyboard, comboOffers, comboPrice, comboRules, isUpgrade, toggle, upgradeNote, type ComboCfg } from "./combo.ts";
 import { ownedOffers, packFor, packVars } from "./pack.ts";
 import { cleanLabel, focusVars, getFocus, lifetimeOf, mediaForFocus, setFocus } from "./focus.ts";
 
@@ -169,9 +169,12 @@ async function bumpBase(c: BCtx): Promise<BumpBase | null> {
 function bumpKb(n: BNode, offers: Offer[], picked: string[], base: Offer): Kb {
   const d = (n.data ?? {}) as Any;
   const custom = (d.plan_buttons ?? {}) as Record<string, { text?: string; color?: Btn["color"] }>;
-  const rows: Kb = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "✅" : "⬜"} ${custom[o.id]?.text || `${o.name} · ${brl(Number(o.price))}`}`.slice(0, 64), callback_data: `g:${n.id}:t:${o.id}` }, custom[o.id]?.color ?? null)]);
+  const label = (o: Offer) => isUpgrade(base, o)
+    ? `⬆️ Upgrade: ${o.name} · +${brl(Math.max(0, Number(o.price) - Number(base.price)))}`
+    : `${o.name} · ${brl(Number(o.price))}`;
+  const rows: Kb = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "✅" : "⬜"} ${custom[o.id]?.text || label(o)}`.slice(0, 64), callback_data: `g:${n.id}:t:${o.id}` }, custom[o.id]?.color ?? null)]);
   const sel = offers.filter((o) => picked.includes(o.id));
-  const p = comboPrice(d, [base, ...sel]);
+  const p = comboPrice(d, bumpSel(base, sel).all);
   rows.push([sel.length
     ? paint({ text: `${d.finish_text || "💰 Finalizar"} · ${brl(p.total)}${p.label}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, "success")
     : paint({ text: `${d.skip_text || "➡️ Não, quero só o meu plano"} · ${brl(base.price)}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, null)]);
@@ -188,7 +191,9 @@ async function runCombo(c: BCtx, n: BNode) {
     return await follow(c, n.id, "ok");
   }
   await setState(c, { ...(bb?.s ?? await getState(c)), combo: [] });
-  const rules = comboRules(d);
+  const rules = [comboRules(d), bb ? upgradeNote(bb.base, offers) : ""].filter(Boolean).join("
+
+");
   const v = { ...vars(c), produto: esc(bb?.base.name ?? ""), valor: brl(bb?.base.price ?? 0) };
   const text = `${fill(d.text || (bb ? "Antes de pagar: quer levar mais grupos com desconto? 👇" : "Monte seu combo 👇"), v)}${rules ? `\n\n${rules}` : ""}`;
   await sendRich(c, d, text, bb ? bumpKb(n, offers, [], bb.base) : comboKb(n, offers, []));
@@ -198,8 +203,11 @@ async function runCombo(c: BCtx, n: BNode) {
 /** Fim do order bump: o plano escolhido + os marcados (com o desconto do combo), ou só o plano. */
 async function finishBump(c: BCtx, n: BNode, offers: Offer[], bb: BumpBase) {
   const sel = offers.filter((o) => (bb.s.combo ?? []).includes(o.id));
-  const { total } = comboPrice(n.data ?? {}, [bb.base, ...sel]);
-  await setState(c, { ...bb.s, extras: sel.map((o) => o.id), ...(sel.length ? { total } : {}), combo: [] });
+  const b = bumpSel(bb.base, sel);
+  const { total } = comboPrice(n.data ?? {}, b.all);
+  // Upgrade: o plano passa a ser o marcado (ex.: vitalício no lugar do mensal), cobrado uma vez só.
+  const up = b.main.id !== bb.base.id ? { offer: b.main.id, pct: 0 } : {};
+  await setState(c, { ...bb.s, ...up, extras: b.extras.map((o) => o.id), ...(sel.length ? { total } : {}), combo: [] });
   if (targets(c, n.id, "ok").length) await follow(c, n.id, "ok"); else await runPix(c, { id: n.id, type: "pix", data: {} });
   return "";
 }
@@ -212,7 +220,11 @@ async function onCombo(c: BCtx, n: BNode, handle: string) {
   const s = bb?.s ?? await getState(c);
   const offers = (await comboItems(c, d)).filter((o) => o.id !== bb?.base.id);
   if (handle.startsWith("t:")) {
-    const picked = toggle(d, s.combo ?? [], handle.slice(2));
+    const id = handle.slice(2);
+    let picked = toggle(d, s.combo ?? [], id);
+    // Só um upgrade por vez (trimestral × vitalício).
+    const isUp = (x: string) => { const o = offers.find((y) => y.id === x); return !!bb && !!o && isUpgrade(bb.base, o); };
+    if (picked.includes(id) && isUp(id)) picked = picked.filter((x) => x === id || !isUp(x));
     await setState(c, { ...s, combo: picked });
     const kb = bb ? bumpKb(n, offers, picked, bb.base) : comboKb(n, offers, picked);
     if (c.messageId) await tg(c.token, "editMessageReplyMarkup", { chat_id: c.chatId, message_id: c.messageId, reply_markup: { inline_keyboard: kb } }).catch(() => {});

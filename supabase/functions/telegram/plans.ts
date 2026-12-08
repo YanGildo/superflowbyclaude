@@ -5,8 +5,10 @@ import { brl, esc, tg } from "./tg.ts";
 export type Offer = {
   id: string; name: string; description: string | null; price: number; access_days: number | null;
   gateway_id: string | null; business_id: string | null; role: string; delivery: Record<string, unknown> | null;
+  /** Etiqueta do produto: planos com a mesma (ex.: "Acervo" mensal/trimestral/vitalício) são versões do mesmo grupo. */
+  tag?: string | null;
 };
-const COLS = "id,name,description,price,access_days,gateway_id,business_id,role,delivery";
+const COLS = "id,name,description,price,access_days,gateway_id,business_id,role,delivery,tag";
 
 /** Produtos ativos do fluxo do robô, do papel pedido (plano, pack, upsell, bump). Robôs antigos sem fluxo: os ligados ao robô. */
 export async function offersOf(bot: Bot, roles: string[] = ["plano"]): Promise<Offer[]> {
