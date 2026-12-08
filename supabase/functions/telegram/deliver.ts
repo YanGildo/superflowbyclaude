@@ -30,7 +30,7 @@ async function testLinks(p: Payment) {
     .map((o) => [{ text: `Entrar: ${o.name}`, url: `https://t.me/+TESTE-${o.id.slice(0, 8)}` }]);
 }
 
-/** Cria um convite de uso único (1 pessoa, vale 24 h) para cada grupo e manda para quem pagou. */
+/** Cria um convite de uso único (1 pessoa; depois de usado, expira) para cada grupo e manda para quem pagou. */
 async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | null) {
   if (!g.chat_id) return;
   const buttons: { text: string; url: string }[][] = [];
@@ -38,7 +38,7 @@ async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | nul
   for (const grp of g.groups) {
     try {
       const link = await tg<{ invite_link: string }>(token, "createChatInviteLink", {
-        chat_id: grp.chat_id, member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + 86400,
+        chat_id: grp.chat_id, member_limit: 1,
         name: `Pedido ${p.id.slice(0, 8)}`,
       });
       await db.from("subscriptions").update({ invite_link: link.invite_link }).eq("id", grp.subscription_id);
@@ -57,7 +57,7 @@ async function sendInvites(token: string, p: Payment, g: Grant, flow: Flow | nul
   const lines = [
     `${head}${until}`,
     buttons.length ? "👇 Toque para entrar:" : "",
-    buttons.length ? "⚠️ <i>Cada link de acesso é único: funciona uma única vez e vale por 24 h. Se perder o link ou o acesso, será preciso fazer uma nova compra.</i>" : "",
+    buttons.length ? "⚠️ <i>Cada link de acesso é único: depois que você entrar, ele expira. Se perder o link ou o acesso, será preciso fazer uma nova compra.</i>" : "",
     fake.length ? "🧪 Modo teste: os planos sem grupo ligado ganharam um link de mentira (não abre nada)." : "",
     failed.length ? `⚠️ Não consegui gerar o convite de: ${esc(failed.join(", "))}. A equipe já foi avisada e vai te mandar o acesso.` : "",
   ].filter(Boolean);

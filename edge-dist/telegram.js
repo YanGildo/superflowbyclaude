@@ -2105,7 +2105,6 @@ async function sendInvites(token2, p, g, flow) {
       const link = await tg(token2, "createChatInviteLink", {
         chat_id: grp.chat_id,
         member_limit: 1,
-        expire_date: Math.floor(Date.now() / 1e3) + 86400,
         name: `Pedido ${p.id.slice(0, 8)}`
       });
       await db.from("subscriptions").update({ invite_link: link.invite_link }).eq("id", grp.subscription_id);
@@ -2125,7 +2124,7 @@ Acesso v\xE1lido at\xE9 ${new Date(g.ends_at).toLocaleDateString("pt-BR", { time
   const lines = [
     `${head}${until}`,
     buttons.length ? "\u{1F447} Toque para entrar:" : "",
-    buttons.length ? "\u26A0\uFE0F <i>Cada link de acesso \xE9 \xFAnico: funciona uma \xFAnica vez e vale por 24 h. Se perder o link ou o acesso, ser\xE1 preciso fazer uma nova compra.</i>" : "",
+    buttons.length ? "\u26A0\uFE0F <i>Cada link de acesso \xE9 \xFAnico: depois que voc\xEA entrar, ele expira. Se perder o link ou o acesso, ser\xE1 preciso fazer uma nova compra.</i>" : "",
     fake.length ? "\u{1F9EA} Modo teste: os planos sem grupo ligado ganharam um link de mentira (n\xE3o abre nada)." : "",
     failed.length ? `\u26A0\uFE0F N\xE3o consegui gerar o convite de: ${esc(failed.join(", "))}. A equipe j\xE1 foi avisada e vai te mandar o acesso.` : ""
   ].filter(Boolean);
