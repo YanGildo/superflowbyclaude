@@ -556,11 +556,12 @@ async function upload(token2, chatId, m) {
   return fileIdOf(b.result, field);
 }
 async function cacheFlow(flowId, budget = 4, force = false) {
-  const out = { enviadas: 0, ja_estavam: 0, falhas: [], sem_permissao: [] };
+  const out = { enviadas: 0, ja_estavam: 0, falhas: [], sem_permissao: [], total: 0, faltam: 0, robos: 0 };
   const { data: f } = await db.from("bot_flows").select("settings").eq("id", flowId).maybeSingle();
   const groupId = f?.settings?.notify_group_id;
   if (!groupId) return out;
   const media = await flowMedia(flowId);
+  out.total = media.length;
   const { data: bots } = await db.from("bots").select("*").eq("default_flow_id", flowId).not("token_secret_id", "is", null);
   for (const bot of bots ?? []) {
     const chat = await chatFor(bot, groupId);
@@ -571,20 +572,28 @@ async function cacheFlow(flowId, budget = 4, force = false) {
     const token2 = await botToken(bot);
     const key = token2.split(":")[0];
     const have = await cachedIds(key, media.map((m) => m.url));
+    out.robos++;
     for (const m of media) {
       if (have.has(m.url)) {
         out.ja_estavam++;
         continue;
       }
-      if (out.enviadas >= budget) break;
+      if (out.enviadas >= budget) {
+        out.faltam++;
+        continue;
+      }
       if (!force) {
         const { data: ok2 } = await db.rpc("rate_ok", { _key: `cache:${key}:${m.url}`.slice(0, 200), _max: 1, _secs: 21600 });
-        if (ok2 === false) continue;
+        if (ok2 === false) {
+          out.faltam++;
+          continue;
+        }
       }
       try {
         await remember(key, m.url, await upload(token2, chat, m));
         out.enviadas++;
       } catch (e) {
+        out.faltam++;
         out.falhas.push(`${nameOf(m.url)}: ${e.message}`);
       }
     }
@@ -813,6 +822,7 @@ async function handleAdmin(req) {
     if (b.action === "save_tracking_keys") return json(await saveTrackingKeys(auth2, b));
     if (b.action === "test_webhook") return json(await testWebhook(b.webhook_id));
     if (b.action === "cache_media") return json(await cacheFlow(String(b.flow_id), 12, true));
+    if (b.action === "cache_status") return json(await cacheFlow(String(b.flow_id), 0, true));
     const target = b.bot_id ? await loadBot(b.bot_id) : await loadGateway(b.gateway_id);
     if (b.action === "save_bot_token") return json(await saveBotToken(auth2, b));
     if (b.action === "set_mode") return json(await setMode(target, String(b.mode)));
@@ -1416,6 +1426,11 @@ function lifetimeOf(offers) {
   return [...life.length ? life : offers].sort((a, b) => Number(b.price) - Number(a.price))[0];
 }
 var focusVars = (f) => ({ vip: f?.label ?? "VIP", VIP: (f?.label ?? "VIP").toLocaleUpperCase("pt-BR") });
+async function mediaForFocus(media, only, leadId, flowId) {
+  if (!only || !Object.values(only).some((v) => v?.length)) return media;
+  const node = (await getFocus(leadId, flowId))?.node;
+  return media.filter((m) => !only[m.url]?.length || !!node && only[m.url].includes(node));
+}
 
 // supabase/functions/telegram/board.ts
 function boardOf(flow) {
@@ -1436,7 +1451,7 @@ async function follow(c, id, handle) {
 }
 var kind = (m) => m.type === "video" ? "video" : "photo";
 async function sendRich(c, d, text, kb) {
-  const media = (d.media ?? []).filter((m) => m?.url).slice(0, 10);
+  const media = (await mediaForFocus((d.media ?? []).filter((m) => m?.url), d.media_for, c.leadId, c.flow.id)).slice(0, 10);
   const vis = media.filter((m) => m.type !== "audio");
   const base2 = { chat_id: c.chatId, ...d.protect ? { protect_content: true } : {} };
   const markup = kb.length ? { reply_markup: { inline_keyboard: kb } } : {};
@@ -1518,7 +1533,7 @@ async function runPlans(c, n) {
   if (n.type === "downsell" && d.dynamic) return await runDynamicDownsell(c, n);
   const all = await offersOf(c.bot, ["plano", "pack"]);
   const offers = (d.offer_ids ?? []).map((id) => all.find((o) => o.id === id)).filter(Boolean);
-  if (n.type !== "downsell" && offers.length) later(setFocus(c.leadId, c.flow.id, { offers: offers.map((o) => o.id), label: cleanLabel(d.vip_name || c.tap || d.label || offers[0].name) }));
+  if (n.type !== "downsell" && offers.length) later(setFocus(c.leadId, c.flow.id, { node: n.id, offers: offers.map((o) => o.id), label: cleanLabel(d.vip_name || c.tap || d.label || offers[0].name) }));
   const pct = Math.min(90, Math.max(0, Number(d.discount ?? 0)));
   const lines = offers.map((o) => `\u2022 <b>${esc(o.name)}</b> \u2014 ${pct ? `<s>${brl(o.price)}</s> ` : ""}${brl(discounted(o.price, pct))}`);
   const head = fill(d.text || (n.type === "downsell" ? "Ainda d\xE1 tempo! Liberei um desconto para voc\xEA:" : "Escolha seu plano:"), vars(c));
