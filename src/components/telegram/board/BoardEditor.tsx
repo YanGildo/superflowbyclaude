@@ -1,3 +1,4 @@
+import { BoardFlowContext } from "@/lib/tgBoardFlow";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, Controls, MiniMap, MarkerType, SelectionMode, useReactFlow, type Edge, type NodeTypes } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -139,6 +140,7 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
   return (
     <BoardThemeContext.Provider value={ui.theme}>
       <InlineEditContext.Provider value={{ editing: ui.editing, setEditing: ui.setEditing }}>
+      <BoardFlowContext.Provider value={flow.settings ?? {}}>
       <BoardItemsContext.Provider value={model.items}>
         <div className="flex h-full flex-col">
           <BoardToolbar flow={flow} onOrganize={a.organize} status={model.status} setEngine={model.setEngine} onSave={() => void model.save()} onVersions={() => { ui.setSel(null); setVersions((v) => !v); }} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
@@ -166,6 +168,7 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
         </div>
         {ui.menu && <BoardMenu menu={ui.menu} close={() => ui.setMenu(null)} a={a} node={menuNode ? { type: menuNode.type as TgBoardKind, data: menuNode.data } : undefined} />}
       </BoardItemsContext.Provider>
+      </BoardFlowContext.Provider>
       </InlineEditContext.Provider>
     </BoardThemeContext.Provider>
   );

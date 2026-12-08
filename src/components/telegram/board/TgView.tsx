@@ -3,7 +3,7 @@ import { Handle, Position } from "@xyflow/react";
 import { ExternalLink, Music, Play } from "lucide-react";
 import { brl } from "@/hooks/useTelegram";
 import type { TgMedia, TgOffer } from "@/integrations/supabase/types";
-import { comboTotal, TG_BTN_COLORS, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
+import { comboTotal, isPack, TG_BTN_COLORS, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { useBoardTheme } from "@/lib/tgBoardTheme";
 import { TgText } from "../flow/Preview";
 import { InlineText } from "./InlineText";
@@ -152,6 +152,7 @@ export function ComboView({ id, data, offers }: { id: string; data: TgBoardData;
 /** Order bump e upsell: pergunta de sim/não. */
 export function YesNoView({ id, type, data, offers }: { id: string; type: TgBoardKind; data: TgBoardData; offers: TgOffer[] }) {
   const t = useBoardTheme();
+  if (type === "upsell" && isPack(data)) return <PackView id={id} data={data} offers={offers} />;
   const o = offers.find((x) => x.id === data.offer_id);
   const price = o ? brl(Math.max(0.01, Math.round(Number(o.price) * (100 - Number(data.discount ?? 0))) / 100)) : "—";
   const keys: Key[] = [{ id: "yes", text: data.yes_text || `✅ Sim, quero (${price})`, color: "success" }, { id: "no", text: data.no_text || "Não, obrigado" }];
@@ -164,17 +165,19 @@ export function YesNoView({ id, type, data, offers }: { id: string; type: TgBoar
   );
 }
 
-/** Como o PIX aparece para a pessoa. */
-export function PixView({ data }: { data: TgBoardData }) {
+/** Upsell em pacote: todos os grupos marcados, com o preço para a quantidade cheia. */
+function PackView({ id, data, offers }: { id: string; data: TgBoardData; offers: TgOffer[] }) {
   const t = useBoardTheme();
+  const items = (data.offer_ids ?? []).map((x) => offers.find((o) => o.id === x)).filter(Boolean) as TgOffer[];
+  const total = comboTotal(data, items.map((o) => Number(o.price)));
+  const v = { quantidade: String(items.length), valor: brl(total.total) };
+  const yes = (data.yes_text || "✅ Quero os {quantidade} por {valor}").replace(/\{(quantidade|valor)\}/g, (_, k: "quantidade" | "valor") => v[k]);
+  const keys: Key[] = [{ id: "yes", text: yes, color: "success" }, { id: "no", text: data.no_text || "Não, obrigado" }];
+  const extra = <p className="mt-1 text-[11px] opacity-70">{items.length} grupos · {brl(total.full)} → {brl(total.total)} (pula o que a pessoa já tem)</p>;
   return (
     <div className="space-y-1">
-      <div className="rounded-xl px-2.5 py-1.5 text-[12px]" style={bubbleStyle(t)}>
-        💸 <b>Plano escolhido</b> — valor<br /><span className="font-mono text-[11px] opacity-70">00020126…5204 (copia e cola)</span>
-      </div>
-      <Keyboard rows={[{ text: "✅ Já paguei" }]} />
-      <div className="relative pt-1 text-right text-[11px]" style={{ color: t.muted }}>Pagou<Out id="paid" /></div>
-      <div className="relative text-right text-[11px]" style={{ color: t.muted }}>Não pagou em {data.unpaid_min ?? 30} min<Out id="unpaid" /></div>
+      {!items.length && <p className="rounded-md px-2 py-1 text-[11px]" style={bubbleStyle(t)}>⚠️ Escolha os grupos do pacote</p>}
+      <MessageView id={id} data={data} keys={keys} extra={extra} />
     </div>
   );
 }

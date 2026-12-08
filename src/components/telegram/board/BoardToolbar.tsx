@@ -49,7 +49,7 @@ export function BoardToolbar({ flow, onOrganize, status, setEngine, statsUi, his
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <Button size="icon" variant="ghost" className="size-8" aria-label="Desfazer (Ctrl+Z)" title="Desfazer (Ctrl+Z)" disabled={!history.canUndo} onClick={history.undo}><Undo2 className="size-4" /></Button>
         <Button size="icon" variant="ghost" className="size-8" aria-label="Refazer (Ctrl+Y)" title="Refazer (Ctrl+Y)" disabled={!history.canRedo} onClick={history.redo}><Redo2 className="size-4" /></Button>
-        <Button size="sm" variant="ghost" onClick={onOrganize} title="Organiza os blocos em colunas seguindo as setas"><LayoutGrid className="size-4" />Organizar</Button>
+        <Button size="sm" variant="ghost" onClick={onOrganize} title="Organiza os blocos. Cada clique troca o jeito: colunas, linhas por tipo, de cima para baixo"><LayoutGrid className="size-4" />Organizar</Button>
         <Button size="icon" variant="ghost" className="size-8" aria-label={theme === "escuro" ? "Quadro claro" : "Quadro escuro"} title={theme === "escuro" ? "Quadro claro" : "Quadro escuro"}
           onClick={() => setTheme(theme === "escuro" ? "claro" : "escuro")}>{theme === "escuro" ? <Sun className="size-4" /> : <Moon className="size-4" />}</Button>
         <Button size="sm" variant="ghost" onClick={onVersions} title="Histórico de versões"><History className="size-4" />Versões</Button>

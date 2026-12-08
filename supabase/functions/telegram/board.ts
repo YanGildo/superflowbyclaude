@@ -9,6 +9,7 @@ import { discounted, offersOf, type Offer } from "./plans.ts";
 import { botToken } from "./db.ts";
 import { brl, cachedIds, esc, fileIdOf, remember, tg } from "./tg.ts";
 import { comboKeyboard, comboOffers, comboPrice, comboRules, toggle, type ComboCfg } from "./combo.ts";
+import { ownedOffers, packFor, packVars } from "./pack.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -123,9 +124,18 @@ async function runPlans(c: BCtx, n: BNode) {
 const comboKb = (n: BNode, offers: Offer[], picked: string[]): Kb =>
   comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint as never);
 
+/** Itens do combo. Combo "depois da compra" (as_upsell) esconde o que a pessoa já tem. */
+async function comboItems(c: BCtx, d: ComboCfg & { as_upsell?: boolean }) {
+  const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack", "upsell"]));
+  if (!d.as_upsell) return offers;
+  const owned = await ownedOffers(c.leadId);
+  return offers.filter((o) => !owned.has(o.id));
+}
+
 async function runCombo(c: BCtx, n: BNode) {
   const d = (n.data ?? {}) as ComboCfg;
-  const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack"]));
+  const offers = await comboItems(c, d);
+  if (!offers.length) return await follow(c, n.id, "ok");
   await setState(c, { ...(await getState(c)), combo: [] });
   const rules = comboRules(d);
   const text = `${fill(d.text || "Monte seu combo 👇", vars(c))}${rules ? `\n\n${rules}` : ""}`;
@@ -137,7 +147,7 @@ async function runCombo(c: BCtx, n: BNode) {
 async function onCombo(c: BCtx, n: BNode, handle: string) {
   const d = (n.data ?? {}) as ComboCfg;
   const s = await getState(c);
-  const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack"]));
+  const offers = await comboItems(c, d);
   if (handle.startsWith("t:")) {
     const picked = toggle(d, s.combo ?? [], handle.slice(2));
     await setState(c, { ...s, combo: picked });
@@ -147,7 +157,7 @@ async function onCombo(c: BCtx, n: BNode, handle: string) {
   const sel = offers.filter((o) => (s.combo ?? []).includes(o.id));
   if (!sel.length) return "Marque pelo menos um item.";
   const { total } = comboPrice(d, sel);
-  await setState(c, { offer: sel[0].id, extras: sel.slice(1).map((o) => o.id), pct: 0, total, stage: "inicial", combo: [] });
+  await setState(c, { offer: sel[0].id, extras: sel.slice(1).map((o) => o.id), pct: 0, total, stage: (d as Any).as_upsell ? "upsell" : "inicial", combo: [] });
   if (targets(c, n.id, "ok").length) await follow(c, n.id, "ok"); else await runPix(c, { id: n.id, type: "pix", data: {} });
   return "";
 }
@@ -163,6 +173,30 @@ async function runYesNo(c: BCtx, n: BNode, offer: Offer | undefined, fallback: s
     [paint({ text: (d.no_text || "Não, obrigado").slice(0, 64), callback_data: `g:${n.id}:no` }, colorOf(c.flow, "decline"))],
   ]);
   await logMessage(c.bot.workspace_id, c.leadId, "out", text, n.type);
+}
+
+/** Upsell em pacote: vários grupos de uma vez (pula os que a pessoa já tem). Se já tem todos, segue "Recusou". */
+async function runUpsellPack(c: BCtx, n: BNode) {
+  const d = n.data ?? {};
+  const { items, total, full } = await packFor(d, await offersOf(c.bot, ["plano", "pack", "upsell"]), c.leadId);
+  if (!items.length) return await follow(c, n.id, "no");
+  const v = { ...vars(c), ...packVars(items, total, full) };
+  const text = fill(d.text || "🎁 <b>Oferta só para quem acabou de entrar!</b>\n\nLeve também:\n{produtos}\n\nDe <s>{de}</s> por apenas <b>{valor}</b>", v);
+  await sendRich(c, d, text, [
+    [paint({ text: fill(d.yes_text || "✅ Quero os {quantidade} por {valor}", v).slice(0, 64), callback_data: `g:${n.id}:yes` }, colorOf(c.flow, "accept"))],
+    [paint({ text: (d.no_text || "Não, obrigado").slice(0, 64), callback_data: `g:${n.id}:no` }, colorOf(c.flow, "decline"))],
+  ]);
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, "upsell");
+}
+
+/** "Sim" no upsell: guarda o que vai no PIX (pacote ou uma oferta só). Devolve false se não sobrou nada para vender. */
+async function acceptUpsell(c: BCtx, n: BNode) {
+  const d = n.data ?? {};
+  if (!d.offer_ids?.length) return await setState(c, { offer: d.offer_id, pct: Number(d.discount ?? 0), extras: [], stage: "upsell" }).then(() => true);
+  const { items, total } = await packFor(d, await offersOf(c.bot, ["plano", "pack", "upsell"]), c.leadId);
+  if (!items.length) return false;
+  await setState(c, { offer: items[0].id, extras: items.slice(1).map((o) => o.id), pct: 0, total, stage: "upsell" });
+  return true;
 }
 
 async function offerById(c: BCtx, id?: string) {
@@ -219,6 +253,7 @@ export async function run(c: BCtx, id: string) {
   if (n.type === "plans" || n.type === "downsell") return await runPlans(cc, n);
   if (n.type === "combo") return await runCombo(cc, n);
   if (n.type === "bump") return await runYesNo(cc, n, await offerById(cc, n.data?.offer_id), "Antes de pagar: quer levar também <b>{produto}</b> por mais {valor}?");
+  if (n.type === "upsell" && n.data?.offer_ids?.length) return await runUpsellPack(cc, n);
   if (n.type === "upsell") return await runYesNo(cc, n, await offerById(cc, n.data?.offer_id), "Quer turbinar seu acesso? <b>{produto}</b> por apenas {valor}:");
   if (n.type === "pix") return await runPix(cc, n);
   if (n.type === "delay") return await runDelay(cc, n);
@@ -261,7 +296,7 @@ export async function onBoardClick(c: BCtx, id: string, handle: string): Promise
   }
   if (n.type === "upsell") {
     if (handle === "yes") {
-      await setState(c, { offer: n.data?.offer_id, pct: Number(n.data?.discount ?? 0), extras: [], stage: "upsell" });
+      if (!(await acceptUpsell(c, n))) return "Você já tem tudo deste pacote 🙂";
       if (has("yes")) await follow(c, n.id, "yes"); else await runPix(c, { id: n.id, type: "pix", data: {} });
       return "";
     }

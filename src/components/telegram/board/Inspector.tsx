@@ -5,11 +5,13 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { TgFlow } from "@/integrations/supabase/types";
 import { useOffers } from "@/hooks/useTelegram";
-import { shortId, tgBlock, type TgBoardButton, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
+import { isPack, shortId, tgBlock, type TgBoardButton, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { MediaList, MessageField } from "../flow/Fields";
 import { EmojiInput } from "@/components/common/Emoji";
 import { OfferPicker, PlansPicker } from "./OfferPickers";
 import { ComboRules } from "../ComboRules";
+import { PixBlockSettings } from "./PixBlock";
+import { UpsellMode, UpsellPackFields } from "./UpsellPack";
 
 type Props = { flow: TgFlow; wsId: string; type: TgBoardKind; data: TgBoardData; set: (p: Partial<TgBoardData>) => void };
 
@@ -111,16 +113,30 @@ function PlansEditor({ flow, type, data, set, wsId }: Props) {
   );
 }
 
+const YES_PH: Record<string, string> = { true: "✅ Quero os {quantidade} por {valor}", false: "✅ Sim, quero" };
+const ROLE_OF: Partial<Record<TgBoardKind, "bump" | "upsell">> = { bump: "bump" };
+const PACK_VARS = [...VARS, "produtos", "quantidade", "valor", "de"];
+const ONE_VARS = [...VARS, "produto", "valor"];
+
+function YesNo({ data, set, pack }: Pick<Props, "data" | "set"> & { pack: boolean }) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <div className="space-y-1"><Label htmlFor="bd-yes">Botão sim</Label><EmojiInput id="bd-yes" value={data.yes_text ?? ""} onValue={(v) => set({ yes_text: v })} placeholder={YES_PH[String(pack)]} /></div>
+      <div className="space-y-1"><Label htmlFor="bd-no">Botão não</Label><EmojiInput id="bd-no" value={data.no_text ?? ""} onValue={(v) => set({ no_text: v })} placeholder="Não, obrigado" /></div>
+    </div>
+  );
+}
+
 function OfferEditor({ flow, type, data, set, wsId }: Props) {
+  const pack = type === "upsell" && isPack(data);
+  const one = type === "upsell" && !pack;
   return (
     <>
-      <OfferPicker flow={flow} role={type === "bump" ? "bump" : "upsell"} data={data} set={set} />
-      {type === "upsell" && <Num id="bd-disc" label="Desconto (%)" value={Number(data.discount ?? 0)} max={90} onChange={(n) => set({ discount: n })} />}
-      <MessageField id="bd-text" label="Mensagem" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={[...VARS, "produto", "valor"]} rows={3} />
-      <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-1"><Label htmlFor="bd-yes">Botão sim</Label><EmojiInput id="bd-yes" value={data.yes_text ?? ""} onValue={(v) => set({ yes_text: v })} placeholder="✅ Sim, quero" /></div>
-        <div className="space-y-1"><Label htmlFor="bd-no">Botão não</Label><EmojiInput id="bd-no" value={data.no_text ?? ""} onValue={(v) => set({ no_text: v })} placeholder="Não, obrigado" /></div>
-      </div>
+      {type === "upsell" && <UpsellMode data={data} set={set} />}
+      {pack ? <UpsellPackFields flow={flow} data={data} set={set} /> : <OfferPicker flow={flow} role={ROLE_OF[type] ?? "upsell"} data={data} set={set} />}
+      {one && <Num id="bd-disc" label="Desconto (%)" value={Number(data.discount ?? 0)} max={90} onChange={(n) => set({ discount: n })} />}
+      <MessageField id="bd-text" label="Mensagem" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={pack ? PACK_VARS : ONE_VARS} rows={pack ? 6 : 3} />
+      <YesNo data={data} set={set} pack={pack} />
       <MediaAndStyle data={data} set={set} wsId={wsId} />
     </>
   );
@@ -133,6 +149,7 @@ function ComboEditor({ flow, data, set, wsId }: Props) {
     <>
       <PlansPicker flow={flow} data={data} set={set} />
       <ComboRules value={data} set={set} offers={offers} idPrefix="bd" />
+      <label className="flex items-center gap-2 text-sm"><Switch checked={!!data.as_upsell} onCheckedChange={(v) => set({ as_upsell: v })} />Oferta depois da compra (esconde o que a pessoa já tem e conta como upsell)</label>
       <MessageField id="bd-text" label="Texto" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={VARS} rows={3} />
       <MediaAndStyle data={data} set={set} wsId={wsId} />
     </>
@@ -144,7 +161,10 @@ function Editor(p: Props) {
   if (p.type === "plans" || p.type === "downsell") return <PlansEditor {...p} />;
   if (p.type === "combo") return <ComboEditor {...p} />;
   if (p.type === "bump" || p.type === "upsell") return <OfferEditor {...p} />;
-  if (p.type === "pix") return <Num id="bd-unpaid" label="Saída &quot;não pagou&quot; depois de (minutos)" value={Number(p.data.unpaid_min ?? 30)} onChange={(n) => p.set({ unpaid_min: Math.max(1, n) })} help="Se pagar antes, a recuperação não é enviada." />;
+  if (p.type === "pix") return (<>
+    <Num id="bd-unpaid" label="Saída &quot;não pagou&quot; depois de (minutos)" value={Number(p.data.unpaid_min ?? 30)} onChange={(n) => p.set({ unpaid_min: Math.max(1, n) })} help="Se pagar antes, a recuperação não é enviada." />
+    <PixBlockSettings flow={p.flow} wsId={p.wsId} />
+  </>);
   if (p.type === "delay") {
     return (
       <>

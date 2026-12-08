@@ -43,6 +43,10 @@ export type TgBoardData = {
   prices?: { qty: number; price: number }[];
   /** Cor do cabeçalho do bloco no quadro (só visual). */
   color?: string;
+  /** Upsell em pacote: pula os grupos que a pessoa já comprou (padrão: sim). */
+  skip_owned?: boolean;
+  /** Combo depois da compra: esconde o que a pessoa já tem e o PIX conta como upsell. */
+  as_upsell?: boolean;
 };
 export interface TgBoardNode { id: string; type: TgBoardKind; position: { x: number; y: number }; data: TgBoardData; width?: number; height?: number }
 export interface TgBoardEdge { id: string; source: string; sourceHandle?: string | null; target: string }
@@ -73,6 +77,9 @@ export const BLOCK_SWATCHES = ["#2563eb", "#7c3aed", "#db2777", "#dc2626", "#ea5
 export const comboPct = (tiers: TgBoardData["tiers"], count: number) => Math.max(0, ...(tiers ?? []).filter((t) => count >= t.min).map((t) => t.pct));
 
 /** Regras de preço do combo (iguais às do robô): % por faixa ou valor fechado para a quantidade exata. */
+/** Upsell em pacote (vários grupos) em vez de uma oferta só. */
+export const isPack = (d: TgBoardData) => (d.offer_ids?.length ?? 0) > 0 || d.price_mode != null;
+
 export type ComboRulesData = Pick<TgBoardData, "price_mode" | "tiers" | "prices" | "exclusive" | "finish_text">;
 export function comboTotal(d: ComboRulesData, prices: number[]) {
   const full = Math.round(prices.reduce((a, b) => a + b, 0) * 100) / 100;

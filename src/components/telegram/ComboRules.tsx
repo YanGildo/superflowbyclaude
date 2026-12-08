@@ -7,7 +7,7 @@ import type { TgOffer } from "@/integrations/supabase/types";
 import { OfferTag } from "@/components/telegram/OfferTag";
 import type { ComboRulesData } from "@/lib/tgBoard";
 
-type Props = { value: ComboRulesData & { offer_ids?: string[] }; set: (p: Partial<ComboRulesData>) => void; offers: TgOffer[]; idPrefix: string };
+type Props = { value: ComboRulesData & { offer_ids?: string[] }; set: (p: Partial<ComboRulesData>) => void; offers: TgOffer[]; idPrefix: string; /** Pacote de upsell: só o preço (sem "só um destes" nem botão de finalizar). */ pack?: boolean };
 
 const MODES: { id: "pct" | "fixed"; label: string; help: string }[] = [
   { id: "pct", label: "Desconto em %", help: "Ex.: 2 itens = 10% off, 3 itens = 15% off." },
@@ -75,7 +75,7 @@ export function ComboRules(p: Props) {
   const mode = p.value.price_mode ?? "pct";
   return (
     <div className="space-y-3">
-      <Exclusive {...p} />
+      {!p.pack && <Exclusive {...p} />}
       <fieldset className="space-y-1.5 rounded-md border p-2">
         <legend className="px-1 text-xs font-medium">Preço por quantidade</legend>
         <div role="radiogroup" aria-label="Como cobrar o combo" className="flex flex-wrap gap-1">
@@ -86,10 +86,12 @@ export function ComboRules(p: Props) {
         <p className="text-[11px] text-muted-foreground">{MODES.find((m) => m.id === mode)?.help}</p>
         {mode === "fixed" ? <FixedPrices {...p} /> : <PctTiers {...p} />}
       </fieldset>
-      <div className="space-y-1">
-        <Label htmlFor={`${p.idPrefix}-finish`}>Botão de finalizar</Label>
-        <EmojiInput id={`${p.idPrefix}-finish`} value={p.value.finish_text ?? ""} onValue={(v) => p.set({ finish_text: v })} placeholder="💰 Finalizar" />
-      </div>
+      {!p.pack && (
+        <div className="space-y-1">
+          <Label htmlFor={`${p.idPrefix}-finish`}>Botão de finalizar</Label>
+          <EmojiInput id={`${p.idPrefix}-finish`} value={p.value.finish_text ?? ""} onValue={(v) => p.set({ finish_text: v })} placeholder="💰 Finalizar" />
+        </div>
+      )}
     </div>
   );
 }

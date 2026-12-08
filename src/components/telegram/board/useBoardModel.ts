@@ -13,7 +13,7 @@ import { useBoardClipboard } from "./useBoardClipboard";
 import { useBoardItems } from "./useBoardItems";
 import { useCloneOffers } from "@/hooks/useTgOffers";
 import { offersIn, remapOffers } from "@/lib/tgBoardItems";
-import { autoLayout } from "@/lib/tgBoardLayout";
+import { autoLayout, LAYOUT_MODES, nextLayout, type LayoutMode } from "@/lib/tgBoardLayout";
 
 export const toFlow = (b?: TgBoard) => ({
   nodes: (b?.nodes ?? []).map((n) => ({ id: n.id, type: n.type, position: n.position, data: n.data, width: n.width ?? (n.type === "start" || n.type === "delay" ? 240 : 300) })) as BoardFlowNode[],
@@ -86,6 +86,18 @@ function useDeleteKey(nodes: BoardFlowNode[], edges: Edge[], ask: (ids: string[]
 }
 
 
+/** Organiza seguindo as setas. Cada clique troca o jeito: colunas → linhas por tipo → de cima para baixo. */
+function useOrganize(nodes: BoardFlowNode[], edges: Edge[], setNodes: (f: (ns: BoardFlowNode[]) => BoardFlowNode[]) => void) {
+  const last = useRef<LayoutMode | null>(null);
+  return () => {
+    const mode = last.current ? nextLayout(last.current) : "colunas";
+    last.current = mode;
+    const pos = autoLayout(nodes, edges, mode);
+    setNodes((ns) => ns.map((n) => ({ ...n, position: pos.get(n.id) ?? n.position })));
+    toast(`Organizado: ${LAYOUT_MODES.find((m) => m.id === mode)?.label}`, { description: "Clique em Organizar de novo para ver outro jeito." });
+  };
+}
+
 /** Tudo que mexe nos blocos e setas do quadro. */
 export function useBoardModel(flow: TgFlow, ask: (ids: string[]) => void) {
   const start = useMemo(() => toFlow(initial((flow.settings as { board?: TgBoard })?.board)), [flow.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -114,10 +126,6 @@ export function useBoardModel(flow: TgFlow, ask: (ids: string[]) => void) {
   useDeleteKey(nodes, edges, ask, dropEdges);
   const { items, pasteItem } = useBoardItems({ nodes, setNodes, setEdges, clone });
   const clip = useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pasteItem, clone });
-  /** Organiza os blocos em colunas seguindo as setas. */
-  const organize = () => {
-    const pos = autoLayout(nodes, edges);
-    setNodes((ns) => ns.map((n) => ({ ...n, position: pos.get(n.id) ?? n.position })));
-  };
+  const organize = useOrganize(nodes, edges, setNodes);
   return { nodes, edges, onNodesChange, onEdgesChange, onConnect, apply, history, ...save, patchNode, dropEdges, removeNodes, addAt, duplicate, organize, items, ...clip };
 }

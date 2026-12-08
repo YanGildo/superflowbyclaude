@@ -1,3 +1,4 @@
+import { PIX_STEPS_DEFAULT, pixStepButtons } from "@/lib/tgBoardFlow";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useOffers, brl } from "@/hooks/useTelegram";
@@ -76,19 +77,17 @@ export function WelcomePreview({ s, flow }: SectionProps & { flow: TgFlow }) {
 const PIX_DEFAULT = "💸 <b>{plano}</b> — {valor}\n\nCopie o código abaixo e pague no app do seu banco (PIX copia e cola):";
 const PAID_DEFAULT = "✅ <b>Pagamento confirmado!</b> {plano}";
 const proofOf = (s: SectionProps["s"]) => (s.social_proof?.enabled ? (s.social_proof.messages ?? []).find((m) => m.trim()) : undefined);
-const STEPS_DEFAULT = "✅ <b>Como realizar o pagamento:</b>\n\n1. Abra o aplicativo do seu banco.\n2. Selecione a opção \"Pagar\" ou \"PIX\".\n3. Escolha \"PIX Copia e Cola\".\n4. Cole o código abaixo e finalize o pagamento com segurança.";
-const PixText = ({ s }: { s: SectionProps["s"] }) => <TgText text={fillSample(s.pix_text || ((s.pix_layout ?? "passos") === "passos" ? STEPS_DEFAULT : PIX_DEFAULT))} />;
+const PixText = ({ s }: { s: SectionProps["s"] }) => <TgText text={fillSample(s.pix_text || ((s.pix_layout ?? "passos") === "passos" ? PIX_STEPS_DEFAULT : PIX_DEFAULT))} />;
 
 /** PIX em passo a passo: QR com legenda, como pagar, "copie o código", código e botões. */
 function PixSteps({ s }: { s: SectionProps["s"] }) {
-  const help = s.pix_help_text !== "-" && (s.support || s.pix_help_url);
   return (<>
     {s.pix_show_qr !== false && <div className="flex w-40 shrink-0 flex-col overflow-hidden rounded-xl bg-[#182533]"><div className="grid h-36 w-40 shrink-0 place-items-center bg-white text-[10px] text-black">QR Code</div><p className="px-2 py-1 text-[11px] text-white">{s.pix_qr_caption || "Escaneie o QR Code para pagar"}</p></div>}
     <Bubble><PixText s={s} /></Bubble>
     <Bubble>{s.pix_copy_label || "Copie o código abaixo:"}</Bubble>
     <Bubble className="font-mono text-[11px] text-sky-300">{CODE}</Bubble>
     <Bubble><TgText text={fillSample(s.pix_cta || "Após efetuar o pagamento, clique no botão abaixo ⤵️")} /></Bubble>
-    <Buttons rows={[s.pix_check_text || "✅ Verificar status", s.pix_copy_text || "📋 Copiar código", ...(help ? [s.pix_help_text || "❓ Problemas com o PIX? Fale com o suporte"] : [])]} />
+    <Buttons rows={pixStepButtons(s)} />
   </>);
 }
 const CODE = "00020126...5204000053039865802BR";
