@@ -1402,6 +1402,21 @@ var packVars = (items, total, full) => ({
   de: brl(full)
 });
 
+// supabase/functions/telegram/focus.ts
+async function getFocus(leadId, flowId) {
+  const { data } = await db.from("tg_board_state").select("focus").eq("lead_id", leadId).eq("flow_id", flowId).maybeSingle();
+  return data?.focus ?? null;
+}
+async function setFocus(leadId, flowId, focus) {
+  await db.from("tg_board_state").upsert({ lead_id: leadId, flow_id: flowId, focus });
+}
+var cleanLabel = (t) => t.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").replace(/\s+/g, " ").trim().slice(0, 60);
+function lifetimeOf(offers) {
+  const life = offers.filter((o) => o.access_days == null);
+  return [...life.length ? life : offers].sort((a, b) => Number(b.price) - Number(a.price))[0];
+}
+var focusVars = (f) => ({ vip: f?.label ?? "VIP", VIP: (f?.label ?? "VIP").toLocaleUpperCase("pt-BR") });
+
 // supabase/functions/telegram/board.ts
 function boardOf(flow) {
   const b = flow?.settings?.board;
@@ -1481,10 +1496,29 @@ async function runMessage(c, n) {
   if (text) await logMessage(c.bot.workspace_id, c.leadId, "out", text, "quadro");
   await follow(c, n.id, "next");
 }
+async function focusOffer(c, all) {
+  const f = await getFocus(c.leadId, c.flow.id);
+  const offer = lifetimeOf((f?.offers ?? []).map((id) => all.find((o) => o.id === id)).filter(Boolean));
+  return { f, offer };
+}
+async function runDynamicDownsell(c, n) {
+  const d = n.data ?? {};
+  const { f, offer } = await focusOffer(c, await offersOf(c.bot, ["plano", "pack"]));
+  if (!offer) return;
+  const pct = Math.min(90, Math.max(0, Number(d.discount ?? 0)));
+  const price = discounted(offer.price, pct);
+  const v = { ...vars(c), ...focusVars(f), produto: esc(offer.name), valor: brl(price), de: brl(offer.price) };
+  const text = fill(d.text || "Ainda d\xE1 tempo! Liberei um desconto no <b>{vip}</b>:", v);
+  const btn = fill(d.buy_text || "{produto} \xB7 {valor}", v).replace(/<[^>]+>/g, "").slice(0, 64);
+  await sendRich(c, d, text, [[paint({ text: btn, callback_data: `g:${n.id}:buy` }, colorOf(c.flow, "plans"))]]);
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, "downsell");
+}
 async function runPlans(c, n) {
   const d = n.data ?? {};
+  if (n.type === "downsell" && d.dynamic) return await runDynamicDownsell(c, n);
   const all = await offersOf(c.bot, ["plano", "pack"]);
   const offers = (d.offer_ids ?? []).map((id) => all.find((o) => o.id === id)).filter(Boolean);
+  if (n.type !== "downsell" && offers.length) later(setFocus(c.leadId, c.flow.id, { offers: offers.map((o) => o.id), label: cleanLabel(d.vip_name || c.tap || d.label || offers[0].name) }));
   const pct = Math.min(90, Math.max(0, Number(d.discount ?? 0)));
   const lines = offers.map((o) => `\u2022 <b>${esc(o.name)}</b> \u2014 ${pct ? `<s>${brl(o.price)}</s> ` : ""}${brl(discounted(o.price, pct))}`);
   const head = fill(d.text || (n.type === "downsell" ? "Ainda d\xE1 tempo! Liberei um desconto para voc\xEA:" : "Escolha seu plano:"), vars(c));
@@ -1600,6 +1634,7 @@ async function runPix(c, n) {
 }
 async function runDelay(c, n) {
   const min = Math.max(0, Math.min(43200, Number(n.data?.minutes ?? 0)));
+  if (n.data?.restart) await db.from("tg_board_runs").update({ status: "cancelado" }).eq("lead_id", c.leadId).eq("flow_id", c.flow.id).eq("handle", "out").eq("status", "agendado");
   if (!min) return await follow(c, n.id, "out");
   await db.from("tg_board_runs").insert({
     workspace_id: c.bot.workspace_id,
@@ -1645,10 +1680,12 @@ async function onBoardClick(c, id, handle) {
   await mark(c, n.id, "toque", handle);
   const has = (h) => targets(c, n.id, h).length > 0;
   if (n.type === "combo") return await onCombo(c, n, handle);
-  if ((n.data?.buttons ?? []).some((b) => b.id === handle)) {
-    await follow(c, n.id, handle);
+  const btn = (n.data?.buttons ?? []).find((b) => b.id === handle);
+  if (btn) {
+    await follow({ ...c, tap: btn.text }, n.id, handle);
     return "";
   }
+  if (n.type === "downsell" && n.data?.dynamic && handle === "buy") return await onDynamicBuy(c, n, has("buy"));
   if ((n.data?.offer_ids ?? []).includes(handle) && ["plans", "downsell", "message"].includes(n.type)) {
     const s = { offer: handle, pct: Number(n.data?.discount ?? 0), extras: [], stage: n.type === "downsell" ? "downsell" : "inicial" };
     await setState(c, s);
@@ -1678,6 +1715,15 @@ async function onBoardClick(c, id, handle) {
     return "Tudo bem!";
   }
   await follow(c, n.id, handle);
+  return "";
+}
+async function onDynamicBuy(c, n, linked) {
+  const { offer } = await focusOffer(c, await offersOf(c.bot, ["plano", "pack"]));
+  if (!offer) return "Essa oferta n\xE3o est\xE1 mais dispon\xEDvel.";
+  await setState(c, { offer: offer.id, pct: Number(n.data?.discount ?? 0), extras: [], stage: "downsell" });
+  await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "clique", offer_id: offer.id, meta: { etapa: "downsell", quadro: n.id } }).then(() => void 0, () => void 0);
+  if (linked) await follow(c, n.id, "buy");
+  else await runPix(c, { id: n.id, type: "pix", data: {} });
   return "";
 }
 async function ctxFor(botId, leadId) {
