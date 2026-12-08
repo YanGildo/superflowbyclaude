@@ -37,9 +37,9 @@ export function WelcomeSection({ s, set, wsId }: SectionProps) {
 export function PaymentSection({ s, set }: SectionProps) {
   return (
     <div className="space-y-4">
-      <Card title="PIX gerado" description="Vem junto com o QR Code. O código copia e cola e o botão Já paguei são colocados abaixo automaticamente.">
-        <MessageField id="pix" label="Texto antes do código" value={s.pix_text ?? ""} onChange={(v) => set({ pix_text: v })}
-          vars={["nome", "plano", "valor", "saudacao"]} placeholder={"💸 <b>{plano}</b> — {valor}\n\nCopie o código abaixo e pague no app do seu banco (PIX copia e cola):"} rows={5} />
+      <Card title="PIX gerado" description="A mensagem de &quot;como pagar&quot;. No passo a passo, o QR Code vem antes e o código (toque para copiar) e os botões Verificar status, Copiar código e Suporte vêm depois. Vazio = texto padrão.">
+        <MessageField id="pix" label="Como pagar" value={s.pix_text ?? ""} onChange={(v) => set({ pix_text: v })}
+          vars={["nome", "plano", "valor", "saudacao"]} placeholder={"✅ <b>Como realizar o pagamento:</b>\n\n1. Abra o aplicativo do seu banco.\n2. Selecione \"Pagar\" ou \"PIX\".\n3. Escolha \"PIX Copia e Cola\".\n4. Cole o código abaixo."} rows={6} />
       </Card>
       <Card title="Pagamento aprovado" description="Enviado quando o gateway confirma. Os botões de convite de cada grupo vêm logo abaixo.">
         <MessageField id="paid" label="Texto" value={s.paid_text ?? ""} onChange={(v) => set({ paid_text: v })}

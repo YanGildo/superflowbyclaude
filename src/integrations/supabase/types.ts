@@ -634,7 +634,8 @@ export interface TgFlowSettings {
   welcome_cta?: { text?: string; url?: string };
   /** Entrega padrão (quando o plano não libera grupo nem tem entrega própria). */
   default_delivery?: { text?: string; media?: TgMedia[] };
-  pix_layout?: "padrao" | "compacto"; pix_show_qr?: boolean; pix_code_separate?: boolean; pix_confirm?: boolean; pix_media?: TgMedia[];
+  pix_layout?: "passos" | "padrao" | "compacto";
+  pix_qr_caption?: string; pix_copy_label?: string; pix_cta?: string; pix_check_text?: string; pix_copy_text?: string; pix_help_text?: string; pix_help_url?: string; pix_show_qr?: boolean; pix_code_separate?: boolean; pix_confirm?: boolean; pix_media?: TgMedia[];
   social_proof?: { enabled?: boolean; messages?: string[] };
   renew_media?: TgMedia[]; expire_action?: "expulsar" | "manter";
   /** Cor dos botões no Telegram (primary = azul, success = verde, danger = vermelho). */
