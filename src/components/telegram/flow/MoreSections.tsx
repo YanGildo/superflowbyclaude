@@ -28,6 +28,7 @@ export function WelcomeButtonsCard({ s, set }: SectionProps) {
             <p className="text-xs text-muted-foreground">Com link, o botão abre o site em vez dos planos.</p></div>
         </div>
       )}
+      <Toggle checked={s.list_plans === true} onChange={(c) => set({ list_plans: c })}>Listar os planos também no texto (desligado = só nos botões, com nome e preço)</Toggle>
       <Toggle checked={!!s.welcome_split} onChange={(c) => set({ welcome_split: c })}>Mensagem secundária: os planos vêm numa 2ª mensagem, logo abaixo</Toggle>
       {(s.welcome_split || ctaOn) && (
         <div className="pl-11">

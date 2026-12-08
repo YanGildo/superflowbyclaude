@@ -614,6 +614,8 @@ export interface TgMenuItem {
 export interface TgFlowSettings {
   combo?: TgComboSettings;
   menu?: { enabled?: boolean; items?: TgMenuItem[] };
+  /** Listar os planos também no texto (padrão: só nos botões). */
+  list_plans?: boolean;
   welcome_text?: string; welcome_media?: TgMedia[]; welcome_links?: { text: string; url: string }[];
   pix_text?: string; paid_text?: string;
   renew_days?: number[]; renew_text?: string; expire_text?: string; renew_discount?: number; kick_on_expire?: boolean;

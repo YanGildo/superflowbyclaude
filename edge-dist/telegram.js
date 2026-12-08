@@ -893,9 +893,10 @@ async function sendPlans(bot, flow, token2, chatId, intro, opts = {}) {
     return `\u2022 <b>${esc(o.name)}</b> \u2014 ${was}${brl(now)} (${period(o.access_days)})${o.description ? `
   ${esc(o.description)}` : ""}`;
   });
-  const text = opts.list === false ? intro : `${intro}
+  const list = opts.list ?? flow?.settings.list_plans === true;
+  const text = list ? `${intro}
 
-${lines.join("\n")}`;
+${lines.join("\n")}` : intro;
   const r = await tg(token2, "sendMessage", {
     chat_id: chatId,
     text,
@@ -1437,11 +1438,11 @@ async function runPlans(c, n) {
   const pct = Math.min(90, Math.max(0, Number(d.discount ?? 0)));
   const lines = offers.map((o) => `\u2022 <b>${esc(o.name)}</b> \u2014 ${pct ? `<s>${brl(o.price)}</s> ` : ""}${brl(discounted(o.price, pct))}`);
   const head = fill(d.text || (n.type === "downsell" ? "Ainda d\xE1 tempo! Liberei um desconto para voc\xEA:" : "Escolha seu plano:"), vars(c));
-  const text = offers.length ? `${head}
+  const text = !offers.length ? `${head}
 
-${lines.join("\n")}` : `${head}
+(Nenhum plano dispon\xEDvel no momento.)` : d.list_plans === true ? `${head}
 
-(Nenhum plano dispon\xEDvel no momento.)`;
+${lines.join("\n")}` : head;
   const color = colorOf(c.flow, "plans");
   const custom = d.plan_buttons ?? {};
   const kb = offers.map((o) => [paint({ text: (custom[o.id]?.text || `${o.name} \xB7 ${brl(discounted(o.price, pct))}`).slice(0, 64), callback_data: `g:${n.id}:${o.id}` }, custom[o.id]?.color ?? c.flow.settings.button_colors?.plan?.[o.id] ?? color)]);
@@ -1847,7 +1848,7 @@ async function sendMenuItem(bot, flow, token2, chatId, itemId, firstName) {
     await tg(token2, "sendMessage", { chat_id: chatId, text: intro, parse_mode: "HTML", reply_markup: { inline_keyboard: extra } });
     return intro;
   }
-  return await sendPlans(bot, flow, token2, chatId, intro, { offers, extra, list: item.list_plans === true });
+  return await sendPlans(bot, flow, token2, chatId, intro, { offers, extra, list: item.list_plans === true ? true : void 0 });
 }
 
 // supabase/functions/telegram/intl.ts

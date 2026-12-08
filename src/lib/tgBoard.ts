@@ -36,6 +36,8 @@ export type TgBoardData = {
   /** Combo: texto do botão de finalizar. */
   finish_text?: string;
   /** Combo: "pct" = desconto por faixa; "fixed" = valor fechado por quantidade. */
+  /** Planos/downsell: listar os planos também no texto (padrão: só nos botões). */
+  list_plans?: boolean;
   price_mode?: "pct" | "fixed";
   /** Combo com valor fechado: quantidade marcada → preço (ex.: 2 itens = R$34,90). */
   prices?: { qty: number; price: number }[];

@@ -103,7 +103,7 @@ async function runPlans(c: BCtx, n: BNode) {
   const pct = Math.min(90, Math.max(0, Number(d.discount ?? 0)));
   const lines = offers.map((o) => `• <b>${esc(o.name)}</b> — ${pct ? `<s>${brl(o.price)}</s> ` : ""}${brl(discounted(o.price, pct))}`);
   const head = fill(d.text || (n.type === "downsell" ? "Ainda dá tempo! Liberei um desconto para você:" : "Escolha seu plano:"), vars(c));
-  const text = offers.length ? `${head}\n\n${lines.join("\n")}` : `${head}\n\n(Nenhum plano disponível no momento.)`;
+  const text = !offers.length ? `${head}\n\n(Nenhum plano disponível no momento.)` : d.list_plans === true ? `${head}\n\n${lines.join("\n")}` : head;
   const color = colorOf(c.flow, "plans");
   const custom = (d.plan_buttons ?? {}) as Record<string, { text?: string; color?: Btn["color"] }>;
   const kb: Kb = offers.map((o) => [paint({ text: (custom[o.id]?.text || `${o.name} · ${brl(discounted(o.price, pct))}`).slice(0, 64), callback_data: `g:${n.id}:${o.id}` }, custom[o.id]?.color ?? c.flow.settings.button_colors?.plan?.[o.id] ?? color)]);

@@ -91,6 +91,8 @@ export type FlowSettings = {
   /** Combo "monte o seu" do formulário (Planos › Combo). Mesma regra do bloco do Quadro. */
   combo?: import("./combo.ts").ComboCfg & { enabled?: boolean; button_text?: string };
   /** Menu de botões no /start (nome do VIP, sem preço); cada botão abre a sua tela com os planos dele. */
+  /** Listar os planos também no texto (padrão: só nos botões). */
+  list_plans?: boolean;
   menu?: { enabled?: boolean; items?: import("./menu.ts").MenuItem[] };
   welcome_text?: string; welcome_media?: Media[]; welcome_links?: { text: string; url: string }[];
   pix_text?: string; paid_text?: string;

@@ -99,6 +99,7 @@ function PlansEditor({ flow, type, data, set, wsId }: Props) {
       <PlansPicker flow={flow} data={data} set={set} />
       {type === "downsell" && <Num id="bd-disc" label="Desconto (%)" value={Number(data.discount ?? 0)} max={90} onChange={(n) => set({ discount: n })} />}
       <MessageField id="bd-text" label="Texto acima dos planos" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={VARS} rows={3} />
+      <label className="flex items-center gap-2 text-sm"><Switch checked={data.list_plans === true} onCheckedChange={(v) => set({ list_plans: v })} />Listar os planos também no texto (desligado = só nos botões)</label>
       {type === "plans" && <ExtraButtons data={data} set={set} />}
       <MediaAndStyle data={data} set={set} wsId={wsId} />
     </>

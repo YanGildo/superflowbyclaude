@@ -37,5 +37,5 @@ export async function sendMenuItem(bot: Bot, flow: Flow | null, token: string, c
     await tg(token, "sendMessage", { chat_id: chatId, text: intro, parse_mode: "HTML", reply_markup: { inline_keyboard: extra } });
     return intro;
   }
-  return await sendPlans(bot, flow, token, chatId, intro, { offers, extra: extra as never, list: item.list_plans === true });
+  return await sendPlans(bot, flow, token, chatId, intro, { offers, extra: extra as never, list: item.list_plans === true ? true : undefined });
 }

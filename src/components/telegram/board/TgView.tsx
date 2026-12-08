@@ -126,7 +126,7 @@ export function PlansView({ id, data, offers }: { id: string; data: TgBoardData;
   const missing = (data.offer_ids ?? []).filter((x) => !offers.some((o) => o.id === x));
   const extra: Key[] = (data.buttons ?? []).filter((b) => b.text).map((b) => ({ id: b.url ? undefined : b.id, text: b.text, color: b.color, url: b.url }));
   const keys = [...chosen.map((o) => planKey(o, data)), ...missing.map((x) => ({ id: x, text: "plano apagado" })), ...extra];
-  return <MessageView id={id} data={data} keys={keys} extra={<PlanLines offers={chosen} pct={Number(data.discount ?? 0)} />} />;
+  return <MessageView id={id} data={data} keys={keys} extra={data.list_plans === true || !chosen.length ? <PlanLines offers={chosen} pct={Number(data.discount ?? 0)} /> : null} />;
 }
 
 /** Monte seu combo: cada item é um botão de marcar; o de finalizar mostra o total com desconto. */
