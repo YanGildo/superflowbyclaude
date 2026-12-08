@@ -1002,11 +1002,12 @@ async function runQueue() {
     let status = "enviado";
     try {
       const [s, lead, bot] = await Promise.all([stepById(row.step_id), leadOf(row.lead_id), loadBot(row.bot_id)]);
-      if (!s || !lead || !bot || lead.is_blocked) status = "pulado";
+      const flow = bot ? await loadFlow(bot) : null;
+      if (!s || !lead || !bot || lead.is_blocked || flow?.settings?.engine === "quadro") status = "pulado";
       else if (s.kind === "downsell" && (await boughtSince(lead.id, row.created_at) || s.options.only_pix && !await hasPix(lead.id))) status = "pulado";
       else {
         const token2 = await botToken(bot);
-        const text = s.kind === "downsell" ? await sendDownsell(bot, await loadFlow(bot), token2, lead, s) : await sendUpsell(bot.id, await loadFlow(bot), token2, lead, s);
+        const text = s.kind === "downsell" ? await sendDownsell(bot, flow, token2, lead, s) : await sendUpsell(bot.id, flow, token2, lead, s);
         if (text) {
           await logMessage(lead.workspace_id, lead.id, "out", text, s.kind);
           sent++;
@@ -1961,7 +1962,8 @@ async function confirmAndDeliver(p, opts) {
   if (g.already && !opts.resend) return "ja_liberado";
   const bot = p.bot_id ? await loadBot(p.bot_id) : null;
   if (bot) await sendInvites(await botToken(bot), p, g, await loadFlow(bot));
-  if (!g.already) await scheduleUpsell(p).catch((e) => console.error("upsell", e.message));
+  const board = (bot ? (await loadFlow(bot))?.settings : void 0)?.engine === "quadro";
+  if (!g.already && !board) await scheduleUpsell(p).catch((e) => console.error("upsell", e.message));
   if (!g.already) await boardPaid(p).catch((e) => console.error("quadro pago", e.message));
   if (!g.already && bot) await track("paid", { bot, leadId: p.lead_id, payment: p });
   if (!g.already && bot) await notifySale(bot, p).catch((e) => console.error("aviso de venda", e.message));
