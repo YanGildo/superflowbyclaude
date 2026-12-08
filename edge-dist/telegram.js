@@ -79,7 +79,6 @@ function fill(text, vars2) {
 }
 
 // supabase/functions/telegram/tg.ts
-// QRCode vem do arquivo de entrada da função (npm: só funciona lá).
 var QRCode = { toBuffer: (...a) => globalThis.__SF_QR.toBuffer(...a) };
 var API = "https://api.telegram.org";
 async function tg(token2, method, payload = {}) {
@@ -1664,9 +1663,11 @@ async function canManage(auth2, ws) {
   const { data, error } = await asUser(auth2).rpc("is_manager", { _ws: ws });
   if (error || data !== true) throw new Error("S\xF3 quem administra o espa\xE7o pode fazer isso.");
 }
+var HOOK_BASE = (Deno.env.get("TG_WEBHOOK_BASE") ?? "").replace(/\/+$/, "") || `${SUPABASE_URL}/functions/v1`;
+var ourUrl = (bot) => `${HOOK_BASE}/telegram/tg/${bot.id}`;
 async function setWebhook(bot, token2) {
   await tg(token2, "setWebhook", {
-    url: `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`,
+    url: ourUrl(bot),
     secret_token: await webhookSecret(bot.id),
     allowed_updates: UPDATES,
     drop_pending_updates: true
@@ -1724,7 +1725,6 @@ async function saveBotToken(auth2, b) {
   if (bot.mode === "ativo") await setWebhook({ ...bot }, token2);
   return { username: me.username, mode: bot.mode ?? "registro" };
 }
-var ourUrl = (bot) => `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`;
 var hostOf = (url) => {
   try {
     return new URL(url).host;

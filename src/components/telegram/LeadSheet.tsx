@@ -10,6 +10,7 @@ import type { TgLead } from "@/integrations/supabase/types";
 import { brl, tgAdmin } from "@/hooks/useTelegram";
 import { leadName, useLeadHistory, useLeadMessages } from "@/hooks/useTgPanel";
 import { Pill } from "@/components/telegram/Bits";
+import { Bubble, TG_BG, TgText } from "@/components/telegram/flow/Preview";
 
 const when = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
@@ -30,13 +31,13 @@ function Chat({ lead }: { lead: TgLead }) {
   return (
     <section aria-label="Conversa">
       <h3 className="mb-2 text-sm font-medium">Conversa</h3>
-      <div className="max-h-[45vh] space-y-2 overflow-y-auto rounded-lg border bg-muted/30 p-3">
-        {!msgs.length && <p className="text-sm text-muted-foreground">Nenhuma mensagem guardada ainda.</p>}
+      <div className={`flex max-h-[45vh] flex-col gap-1.5 overflow-y-auto rounded-lg p-3 ${TG_BG}`}>
+        {!msgs.length && <p className="text-sm text-white/60">Nenhuma mensagem guardada ainda.</p>}
+        {/* Como o lead vê: o robô à esquerda, o lead à direita. */}
         {msgs.map((m) => (
-          <div key={m.id} className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${m.direction === "out" ? "ml-auto bg-primary text-primary-foreground" : "bg-card"}`}>
-            <p className="whitespace-pre-wrap break-words">{m.text?.replace(/<[^>]+>/g, "") || `[${m.kind}]`}</p>
-            <p className="mt-1 text-[10px] opacity-70">{when(m.at)}</p>
-          </div>
+          <Bubble key={m.id} out={m.direction === "in"} time={when(m.at)}>
+            {m.text ? <TgText text={m.text} /> : <span className="text-white/60">[{m.kind}]</span>}
+          </Bubble>
         ))}
         <div ref={end} />
       </div>

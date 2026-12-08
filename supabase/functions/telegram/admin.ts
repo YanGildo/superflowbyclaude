@@ -19,9 +19,13 @@ async function canManage(auth: string, ws: string) {
   if (error || data !== true) throw new Error("Só quem administra o espaço pode fazer isso.");
 }
 
+// TG_WEBHOOK_BASE (opcional): o robô responde de outro servidor (ex.: a VPS, https://bot.seudominio.com). Vazio = Supabase.
+const HOOK_BASE = (Deno.env.get("TG_WEBHOOK_BASE") ?? "").replace(/\/+$/, "") || `${SUPABASE_URL}/functions/v1`;
+
+const ourUrl = (bot: Bot) => `${HOOK_BASE}/telegram/tg/${bot.id}`;
 async function setWebhook(bot: Bot, token: string) {
   await tg(token, "setWebhook", {
-    url: `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`, secret_token: await webhookSecret(bot.id),
+    url: ourUrl(bot), secret_token: await webhookSecret(bot.id),
     allowed_updates: UPDATES, drop_pending_updates: true,
   });
   await db.from("bots").update({ webhook_set_at: new Date().toISOString(), status: "ativo", last_error: null }).eq("id", bot.id);
@@ -78,7 +82,6 @@ async function saveBotToken(auth: string, b: Any) {
   return { username: me.username, mode: bot.mode ?? "registro" };
 }
 
-const ourUrl = (bot: Bot) => `${SUPABASE_URL}/functions/v1/telegram/tg/${bot.id}`;
 const hostOf = (url: string) => { try { return new URL(url).host; } catch { return null; } };
 
 /** Liga (o Superflow responde) ou deixa só como registro (devolve o robô: tira o webhook do Superflow). */

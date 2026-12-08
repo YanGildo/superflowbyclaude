@@ -38,8 +38,20 @@ function Thumb({ m }: { m: TgMedia }) {
   return <img src={m.url} alt="" className="h-full w-full object-cover" />;
 }
 
-export function Bubble({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-bl-md bg-[#182533] px-3 py-2 text-[13px] leading-snug text-white ${className}`}>{children}</div>;
+const hhmm = (d = new Date()) => d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+/** Fundo do chat do Telegram (tema escuro com a trama de pontinhos). */
+export const TG_BG = "bg-[#0e1621] bg-[radial-gradient(rgba(255,255,255,0.05)_1px,transparent_1px)] bg-[length:16px_16px]";
+
+/** Balão como no Telegram: do robô à esquerda (cinza-azulado), de quem escreve à direita (azul), com rabinho, hora e ✓✓. */
+export function Bubble({ children, className = "", out = false, time }: { children: ReactNode; className?: string; out?: boolean; time?: string }) {
+  const color = out ? "bg-[#2b5278]" : "bg-[#182533]";
+  return (
+    <div className={`relative max-w-[88%] whitespace-pre-wrap break-words px-3 pb-1.5 pt-1.5 text-[13px] leading-snug text-white ${color} w-fit ${out ? "self-end rounded-2xl rounded-br-none" : "self-start rounded-2xl rounded-bl-none"} ${className}`}>
+      {children}
+      <span className="float-right ml-2 mt-1.5 select-none font-sans text-[10px] leading-none text-white/45">{time ?? hhmm()}{out && <span className="ml-0.5 text-sky-300">✓✓</span>}</span>
+      <span aria-hidden className={`absolute bottom-0 size-2.5 ${color} ${out ? "-right-2 [clip-path:polygon(0_0,0_100%,100%_100%)]" : "-left-2 [clip-path:polygon(100%_0,100%_100%,0_100%)]"}`} />
+    </div>
+  );
 }
 
 export function MediaBubble({ media }: { media: TgMedia[] }) {
@@ -56,22 +68,26 @@ export function Buttons({ rows }: { rows: string[] }) {
   if (!rows.length) return null;
   return (
     <div className="grid max-w-[88%] gap-1">
-      {rows.map((b, i) => <div key={i} className="truncate rounded-lg bg-[#2b5278]/80 px-3 py-1.5 text-center text-[12px] font-medium text-white">{b}</div>)}
+      {rows.map((b, i) => <div key={i} className="truncate rounded-lg bg-white/10 px-3 py-1.5 text-center text-[12px] font-medium text-white backdrop-blur-sm">{b}</div>)}
     </div>
   );
 }
 
 /** Moldura do celular com a conversa no Telegram (prévia ao vivo do que o lead vai ver). */
-export function TelegramPreview({ title = "Prévia no Telegram", children }: { title?: string; children: ReactNode }) {
+export function TelegramPreview({ title = "Prévia no Telegram", name = "Seu robô", children }: { title?: string; name?: string; children: ReactNode }) {
   return (
     <aside aria-label={title} className="xl:sticky xl:top-4 xl:self-start">
       <p className="mb-2 text-xs text-muted-foreground">{title}</p>
-      <div className="overflow-hidden rounded-[28px] border-4 border-zinc-800 bg-[#0e1621] shadow-lg">
+      <div className="overflow-hidden rounded-[28px] border-4 border-zinc-800 shadow-lg">
         <div className="flex items-center gap-2 bg-[#17212b] px-3 py-2.5 text-white">
-          <span className="grid size-8 place-items-center rounded-full bg-primary"><Bot className="size-4" /></span>
-          <div className="leading-tight"><p className="text-sm font-medium">Seu robô</p><p className="text-[11px] text-white/50">bot</p></div>
+          <span className="text-lg leading-none text-white/60">‹</span>
+          <span className="grid size-8 place-items-center rounded-full bg-gradient-to-br from-sky-400 to-blue-600"><Bot className="size-4" /></span>
+          <div className="leading-tight"><p className="text-sm font-medium">{name}</p><p className="text-[11px] text-sky-300/80">bot</p></div>
         </div>
-        <div className="flex max-h-[560px] min-h-[380px] flex-col gap-1.5 overflow-y-auto px-3 py-3">{children}</div>
+        <div className={`flex max-h-[560px] min-h-[380px] flex-col gap-1.5 overflow-y-auto px-3 py-3 ${TG_BG}`}>{children}</div>
+        <div className="flex items-center gap-2 bg-[#17212b] px-3 py-2 text-[13px] text-white/35">
+          <span aria-hidden>📎</span><span className="flex-1">Mensagem</span><span aria-hidden>🎤</span>
+        </div>
       </div>
     </aside>
   );

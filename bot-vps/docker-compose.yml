@@ -1,0 +1,21 @@
+# Robô do Telegram do Superflow na VPS (ver LEIA-ME.md). Rode da raiz do repositório:
+#   docker compose -f bot-vps/docker-compose.yml --env-file bot-vps/.env up -d --build
+services:
+  robo:
+    build: { context: .., dockerfile: bot-vps/Dockerfile }
+    container_name: superflow-robo
+    restart: unless-stopped
+    env_file: .env
+    mem_limit: ${ROBO_MEMORIA:-256m}
+  https:
+    image: caddy:2-alpine
+    container_name: superflow-robo-https
+    restart: unless-stopped
+    depends_on: [robo]
+    environment: { BOT_DOMINIO: "${BOT_DOMINIO:?Defina BOT_DOMINIO no .env}" }
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_dados:/data
+volumes:
+  caddy_dados:
