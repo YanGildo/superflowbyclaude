@@ -3,10 +3,12 @@ import { Handle, Position } from "@xyflow/react";
 import { ExternalLink, Music, Play } from "lucide-react";
 import { brl } from "@/hooks/useTelegram";
 import type { TgMedia, TgOffer } from "@/integrations/supabase/types";
-import { comboTotal, TG_BTN_COLORS, type TgBoardButton, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
+import { comboTotal, TG_BTN_COLORS, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { useBoardTheme } from "@/lib/tgBoardTheme";
 import { TgText } from "../flow/Preview";
 import { InlineText } from "./InlineText";
+import { buttonKeys, planKeys, type Key } from "@/lib/tgBoardKeys";
+import { Piece } from "./Piece";
 
 /** Bolinha de saída na borda direita do bloco, na altura do botão. */
 export function Out({ id }: { id: string }) {
@@ -29,44 +31,46 @@ function Thumb({ m, spoiler }: { m: TgMedia; spoiler?: boolean }) {
 const GRID: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-2", 4: "grid-cols-2" };
 
 /** Mídias como no Telegram: álbum (juntas, na largura do texto) ou soltas (uma por mensagem). */
-export function MediaView({ media, mode, spoiler }: { media: TgMedia[]; mode?: TgBoardData["media_mode"]; spoiler?: boolean }) {
+export function MediaView({ media, mode, spoiler, node }: { media: TgMedia[]; mode?: TgBoardData["media_mode"]; spoiler?: boolean; node?: string }) {
+  const at = (m: TgMedia) => `m:${media.indexOf(m)}`;
   const t = useBoardTheme();
   const vis = media.filter((m) => m.type !== "audio");
   const audios = media.filter((m) => m.type === "audio");
   const audio = audios.map((a, i) => (
-    <div key={a.url + i} className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-[12px]" style={{ background: t.bubble, color: t.text }}><Music className="size-4" />Áudio</div>
+    <Piece key={a.url + i} node={node} at={at(a)}><div className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-[12px]" style={{ background: t.bubble, color: t.text }}><Music className="size-4" />Áudio</div></Piece>
   ));
   if (!vis.length) return <>{audio}</>;
   if (mode === "soltas") {
-    return <>{vis.map((m, i) => <div key={m.url + i} className="aspect-video overflow-hidden rounded-xl"><Thumb m={m} spoiler={spoiler} /></div>)}{audio}</>;
+    return <>{vis.map((m, i) => <Piece key={m.url + i} node={node} at={at(m)} className="aspect-video overflow-hidden rounded-xl"><Thumb m={m} spoiler={spoiler} /></Piece>)}{audio}</>;
   }
   const cols = GRID[vis.length] ?? "grid-cols-3";
   return (
     <>
       <div className={`grid gap-0.5 overflow-hidden rounded-t-xl ${cols}`}>
-        {vis.map((m, i) => <div key={m.url + i} className={vis.length === 3 && i === 0 ? "col-span-2 aspect-video" : vis.length === 1 ? "aspect-video" : "aspect-square"}><Thumb m={m} spoiler={spoiler} /></div>)}
+        {vis.map((m, i) => <Piece key={m.url + i} node={node} at={at(m)} className={vis.length === 3 && i === 0 ? "col-span-2 aspect-video" : vis.length === 1 ? "aspect-video" : "aspect-square"}><Thumb m={m} spoiler={spoiler} /></Piece>)}
       </div>
       {audio}
     </>
   );
 }
 
-type Key = { id?: string; text: string; color?: TgBoardButton["color"]; url?: string };
+
 
 /** Teclado de botões do Telegram. Botão com id ganha a bolinha de saída. */
-export function Keyboard({ rows }: { rows: Key[] }) {
+export function Keyboard({ rows, node }: { rows: Key[]; node?: string }) {
   const t = useBoardTheme();
   if (!rows.length) return null;
   return (
     <div className="mt-0.5 grid gap-0.5">
       {rows.map((k, i) => {
         const style: CSSProperties = { background: k.color ? TG_BTN_COLORS[k.color] : t.button };
-        return (
-          <div key={(k.id ?? "") + i} className="relative flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-center text-[12px] font-medium text-white" style={style}>
+        const key = (
+          <div className="relative flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-center text-[12px] font-medium text-white" style={style}>
             <span className="truncate">{k.text || "botão"}</span>{k.url && <ExternalLink className="size-3 shrink-0 opacity-80" />}
             {k.id && <Out id={k.id} />}
           </div>
         );
+        return k.at ? <Piece key={k.at} node={node} at={k.at}>{key}</Piece> : <div key={(k.id ?? "") + i}>{key}</div>;
       })}
     </div>
   );
@@ -91,25 +95,19 @@ export function MessageView({ id, data, keys, extra }: { id: string; data: TgBoa
   const text = data.text ?? "";
   const album = media.length > 0 && data.media_mode !== "soltas";
   const above = data.text_pos === "acima";
-  const mediaEl = <MediaView media={media} mode={data.media_mode} spoiler={data.media_spoiler} />;
+  const mediaEl = <MediaView media={media} mode={data.media_mode} spoiler={data.media_spoiler} node={id} />;
+  const bubble = (top?: boolean) => <Piece node={text ? id : undefined} at="t"><TextBubble id={id} text={text} top={top}>{extra}</TextBubble></Piece>;
   return (
     <div className="space-y-1">
-      {above && <TextBubble id={id} text={text}>{extra}</TextBubble>}
+      {above && bubble()}
       <div className={album && !above ? "overflow-hidden rounded-xl" : ""}>
         {mediaEl}
-        {!above && <TextBubble id={id} text={text} top={album}>{extra}</TextBubble>}
+        {!above && bubble(album)}
       </div>
-      <Keyboard rows={keys} />
+      <Keyboard rows={keys} node={id} />
     </div>
   );
 }
-
-const planKey = (o: TgOffer, d: TgBoardData): Key => {
-  const pct = Number(d.discount ?? 0);
-  const price = pct ? Math.max(0.01, Math.round(Number(o.price) * (100 - pct)) / 100) : Number(o.price);
-  const custom = d.plan_buttons?.[o.id];
-  return { id: o.id, text: custom?.text || `${o.name} · ${brl(price)}`, color: custom?.color };
-};
 
 function PlanLines({ offers, pct }: { offers: TgOffer[]; pct: number }) {
   if (!offers.length) return <p className="mt-1 text-[11px] opacity-70">Nenhum plano escolhido</p>;
@@ -123,9 +121,7 @@ function PlanLines({ offers, pct }: { offers: TgOffer[]; pct: number }) {
 /** Vitrine de planos (ou downsell). */
 export function PlansView({ id, data, offers }: { id: string; data: TgBoardData; offers: TgOffer[] }) {
   const chosen = (data.offer_ids ?? []).map((x) => offers.find((o) => o.id === x)).filter(Boolean) as TgOffer[];
-  const missing = (data.offer_ids ?? []).filter((x) => !offers.some((o) => o.id === x));
-  const extra: Key[] = (data.buttons ?? []).filter((b) => b.text).map((b) => ({ id: b.url ? undefined : b.id, text: b.text, color: b.color, url: b.url }));
-  const keys = [...chosen.map((o) => planKey(o, data)), ...missing.map((x) => ({ id: x, text: "plano apagado" })), ...extra];
+  const keys = [...planKeys(data, offers), ...buttonKeys(data)];
   return <MessageView id={id} data={data} keys={keys} extra={data.list_plans === true || !chosen.length ? <PlanLines offers={chosen} pct={Number(data.discount ?? 0)} /> : null} />;
 }
 
@@ -135,7 +131,7 @@ export function ComboView({ id, data, offers }: { id: string; data: TgBoardData;
   const chosen = (data.offer_ids ?? []).map((x) => offers.find((o) => o.id === x)).filter(Boolean) as TgOffer[];
   const sample = chosen.filter((o) => !(data.exclusive ?? []).includes(o.id) || o.id === (data.exclusive ?? []).find((e) => chosen.some((c) => c.id === e))).slice(0, 2);
   const price = comboTotal(data, sample.map((o) => Number(o.price)));
-  const keys: Key[] = chosen.map((o) => ({ text: `${sample.includes(o) ? "✅" : "⬜"} ${data.plan_buttons?.[o.id]?.text || `${o.name} · ${brl(Number(o.price))}`}`, color: data.plan_buttons?.[o.id]?.color }));
+  const keys: Key[] = chosen.map((o) => ({ text: `${sample.includes(o) ? "✅" : "⬜"} ${data.plan_buttons?.[o.id]?.text || `${o.name} · ${brl(Number(o.price))}`}`, color: data.plan_buttons?.[o.id]?.color, at: `p:${o.id}` }));
   const tiers = data.price_mode === "fixed"
     ? (data.prices ?? []).filter((x) => x.price > 0).map((x) => `${x.qty} = ${brl(x.price)}`).join(" · ")
     : (data.tiers ?? []).filter((x) => x.pct > 0).map((x) => `${x.min}+ = -${x.pct}%`).join(" · ");

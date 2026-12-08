@@ -8,6 +8,7 @@ import { newNode, shortId, type TgBoard, type TgBoardData, type TgBoardKind } fr
 import type { BoardFlowNode } from "./BoardNode";
 import { useBoardHistory } from "./useBoardHistory";
 import { useBoardClipboard } from "./useBoardClipboard";
+import { useBoardItems } from "./useBoardItems";
 import { autoLayout } from "@/lib/tgBoardLayout";
 
 export const toFlow = (b?: TgBoard) => ({
@@ -89,11 +90,12 @@ export function useBoardModel(flow: TgFlow, ask: (ids: string[]) => void) {
     if (o) insert({ ...o, id: shortId(), position: { x: o.position.x + 40, y: o.position.y + 40 }, data: structuredClone({ ...o.data, stats: undefined }) });
   };
   useDeleteKey(nodes, edges, ask, dropEdges);
-  const clip = useBoardClipboard({ nodes, edges, setNodes, setEdges });
+  const { items, pasteItem } = useBoardItems({ nodes, setNodes, setEdges });
+  const clip = useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pasteItem });
   /** Organiza os blocos em colunas seguindo as setas. */
   const organize = () => {
     const pos = autoLayout(nodes, edges);
     setNodes((ns) => ns.map((n) => ({ ...n, position: pos.get(n.id) ?? n.position })));
   };
-  return { nodes, edges, onNodesChange, onEdgesChange, onConnect, apply, history, ...save, patchNode, dropEdges, removeNodes, addAt, duplicate, organize, ...clip };
+  return { nodes, edges, onNodesChange, onEdgesChange, onConnect, apply, history, ...save, patchNode, dropEdges, removeNodes, addAt, duplicate, organize, items, ...clip };
 }

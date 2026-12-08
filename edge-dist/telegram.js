@@ -1421,6 +1421,11 @@ async function sendRich(c, d, text, kb) {
 var vars = (c) => ({ nome: esc(c.from.first_name ?? ""), "bot.nome": esc(c.bot.name), "bot.username": c.bot.username ?? "" });
 async function runMessage(c, n) {
   const d = n.data ?? {};
+  if ((d.offer_ids ?? []).length) {
+    await runPlans(c, n);
+    await follow(c, n.id, "next");
+    return;
+  }
   const btns = (d.buttons ?? []).filter((b) => b.text);
   const text = d.text ? fill(d.text, vars(c)) : "";
   const kb = btns.map((b) => [paint(/^https?:\/\//.test(b.url ?? "") ? { text: b.text.slice(0, 64), url: b.url } : { text: b.text.slice(0, 64), callback_data: `g:${n.id}:${b.id}` }, b.color ?? null)]);
@@ -1567,11 +1572,11 @@ async function onBoardClick(c, id, handle) {
   await mark(c, n.id, "toque", handle);
   const has = (h) => targets(c, n.id, h).length > 0;
   if (n.type === "combo") return await onCombo(c, n, handle);
-  if ((n.type === "plans" || n.type === "downsell") && (n.data?.buttons ?? []).some((b) => b.id === handle)) {
+  if ((n.data?.buttons ?? []).some((b) => b.id === handle)) {
     await follow(c, n.id, handle);
     return "";
   }
-  if (n.type === "plans" || n.type === "downsell") {
+  if ((n.data?.offer_ids ?? []).includes(handle) && ["plans", "downsell", "message"].includes(n.type)) {
     const s = { offer: handle, pct: Number(n.data?.discount ?? 0), extras: [], stage: n.type === "downsell" ? "downsell" : "inicial" };
     await setState(c, s);
     await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "clique", offer_id: handle, meta: { etapa: s.stage, quadro: n.id } }).then(() => void 0, () => void 0);

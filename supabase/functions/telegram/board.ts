@@ -87,6 +87,12 @@ const vars = (c: BCtx) => ({ nome: esc(c.from.first_name ?? ""), "bot.nome": esc
 /** Mensagem: mídias + texto + botões. Botão com link abre o link; sem link, segue a seta dele. */
 async function runMessage(c: BCtx, n: BNode) {
   const d = n.data ?? {};
+  // Mensagem com planos dentro (copiados/arrastados de outro bloco): mostra igual à vitrine e segue o "em seguida".
+  if (((d.offer_ids ?? []) as string[]).length) {
+    await runPlans(c, n);
+    await follow(c, n.id, "next");
+    return;
+  }
   const btns = ((d.buttons ?? []) as Btn[]).filter((b) => b.text);
   const text = d.text ? fill(d.text, vars(c)) : "";
   const kb = btns.map((b) => [paint(/^https?:\/\//.test(b.url ?? "") ? { text: b.text.slice(0, 64), url: b.url } : { text: b.text.slice(0, 64), callback_data: `g:${n.id}:${b.id}` }, b.color ?? null)]);
@@ -232,11 +238,12 @@ export async function onBoardClick(c: BCtx, id: string, handle: string): Promise
   await mark(c, n.id, "toque", handle);
   const has = (h: string) => targets(c, n.id, h).length > 0;
   if (n.type === "combo") return await onCombo(c, n, handle);
-  if ((n.type === "plans" || n.type === "downsell") && ((n.data?.buttons ?? []) as Btn[]).some((b) => b.id === handle)) {
+  if (((n.data?.buttons ?? []) as Btn[]).some((b) => b.id === handle)) {
     await follow(c, n.id, handle);
     return "";
   }
-  if (n.type === "plans" || n.type === "downsell") {
+  // Qualquer bloco pode ter planos (vitrine, downsell ou mensagem): tocar no plano escolhe e segue a seta dele (ou gera o PIX).
+  if (((n.data?.offer_ids ?? []) as string[]).includes(handle) && ["plans", "downsell", "message"].includes(n.type)) {
     const s: State = { offer: handle, pct: Number(n.data?.discount ?? 0), extras: [], stage: n.type === "downsell" ? "downsell" : "inicial" };
     await setState(c, s);
     await db.from("bot_events").insert({ workspace_id: c.bot.workspace_id, bot_id: c.bot.id, lead_id: c.leadId, type: "clique", offer_id: handle, meta: { etapa: s.stage, quadro: n.id } }).then(() => undefined, () => undefined);

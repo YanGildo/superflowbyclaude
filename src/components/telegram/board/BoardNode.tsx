@@ -8,15 +8,17 @@ import { tgBlock, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { useBoardTheme } from "@/lib/tgBoardTheme";
 import { StatsBar } from "./BoardStats";
 import { ComboView, DelayView, Keyboard, MessageView, Out, PixView, PlansView, StartView, YesNoView } from "./TgView";
+import { buttonKeys, planKeys } from "@/lib/tgBoardKeys";
+import { DropZone } from "./DropZone";
+import type { TgOffer } from "@/integrations/supabase/types";
 
 export type BoardFlowNode = Node<TgBoardData & { stats?: TgBlockStats }, TgBoardKind>;
 
-function MessageBody({ id, data }: { id: string; data: TgBoardData }) {
-  const keys = (data.buttons ?? []).map((b) => ({ id: b.url ? undefined : b.id, text: b.text, color: b.color, url: b.url }));
+function MessageBody({ id, data, offers }: { id: string; data: TgBoardData; offers: TgOffer[] }) {
   return (
     <>
       <MessageView id={id} data={data} keys={[]} />
-      <Keyboard rows={keys} />
+      <Keyboard rows={[...planKeys(data, offers), ...buttonKeys(data)]} node={id} />
       <div className="relative pt-1 text-right text-[11px] opacity-60">em seguida (sem clique)<Out id="next" /></div>
     </>
   );
@@ -24,7 +26,7 @@ function MessageBody({ id, data }: { id: string; data: TgBoardData }) {
 
 function Body({ id, type, data }: { id: string; type: TgBoardKind; data: TgBoardData }) {
   const offers = useOffers().data ?? [];
-  if (type === "message") return <MessageBody id={id} data={data} />;
+  if (type === "message") return <MessageBody id={id} data={data} offers={offers} />;
   if (type === "plans" || type === "downsell") return <PlansView id={id} data={data} offers={offers} />;
   if (type === "combo") return <ComboView id={id} data={data} offers={offers} />;
   if (type === "bump" || type === "upsell") return <YesNoView id={id} type={type} data={data} offers={offers} />;
@@ -50,9 +52,9 @@ function BoardNodeImpl({ id, type, data, selected }: NodeProps<BoardFlowNode>) {
         <p className="truncate text-[13px] font-semibold">{data.label || def.label}</p>
       </div>
       {data.stats && <StatsBar type={type} s={data.stats} />}
-      <div className="rounded-b-xl px-2 py-2" style={{ background: t.chat }}>
+      <DropZone id={id} className="rounded-b-xl px-2 py-2" style={{ background: t.chat }}>
         <Body id={id} type={type} data={data} />
-      </div>
+      </DropZone>
     </div>
   );
 }

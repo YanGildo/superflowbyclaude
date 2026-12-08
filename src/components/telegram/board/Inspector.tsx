@@ -64,7 +64,7 @@ function MediaAndStyle({ data, set, wsId }: Pick<Props, "data" | "set" | "wsId">
   );
 }
 
-function MessageEditor({ data, set, wsId }: Props) {
+function MessageEditor({ flow, data, set, wsId }: Props) {
   const btns = data.buttons ?? [];
   return (
     <>
@@ -76,6 +76,11 @@ function MessageEditor({ data, set, wsId }: Props) {
         <Button type="button" size="sm" variant="outline" onClick={() => set({ buttons: [...btns, { id: shortId(), text: "" }] })}><Plus className="size-4" />Adicionar botão</Button>
         <p className="text-xs text-muted-foreground">Botão sem link ganha uma bolinha no bloco: puxe a seta dela até o próximo passo. A saída &quot;em seguida&quot; manda o próximo bloco logo depois, sem clique.</p>
       </div>
+      <details className="rounded-md border p-2 text-sm" open={!!data.offer_ids?.length}>
+        <summary className="cursor-pointer font-medium">Planos neste bloco (opcional)</summary>
+        <p className="my-1 text-xs text-muted-foreground">Botão de plano mostra o preço e gera o PIX. Dá para misturar planos e botões no mesmo bloco.</p>
+        <PlansPicker flow={flow} data={data} set={set} />
+      </details>
     </>
   );
 }

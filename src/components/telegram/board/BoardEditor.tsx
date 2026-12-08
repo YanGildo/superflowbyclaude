@@ -7,6 +7,7 @@ import { useBoardStats, type TgBlockStats } from "@/hooks/useTgBoard";
 import type { TgFlow, TgFlowSettings } from "@/integrations/supabase/types";
 import { PALETTE, saleTemplate, type TgBoard, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { boardFromForm } from "@/lib/tgBoardImport";
+import { BoardItemsContext } from "@/lib/tgBoardItems";
 import { BoardThemeContext, InlineEditContext, savedTheme, saveTheme, type BoardTheme } from "@/lib/tgBoardTheme";
 import { BoardNode, type BoardFlowNode } from "./BoardNode";
 import { BoardMenu, type MenuActions, type MenuState } from "./BoardMenu";
@@ -106,6 +107,7 @@ function Canvas({ flow, wsId }: { flow: TgFlow; wsId: string }) {
   return (
     <BoardThemeContext.Provider value={ui.theme}>
       <InlineEditContext.Provider value={{ editing: ui.editing, setEditing: ui.setEditing }}>
+      <BoardItemsContext.Provider value={model.items}>
         <div className="flex h-full flex-col">
           <BoardToolbar flow={flow} onOrganize={a.organize} status={model.status} setEngine={model.setEngine} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
             onImport={() => load(boardFromForm((flow.settings ?? {}) as TgFlowSettings, offers, steps))}
@@ -116,7 +118,7 @@ function Canvas({ flow, wsId }: { flow: TgFlow; wsId: string }) {
               {ui.ask && <ConfirmDelete count={ui.ask.length} onYes={() => confirmDelete(ui.ask ?? [])} onNo={() => ui.setAsk(null)} />}
               <ReactFlow<BoardFlowNode, Edge> nodes={shown} edges={model.edges} nodeTypes={nodeTypes} defaultEdgeOptions={edgeOptions} colorMode={ui.theme === "escuro" ? "dark" : "light"}
                 onNodesChange={model.onNodesChange} onEdgesChange={model.onEdgesChange} onConnect={model.onConnect} deleteKeyCode={null}
-                onNodeClick={(_, n) => ui.setSel(n.id)} onPaneClick={() => ui.setSel(null)} fitView minZoom={0.15} proOptions={{ hideAttribution: true }}
+                onNodeClick={(_, n) => ui.setSel(n.id)} onPaneClick={() => { ui.setSel(null); model.items.pick("", null); }} fitView minZoom={0.15} proOptions={{ hideAttribution: true }}
                 selectionOnDrag panOnDrag={[1]} panOnScroll selectionMode={SelectionMode.Partial} multiSelectionKeyCode={["Shift", "Meta", "Control"]}
                 onNodeContextMenu={(e, n) => { e.preventDefault(); ui.setMenu({ ...at(e), kind: "node", id: n.id }); }}
                 onEdgeContextMenu={(e, ed) => { e.preventDefault(); ui.setMenu({ ...at(e), kind: "edge", id: ed.id }); }}
@@ -130,6 +132,7 @@ function Canvas({ flow, wsId }: { flow: TgFlow; wsId: string }) {
           </div>
         </div>
         {ui.menu && <BoardMenu menu={ui.menu} close={() => ui.setMenu(null)} a={a} node={menuNode ? { type: menuNode.type as TgBoardKind, data: menuNode.data } : undefined} />}
+      </BoardItemsContext.Provider>
       </InlineEditContext.Provider>
     </BoardThemeContext.Provider>
   );

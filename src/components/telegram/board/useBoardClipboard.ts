@@ -3,25 +3,30 @@ import { useCallback, useEffect } from "react";
 import type { Edge } from "@xyflow/react";
 import { toast } from "sonner";
 import { shortId } from "@/lib/tgBoard";
+import type { BoardItem, ItemsApi } from "@/lib/tgBoardItems";
 import type { BoardFlowNode } from "./BoardNode";
+import { CLIP_KEY as KEY, type ItemClip } from "./useBoardItems";
 
-const KEY = "superflow.quadro.copia";
-type Clip = { nodes: BoardFlowNode[]; edges: Edge[] };
+type Clip = { type?: "blocks"; nodes: BoardFlowNode[]; edges: Edge[] };
 
 const typing = (el: EventTarget | null) => { const t = el as HTMLElement | null; return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable); };
 
-function read(): Clip | null {
-  try { return JSON.parse(localStorage.getItem(KEY) ?? "null") as Clip | null; } catch { return null; }
+function readAny(): Clip | ItemClip | null {
+  try { return JSON.parse(localStorage.getItem(KEY) ?? "null") as Clip | ItemClip | null; } catch { return null; }
 }
+const read = (): Clip | null => { const c = readAny(); return c && c.type !== "item" ? c : null; };
 
-type Opts = { nodes: BoardFlowNode[]; edges: Edge[]; setNodes: (f: (ns: BoardFlowNode[]) => BoardFlowNode[]) => void; setEdges: (f: (es: Edge[]) => Edge[]) => void };
+type Opts = {
+  nodes: BoardFlowNode[]; edges: Edge[]; setNodes: (f: (ns: BoardFlowNode[]) => BoardFlowNode[]) => void; setEdges: (f: (es: Edge[]) => Edge[]) => void;
+  items: ItemsApi; pasteItem: (to: string, item: BoardItem) => void;
+};
 
-export function useBoardClipboard({ nodes, edges, setNodes, setEdges }: Opts) {
+export function useBoardClipboard({ nodes, edges, setNodes, setEdges, items, pasteItem }: Opts) {
   const copy = useCallback((ids?: string[]) => {
     const pick = nodes.filter((n) => (ids ? ids.includes(n.id) : n.selected) && n.type !== "start");
     if (!pick.length) return;
     const set = new Set(pick.map((n) => n.id));
-    const clip: Clip = { nodes: pick.map((n) => ({ ...n, selected: false, data: { ...n.data, stats: undefined } })), edges: edges.filter((e) => set.has(e.source) && set.has(e.target)) };
+    const clip: Clip = { type: "blocks", nodes: pick.map((n) => ({ ...n, selected: false, data: { ...n.data, stats: undefined } })), edges: edges.filter((e) => set.has(e.source) && set.has(e.target)) };
     try { localStorage.setItem(KEY, JSON.stringify(clip)); } catch { /* sem armazenamento */ }
     toast.success(`${pick.length} bloco(s) copiado(s). Cole aqui ou em outro fluxo com Ctrl+V.`);
   }, [nodes, edges]);
@@ -40,18 +45,39 @@ export function useBoardClipboard({ nodes, edges, setNodes, setEdges }: Opts) {
     setEdges((es) => [...es, ...links]);
   }, [setNodes, setEdges]);
 
+  /** Ctrl+V: peça copiada vai para dentro do bloco escolhido; blocos copiados viram blocos novos. */
+  const pasteAny = useCallback(() => {
+    const clip = readAny();
+    if (clip?.type !== "item") return paste();
+    const to = nodes.find((n) => n.selected)?.id ?? items.picked?.node;
+    if (!to) return toast.info("Clique no bloco onde quer colar e aperte Ctrl+V.");
+    pasteItem(to, clip.item);
+  }, [nodes, items.picked, paste, pasteItem]);
+
+  /** Teclas de peça (Delete/Esc) — devolve true se tratou. */
+  const pieceKey = useCallback((e: KeyboardEvent) => {
+    if (items.picked && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); e.stopImmediatePropagation(); items.remove(); return true; }
+    if (e.key === "Escape") { items.pick("", null); return true; }
+    return false;
+  }, [items]);
+
+  /** Atalhos com Ctrl: valem para a peça escolhida, senão para os blocos. */
+  const ctrlKey = useCallback((e: KeyboardEvent) => {
+    const k = e.key.toLowerCase();
+    if (k === "c") return items.picked ? items.copy() : copy();
+    if (k === "v") { e.preventDefault(); return pasteAny(); }
+    if (k === "d") { e.preventDefault(); if (items.picked) return items.duplicate(); copy(); return paste(); }
+    if (k === "a") { e.preventDefault(); setNodes((ns) => ns.map((n) => ({ ...n, selected: true }))); }
+  }, [items, copy, paste, pasteAny, setNodes]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || typing(e.target)) return;
-      const k = e.key.toLowerCase();
-      if (k === "c") { copy(); }
-      else if (k === "v") { e.preventDefault(); paste(); }
-      else if (k === "d") { e.preventDefault(); copy(); paste(); }
-      else if (k === "a") { e.preventDefault(); setNodes((ns) => ns.map((n) => ({ ...n, selected: true }))); }
+      if (typing(e.target) || pieceKey(e)) return;
+      if (e.ctrlKey || e.metaKey) ctrlKey(e);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [copy, paste, setNodes]);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [pieceKey, ctrlKey]);
 
   return { copy, paste };
 }
