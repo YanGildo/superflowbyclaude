@@ -1383,6 +1383,25 @@ function comboKeyboard(cfg, offers, picked, cb, ok2, paint2) {
 }
 var comboOffers = (cfg, all) => (cfg.offer_ids ?? []).map((id) => all.find((o) => o.id === id)).filter(Boolean);
 
+// supabase/functions/telegram/pack.ts
+async function ownedOffers(leadId) {
+  const { data } = await db.from("payments").select("offer_id,extra_offer_ids").eq("lead_id", leadId).eq("status", "pago").limit(200);
+  return new Set((data ?? []).flatMap((p) => [p.offer_id, ...p.extra_offer_ids ?? []]).filter(Boolean));
+}
+async function packFor(cfg, all, leadId) {
+  const owned = cfg.skip_owned === false ? /* @__PURE__ */ new Set() : await ownedOffers(leadId);
+  const items = comboOffers(cfg, all).filter((o) => !owned.has(o.id));
+  const price = comboPrice(cfg, items);
+  return { items, ...price };
+}
+var packVars = (items, total, full) => ({
+  produtos: items.map((o) => `\u2022 <b>${esc(o.name)}</b>`).join("\n"),
+  produto: items.map((o) => esc(o.name)).join(", "),
+  quantidade: String(items.length),
+  valor: brl(total),
+  de: brl(full)
+});
+
 // supabase/functions/telegram/board.ts
 function boardOf(flow) {
   const b = flow?.settings?.board;
@@ -1482,9 +1501,16 @@ ${lines.join("\n")}` : head;
   await logMessage(c.bot.workspace_id, c.leadId, "out", text, n.type);
 }
 var comboKb = (n, offers, picked) => comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint);
+async function comboItems(c, d) {
+  const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack", "upsell"]));
+  if (!d.as_upsell) return offers;
+  const owned = await ownedOffers(c.leadId);
+  return offers.filter((o) => !owned.has(o.id));
+}
 async function runCombo(c, n) {
   const d = n.data ?? {};
-  const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack"]));
+  const offers = await comboItems(c, d);
+  if (!offers.length) return await follow(c, n.id, "ok");
   await setState(c, { ...await getState(c), combo: [] });
   const rules = comboRules(d);
   const text = `${fill(d.text || "Monte seu combo \u{1F447}", vars(c))}${rules ? `
@@ -1496,7 +1522,7 @@ ${rules}` : ""}`;
 async function onCombo(c, n, handle) {
   const d = n.data ?? {};
   const s = await getState(c);
-  const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack"]));
+  const offers = await comboItems(c, d);
   if (handle.startsWith("t:")) {
     const picked = toggle(d, s.combo ?? [], handle.slice(2));
     await setState(c, { ...s, combo: picked });
@@ -1507,7 +1533,7 @@ async function onCombo(c, n, handle) {
   const sel = offers.filter((o) => (s.combo ?? []).includes(o.id));
   if (!sel.length) return "Marque pelo menos um item.";
   const { total } = comboPrice(d, sel);
-  await setState(c, { offer: sel[0].id, extras: sel.slice(1).map((o) => o.id), pct: 0, total, stage: "inicial", combo: [] });
+  await setState(c, { offer: sel[0].id, extras: sel.slice(1).map((o) => o.id), pct: 0, total, stage: d.as_upsell ? "upsell" : "inicial", combo: [] });
   if (targets(c, n.id, "ok").length) await follow(c, n.id, "ok");
   else await runPix(c, { id: n.id, type: "pix", data: {} });
   return "";
@@ -1522,6 +1548,26 @@ async function runYesNo(c, n, offer, fallback) {
     [paint({ text: (d.no_text || "N\xE3o, obrigado").slice(0, 64), callback_data: `g:${n.id}:no` }, colorOf(c.flow, "decline"))]
   ]);
   await logMessage(c.bot.workspace_id, c.leadId, "out", text, n.type);
+}
+async function runUpsellPack(c, n) {
+  const d = n.data ?? {};
+  const { items, total, full } = await packFor(d, await offersOf(c.bot, ["plano", "pack", "upsell"]), c.leadId);
+  if (!items.length) return await follow(c, n.id, "no");
+  const v = { ...vars(c), ...packVars(items, total, full) };
+  const text = fill(d.text || "\u{1F381} <b>Oferta s\xF3 para quem acabou de entrar!</b>\n\nLeve tamb\xE9m:\n{produtos}\n\nDe <s>{de}</s> por apenas <b>{valor}</b>", v);
+  await sendRich(c, d, text, [
+    [paint({ text: fill(d.yes_text || "\u2705 Quero os {quantidade} por {valor}", v).slice(0, 64), callback_data: `g:${n.id}:yes` }, colorOf(c.flow, "accept"))],
+    [paint({ text: (d.no_text || "N\xE3o, obrigado").slice(0, 64), callback_data: `g:${n.id}:no` }, colorOf(c.flow, "decline"))]
+  ]);
+  await logMessage(c.bot.workspace_id, c.leadId, "out", text, "upsell");
+}
+async function acceptUpsell(c, n) {
+  const d = n.data ?? {};
+  if (!d.offer_ids?.length) return await setState(c, { offer: d.offer_id, pct: Number(d.discount ?? 0), extras: [], stage: "upsell" }).then(() => true);
+  const { items, total } = await packFor(d, await offersOf(c.bot, ["plano", "pack", "upsell"]), c.leadId);
+  if (!items.length) return false;
+  await setState(c, { offer: items[0].id, extras: items.slice(1).map((o) => o.id), pct: 0, total, stage: "upsell" });
+  return true;
 }
 async function offerById2(c, id) {
   if (!id) return void 0;
@@ -1583,6 +1629,7 @@ async function run2(c, id) {
   if (n.type === "plans" || n.type === "downsell") return await runPlans(cc, n);
   if (n.type === "combo") return await runCombo(cc, n);
   if (n.type === "bump") return await runYesNo(cc, n, await offerById2(cc, n.data?.offer_id), "Antes de pagar: quer levar tamb\xE9m <b>{produto}</b> por mais {valor}?");
+  if (n.type === "upsell" && n.data?.offer_ids?.length) return await runUpsellPack(cc, n);
   if (n.type === "upsell") return await runYesNo(cc, n, await offerById2(cc, n.data?.offer_id), "Quer turbinar seu acesso? <b>{produto}</b> por apenas {valor}:");
   if (n.type === "pix") return await runPix(cc, n);
   if (n.type === "delay") return await runDelay(cc, n);
@@ -1622,7 +1669,7 @@ async function onBoardClick(c, id, handle) {
   }
   if (n.type === "upsell") {
     if (handle === "yes") {
-      await setState(c, { offer: n.data?.offer_id, pct: Number(n.data?.discount ?? 0), extras: [], stage: "upsell" });
+      if (!await acceptUpsell(c, n)) return "Voc\xEA j\xE1 tem tudo deste pacote \u{1F642}";
       if (has("yes")) await follow(c, n.id, "yes");
       else await runPix(c, { id: n.id, type: "pix", data: {} });
       return "";
