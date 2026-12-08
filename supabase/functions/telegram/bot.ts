@@ -6,6 +6,7 @@ import { confirmAndDeliver, type Payment } from "./deliver.ts";
 import { check } from "./gateways.ts";
 import { createPix, sendPix } from "./pix.ts";
 import { comboKeyboard, comboOffers, comboPrice, comboRules, toggle } from "./combo.ts";
+import { menuItems, menuRows, sendMenuItem } from "./menu.ts";
 import { clampPct, discounted, offerById, offersOf, sendPlans } from "./plans.ts";
 import { bumpOf, markAnswer, runPreview, scheduleDownsells, scheduleUpsell, stepById, stepsOf } from "./steps.ts";
 import { brl, esc, sendMedia, tg } from "./tg.ts";
@@ -72,6 +73,12 @@ async function sendWelcome(bot: Bot, flow: Flow | null, token: string, chatId: n
     keep(r.message_id);
     const second = fill(s.welcome_split_text || "👇 Escolha seu plano:", {});
     return `${intro}\n\n${await sendPlans(bot, flow, token, chatId, second, { extra, sent: keep })}`;
+  }
+  if (menuItems(flow).length) {
+    // Menu de botões: só os nomes no /start; o preço aparece na tela de cada um.
+    const r = await tg<Any>(token, "sendMessage", { chat_id: chatId, text: intro, parse_mode: "HTML", reply_markup: { inline_keyboard: [...menuRows(flow), ...extra] } });
+    keep(r.message_id);
+    return intro;
   }
   return await sendPlans(bot, flow, token, chatId, intro, { extra, sent: keep });
 }
@@ -319,6 +326,12 @@ async function route(c: Ctx, kind: string, a: string, b: string, d = "") {
   if (kind === "dwn" && a) return await onDownsell(c, a, Number(b));
   if (kind === "up" && a) return await onUpsell(c, a, b === "y");
   if (kind === "packs") return await onPacks(c);
+  if (kind === "mn" && a) return (await sendMenuItem(c.bot, c.flow, c.token, c.chatId, a, c.cq.from?.first_name ?? "").then((t) => { if (t) void logMessage(c.bot.workspace_id, c.leadId, "out", t, "menu"); return t; })) == null ? "Essa opção não está mais disponível." : "";
+  if (kind === "plans" && menuItems(c.flow).length) {
+    const intro = fill(c.flow?.settings.welcome_split_text || "👇 Escolha uma opção:", { nome: esc(c.cq.from?.first_name ?? "") });
+    await tg(c.token, "sendMessage", { chat_id: c.chatId, text: intro, parse_mode: "HTML", reply_markup: { inline_keyboard: [...menuRows(c.flow), ...await welcomeExtras(c.bot, c.flow)] } });
+    return "";
+  }
   if (kind === "plans") { await sendPlans(c.bot, c.flow, c.token, c.chatId, fill(c.flow?.settings.welcome_split_text || "👇 Escolha seu plano:", {}), { extra: await welcomeExtras(c.bot, c.flow) }); return ""; }
   if (kind === "rmk" && a) return await onRemarketing(c, a, Number(b));
   if (kind === "check" && a) return await onCheck(c, a);

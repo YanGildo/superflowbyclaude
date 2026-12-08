@@ -5,7 +5,7 @@ import { useOffers } from "@/hooks/useTelegram";
 import { useFlowSteps } from "@/hooks/useTgPanel";
 import { useBoardStats, type TgBlockStats } from "@/hooks/useTgBoard";
 import type { TgFlow, TgFlowSettings } from "@/integrations/supabase/types";
-import { saleTemplate, TG_BLOCKS, type TgBoard, type TgBoardKind } from "@/lib/tgBoard";
+import { PALETTE, saleTemplate, type TgBoard, type TgBoardData, type TgBoardKind } from "@/lib/tgBoard";
 import { boardFromForm } from "@/lib/tgBoardImport";
 import { BoardThemeContext, InlineEditContext, savedTheme, saveTheme, type BoardTheme } from "@/lib/tgBoardTheme";
 import { BoardNode, type BoardFlowNode } from "./BoardNode";
@@ -19,19 +19,19 @@ const edgeOptions = { type: "smoothstep", markerEnd: { type: MarkerType.ArrowClo
 const DRAG = "application/superflow-tg-block";
 const EMPTY: TgBlockStats = { pessoas: 0, vistos: 0, toques: 0 };
 
-function Palette({ onAdd }: { onAdd: (k: TgBoardKind) => void }) {
-  const groups = [...new Set(TG_BLOCKS.map((b) => b.group))];
+function Palette({ onAdd }: { onAdd: (k: TgBoardKind, data?: Partial<TgBoardData>) => void }) {
+  const groups = [...new Set(PALETTE.map((b) => b.group))];
   return (
-    <aside className="w-48 shrink-0 space-y-4 overflow-y-auto border-r bg-card p-3" aria-label="Blocos">
+    <aside className="w-52 shrink-0 space-y-4 overflow-y-auto border-r bg-card p-3" aria-label="Blocos">
       <p className="text-xs text-muted-foreground">Clique ou arraste para o quadro. Arraste no vazio para selecionar vários; segure espaço (ou o botão do meio) e arraste para mover o quadro; roda do mouse move, Ctrl + roda dá zoom. Botão direito abre mais opções.</p>
       {groups.map((g) => (
         <div key={g}>
           <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">{g}</p>
-          {TG_BLOCKS.filter((b) => b.group === g && b.kind !== "start").map((b) => (
-            <button key={b.kind} type="button" draggable title={b.hint}
-              onDragStart={(e) => { e.dataTransfer.setData(DRAG, b.kind); e.dataTransfer.effectAllowed = "move"; }}
-              onClick={() => onAdd(b.kind)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent">
-              <span className="flex size-6 items-center justify-center rounded text-white" style={{ background: b.color }}><b.icon className="size-3.5" /></span>{b.label}
+          {PALETTE.filter((b) => b.group === g).map((b) => (
+            <button key={b.key} type="button" draggable title={b.hint}
+              onDragStart={(e) => { e.dataTransfer.setData(DRAG, b.key); e.dataTransfer.effectAllowed = "move"; }}
+              onClick={() => onAdd(b.kind, b.data?.())} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded text-white" style={{ background: b.color }}><b.icon className="size-3.5" /></span>{b.label}
             </button>
           ))}
         </div>
@@ -67,9 +67,9 @@ function useUi() {
 
 function useActions(ui: Ui, model: ReturnType<typeof useBoardModel>, wrapper: React.RefObject<HTMLDivElement | null>): MenuActions {
   const { screenToFlowPosition, fitView } = useReactFlow();
-  const add = (kind: TgBoardKind, at?: { x: number; y: number }) => {
+  const add = (kind: TgBoardKind, at?: { x: number; y: number }, data?: Partial<TgBoardData>) => {
     const box = wrapper.current?.getBoundingClientRect();
-    ui.setSel(model.addAt(kind, at ?? screenToFlowPosition({ x: (box?.left ?? 0) + (box?.width ?? 800) / 2, y: (box?.top ?? 0) + (box?.height ?? 600) / 2 })));
+    ui.setSel(model.addAt(kind, at ?? screenToFlowPosition({ x: (box?.left ?? 0) + (box?.width ?? 800) / 2, y: (box?.top ?? 0) + (box?.height ?? 600) / 2 }), data));
   };
   return {
     editText: (id) => ui.setEditing(id), configure: (id) => ui.setSel(id), duplicate: model.duplicate, remove: (id) => ui.setAsk([id]), patch: model.patchNode,
@@ -95,8 +95,8 @@ function Canvas({ flow, wsId }: { flow: TgFlow; wsId: string }) {
   };
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
-    const kind = e.dataTransfer.getData(DRAG) as TgBoardKind;
-    if (kind) a.add(kind, screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+    const item = PALETTE.find((b) => b.key === e.dataTransfer.getData(DRAG));
+    if (item) a.add(item.kind, screenToFlowPosition({ x: e.clientX, y: e.clientY }), item.data?.());
   };
   const node = model.nodes.find((n) => n.id === ui.sel) ?? null;
   const menuNode = ui.menu?.kind === "node" ? model.nodes.find((n) => n.id === ui.menu?.id) : undefined;
@@ -111,7 +111,7 @@ function Canvas({ flow, wsId }: { flow: TgFlow; wsId: string }) {
             onImport={() => load(boardFromForm((flow.settings ?? {}) as TgFlowSettings, offers, steps))}
             statsUi={{ on: ui.showStats, setOn: ui.setShowStats, days: ui.days, setDays: ui.setDays, stats }} />
           <div className="flex min-h-0 flex-1">
-            <Palette onAdd={(k) => a.add(k)} />
+            <Palette onAdd={(k, d) => a.add(k, undefined, d)} />
             <div ref={wrapper} className="relative min-w-0 flex-1" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
               {ui.ask && <ConfirmDelete count={ui.ask.length} onYes={() => confirmDelete(ui.ask ?? [])} onNo={() => ui.setAsk(null)} />}
               <ReactFlow<BoardFlowNode, Edge> nodes={shown} edges={model.edges} nodeTypes={nodeTypes} defaultEdgeOptions={edgeOptions} colorMode={ui.theme === "escuro" ? "dark" : "light"}

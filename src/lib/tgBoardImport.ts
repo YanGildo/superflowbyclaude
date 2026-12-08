@@ -77,6 +77,32 @@ function comboPath(c: Ctx, s: TgFlowSettings, pix: string) {
   link(c, "combo", "ok", pix);
 }
 
+/** Menu de botões do formulário → Boas-vindas com um botão por item → tela de cada item (planos com preço + combo + voltar). */
+function menuPath(c: Ctx, s: TgFlowSettings, buy: string) {
+  const items = s.menu?.enabled ? (s.menu.items ?? []).filter((i) => i.text) : [];
+  if (!items.length) return;
+  const combo = c.nodes.some((n) => n.id === "combo");
+  const comboBtn = { id: "combo", text: s.combo?.button_text || "🎁 Monte seu combo" };
+  c.nodes = c.nodes.filter((n) => n.id !== "planos");
+  c.edges = c.edges.filter((e) => e.source !== "planos" && e.target !== "planos");
+  const boas = c.nodes.find((n) => n.id === "boas");
+  if (boas) boas.data = { ...boas.data, buttons: [...items.map((it, i) => ({ id: `mi${i}`, text: it.text })), ...(combo ? [comboBtn] : []), ...(boas.data.buttons ?? [])] };
+  if (combo) link(c, "boas", "combo", "combo");
+  items.forEach((it, i) => {
+    const y = 120 + (i - (items.length - 1) / 2) * 260;
+    const ids = it.offer_ids ?? [];
+    const withCombo = combo && it.combo !== false;
+    const buttons = [...(withCombo ? [comboBtn] : []), { id: "voltar", text: "↩️ Voltar" }];
+    const id = ids.length
+      ? add(c, `tela${i}`, "plans", [620, y, { label: it.text, text: it.message || it.text, media: it.media ?? [], offer_ids: ids, buttons }])
+      : add(c, `tela${i}`, "message", [620, y, { label: it.text, text: it.message || it.text, media: it.media ?? [], buttons }]);
+    link(c, "boas", `mi${i}`, id);
+    ids.forEach((o) => link(c, id, o, buy));
+    if (withCombo) link(c, id, "combo", "combo");
+    link(c, id, "voltar", "boas");
+  });
+}
+
 export function boardFromForm(s: TgFlowSettings, offers: TgOffer[], steps: TgFlowStep[]): TgBoard {
   const c: Ctx = { nodes: [], edges: [] };
   const on = (k: string) => steps.filter((x) => x.kind === k && x.enabled).sort((a, b) => a.position - b.position);
@@ -88,6 +114,7 @@ export function boardFromForm(s: TgFlowSettings, offers: TgOffer[], steps: TgFlo
   const bump = on("bump").find((b) => (b.options.stage ?? "inicial") === "inicial");
   const pix = salePath(c, plans, bump);
   comboPath(c, s, pix);
+  menuPath(c, s, bump?.offer_id ? "bump" : pix);
   const stageBump = (st: string) => on("bump").find((b) => b.options.stage === st);
   upsells(c, pix, on("upsell"), stageBump("upsell"));
   downsells(c, [plans, pix], on("downsell"), stageBump("downsell"));

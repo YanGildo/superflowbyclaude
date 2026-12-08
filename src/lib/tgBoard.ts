@@ -1,5 +1,5 @@
 // Quadro do Telegram: tipos, blocos disponíveis e o modelo pronto. O robô segue exatamente este desenho.
-import { Clock, Gift, Layers, MessageSquare, PlayCircle, QrCode, Rocket, ShoppingBag, TrendingDown, type LucideIcon } from "lucide-react";
+import { Clock, Gift, Image, Layers, Link2, LifeBuoy, ListTree, MessageSquare, PlayCircle, QrCode, Rocket, ShoppingBag, TrendingDown, Undo2, type LucideIcon } from "lucide-react";
 import type { TgMedia } from "@/integrations/supabase/types";
 
 export type TgBoardKind = "start" | "message" | "plans" | "combo" | "downsell" | "bump" | "pix" | "upsell" | "delay";
@@ -96,8 +96,38 @@ const DEFAULTS: Record<TgBoardKind, TgBoardData> = {
   upsell: { text: "Quer turbinar seu acesso? <b>{produto}</b> por apenas {valor}:", discount: 0 },
   delay: { minutes: 45, only_if_not_bought: true },
 };
-export const newNode = (kind: TgBoardKind, position: { x: number; y: number }): TgBoardNode =>
-  ({ id: shortId(), type: kind, position, data: structuredClone(DEFAULTS[kind]) });
+export const newNode = (kind: TgBoardKind, position: { x: number; y: number }, data?: Partial<TgBoardData>): TgBoardNode =>
+  ({ id: shortId(), type: kind, position, data: { ...structuredClone(DEFAULTS[kind]), ...(data ?? {}) } });
+
+/** Blocos prontos da lateral: um tipo de bloco já com texto e botões de exemplo. */
+export interface TgPreset { key: string; kind: TgBoardKind; label: string; hint: string; color: string; icon: LucideIcon; group: string; data?: () => Partial<TgBoardData> }
+const btn = (text: string, url?: string): TgBoardButton => ({ id: shortId(), text, ...(url ? { url } : {}) });
+export const TG_PRESETS: TgPreset[] = [
+  { key: "p:menu", kind: "message", label: "Menu de botões", group: "Conversa", color: "#0ea5e9", icon: ListTree,
+    hint: "Botões sem preço que só levam para outra tela (ex.: \"💎 Acervo VIP\", \"🔥 VIP2\"). Cada botão tem sua seta.",
+    data: () => ({ label: "Menu", text: "Escolha uma opção 👇", buttons: [btn("💎 Opção 1"), btn("🔥 Opção 2"), btn("🎁 Combos")] }) },
+  { key: "p:media", kind: "message", label: "Foto ou vídeo", group: "Conversa", color: "#0891b2", icon: Image,
+    hint: "Criativo com legenda (até 10 mídias). Ex.: a tela de apresentação de um VIP.",
+    data: () => ({ label: "Criativo", text: "Copy do VIP aqui ✍️", media: [], media_mode: "album" }) },
+  { key: "p:support", kind: "message", label: "Botão de suporte", group: "Conversa", color: "#0d9488", icon: LifeBuoy,
+    hint: "Mensagem com o botão 💬 Suporte (abre o seu @ no Telegram).",
+    data: () => ({ label: "Suporte", text: "Precisa de ajuda? Fale com a gente 👇", buttons: [btn("💬 Suporte", "https://t.me/seu_suporte")] }) },
+  { key: "p:link", kind: "message", label: "Link / canal", group: "Conversa", color: "#4f46e5", icon: Link2,
+    hint: "Botão que abre um link: canal, grupo grátis, site, prévias.",
+    data: () => ({ label: "Link", text: "Conheça também 👇", buttons: [btn("📢 Nosso canal", "https://t.me/")] }) },
+  { key: "p:back", kind: "message", label: "Voltar ao menu", group: "Conversa", color: "#475569", icon: Undo2,
+    hint: "Um botão \"↩️ Voltar\": ligue a seta dele no bloco do menu.",
+    data: () => ({ label: "Voltar", text: "Quer ver as outras opções?", buttons: [btn("↩️ Voltar ao menu")] }) },
+  { key: "p:pixdown", kind: "downsell", label: "Downsell do PIX gerado", group: "Vendas", color: "#b91c1c", icon: TrendingDown,
+    hint: "Para quem gerou o PIX e não pagou: ligue na saída \"Não pagou\" do bloco Gerar PIX.",
+    data: () => ({ label: "PIX não pago", text: "Não conseguiu pagar? Liberei um desconto para você 👇", discount: 15 }) },
+];
+
+/** Itens da lateral: os blocos básicos e os prontos, na mesma lista. */
+export const PALETTE: TgPreset[] = [
+  ...TG_BLOCKS.filter((b) => b.kind !== "start").map((b) => ({ ...b, key: b.kind })),
+  ...TG_PRESETS,
+];
 
 type Out = { id: string; label: string };
 const OUTPUTS: Record<TgBoardKind, (d: TgBoardData, name: (id: string) => string) => Out[]> = {

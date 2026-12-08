@@ -606,8 +606,14 @@ export interface TgComboSettings {
   enabled?: boolean; button_text?: string; text?: string; offer_ids?: string[]; exclusive?: string[]; finish_text?: string;
   price_mode?: "pct" | "fixed"; tiers?: { min: number; pct: number }[]; prices?: { qty: number; price: number }[];
 }
+/** Item do menu de botões do /start: só o nome no começo; ao tocar, abre a tela dele com os planos. */
+export interface TgMenuItem {
+  id: string; text: string; message?: string; media?: TgMedia[]; offer_ids?: string[];
+  combo?: boolean; list_plans?: boolean; color?: "primary" | "success" | "danger" | null;
+}
 export interface TgFlowSettings {
   combo?: TgComboSettings;
+  menu?: { enabled?: boolean; items?: TgMenuItem[] };
   welcome_text?: string; welcome_media?: TgMedia[]; welcome_links?: { text: string; url: string }[];
   pix_text?: string; paid_text?: string;
   renew_days?: number[]; renew_text?: string; expire_text?: string; renew_discount?: number; kick_on_expire?: boolean;
@@ -667,7 +673,7 @@ export type TgStepKind = "upsell" | "downsell" | "bump" | "preview";
 export interface TgFlowStep {
   id: string; workspace_id: string; flow_id: string; kind: TgStepKind; position: number; enabled: boolean; delay_min: number;
   message: string | null; media: TgMedia[]; offer_id: string | null; discount: number;
-  options: { only_pix?: boolean; accept_text?: string; decline_text?: string; hide_decline?: boolean; seconds?: number; button_text?: string;
+  options: { only_pix?: boolean; pix_seq?: boolean; accept_text?: string; decline_text?: string; hide_decline?: boolean; seconds?: number; button_text?: string;
     /** Order bump: etapa (inicial = planos, pack = packs) e se o inicial vale também para packs. */
     stage?: "inicial" | "pack" | "upsell" | "downsell"; all_stages?: boolean;
     /** Upsell/downsell: apagar a oferta do chat depois de X horas. */

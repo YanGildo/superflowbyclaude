@@ -83,7 +83,7 @@ export function useBoardModel(flow: TgFlow, ask: (ids: string[]) => void) {
     setEdges((es) => es.filter((e) => !ids.includes(e.source) && !ids.includes(e.target)));
   };
   const insert = (n: BoardFlowNode) => setNodes((ns) => [...ns.map((x) => ({ ...x, selected: false })), { ...n, selected: true }]);
-  const addAt = (kind: TgBoardKind, pos: { x: number; y: number }) => { const n = { ...newNode(kind, pos), width: kind === "delay" ? 240 : 300 } as unknown as BoardFlowNode; insert(n); return n.id; };
+  const addAt = (kind: TgBoardKind, pos: { x: number; y: number }, data?: Partial<TgBoardData>) => { const n = { ...newNode(kind, pos, data), width: kind === "delay" ? 240 : 300 } as unknown as BoardFlowNode; insert(n); return n.id; };
   const duplicate = (id: string) => {
     const o = nodes.find((n) => n.id === id);
     if (o) insert({ ...o, id: shortId(), position: { x: o.position.x + 40, y: o.position.y + 40 }, data: structuredClone({ ...o.data, stats: undefined }) });

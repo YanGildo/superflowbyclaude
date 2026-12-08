@@ -31,7 +31,8 @@ async function enqueue(rows: Record<string, unknown>[]) {
 
 /** Na chegada do lead: agenda as sequências de downsell. */
 export async function scheduleDownsells(bot: Bot, leadId: string) {
-  const steps = await stepsOf(bot.default_flow_id, "downsell");
+  // Só o downsell geral; a sequência "PIX gerado" começa quando a pessoa gera um PIX e não paga.
+  const steps = (await stepsOf(bot.default_flow_id, "downsell")).filter((s) => !s.options.pix_seq);
   await enqueue(steps.map((s) => ({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, due_at: later(s.delay_min) })));
 }
 
@@ -163,3 +164,20 @@ export async function runPreview(bot: Bot, flow: Flow | null, token: string, cha
 }
 
 export { offersOf };
+
+/**
+ * Downsell "PIX gerado" (igual à SharkBot): gerou PIX e não pagou → esta sequência, contada a partir do PIX.
+ * Quando existe, substitui o downsell geral dessa pessoa (os envios gerais que ainda não saíram são cancelados).
+ * Pagou qualquer coisa depois → os envios param sozinhos (runQueue confere).
+ */
+export async function schedulePixSeq(bot: Bot, leadId: string) {
+  const all = await stepsOf(bot.default_flow_id, "downsell");
+  const seq = all.filter((s) => s.options.pix_seq);
+  if (!seq.length) return;
+  const ids = seq.map((s) => s.id);
+  const { count } = await db.from("step_sends").select("id", { count: "exact", head: true }).eq("lead_id", leadId).in("step_id", ids).eq("status", "agendado");
+  if ((count ?? 0) > 0) return; // já está seguindo a sequência de um PIX anterior
+  const general = all.filter((s) => !s.options.pix_seq).map((s) => s.id);
+  if (general.length) await db.from("step_sends").update({ status: "pulado" }).eq("lead_id", leadId).in("step_id", general).eq("status", "agendado");
+  await enqueue(seq.map((s) => ({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, due_at: later(s.delay_min) })));
+}

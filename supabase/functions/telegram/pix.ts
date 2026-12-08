@@ -1,5 +1,6 @@
 // Gera o PIX (no primeiro gateway que funcionar) e manda para o lead com o QR, o copia e cola e o botão "Já paguei".
-import { colorOf, db, fill, logMessage, paint, SUPABASE_URL, type Bot, type Flow } from "./db.ts";
+import { colorOf, db, fill, later, logMessage, paint, SUPABASE_URL, type Bot, type Flow } from "./db.ts";
+import { schedulePixSeq } from "./steps.ts";
 import type { Payment } from "./deliver.ts";
 import { candidates, chargeWithFallback } from "./gateways.ts";
 import { track } from "./tracking.ts";
@@ -91,5 +92,7 @@ export async function createPix(bot: Bot, flow: Flow | null, token: string, chat
   // O evento "pix_gerado" é registrado pelo gatilho payments_on_create do banco.
   await sendPix(bot, flow, token, chatId, p as Payment, label, from.first_name ?? "");
   await track("pix", { bot, leadId, payment: p as Payment, label });
+  // Downsell "PIX gerado": só no formulário (no Quadro, quem faz isso é a saída "Não pagou" do bloco PIX).
+  if ((flow?.settings as { engine?: string } | undefined)?.engine !== "quadro" && o.kind !== "renovacao") later(schedulePixSeq(bot, leadId));
   return "PIX gerado!";
 }

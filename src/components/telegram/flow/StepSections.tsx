@@ -106,10 +106,10 @@ function BumpFields({ d, opt }: FieldProps) {
 function SellFields({ kind, d, set, opt }: FieldProps & { kind: TgStepKind }) {
   return (
     <>
-      <NumberField id={`delay-${d.id}`} label={TEXT[kind].delay} value={d.delay_min ?? 0} min={0} max={10080} w="w-28" onChange={(n) => set({ delay_min: n })} />
+      <NumberField id={`delay-${d.id}`} label={d.options?.pix_seq ? "Enviar quantos minutos depois de gerar o PIX" : TEXT[kind].delay} value={d.delay_min ?? 0} min={0} max={10080} w="w-28" onChange={(n) => set({ delay_min: n })} />
       <NumberField id={`disc-${d.id}`} label="Desconto (%)" value={Number(d.discount ?? 0)} min={0} max={90} onChange={(n) => set({ discount: n })} />
       <NumberField id={`del-${d.id}`} label="Apagar a oferta do chat depois de (horas, 0 = não apaga)" value={Number(d.options?.delete_hours ?? 0)} min={0} max={47} onChange={(n) => opt({ delete_hours: n })} />
-      {kind === "downsell" && <label className="flex items-center gap-2 text-sm"><Switch checked={!!d.options?.only_pix} onCheckedChange={(c) => opt({ only_pix: c })} />Só para quem gerou PIX e não pagou</label>}
+      {kind === "downsell" && !d.options?.pix_seq && <label className="flex items-center gap-2 text-sm"><Switch checked={!!d.options?.only_pix} onCheckedChange={(c) => opt({ only_pix: c })} />Só para quem gerou PIX e não pagou (contando desde o /start)</label>}
     </>
   );
 }
@@ -165,19 +165,40 @@ function StepCard({ flow, step, kind, index, wsId }: { flow: TgFlow; step: TgFlo
   );
 }
 
-/** Seção de etapas (downsell, upsell, order bump, prévias) de um fluxo. */
-export function StepsSection({ flow, kind, wsId }: { flow: TgFlow; kind: TgStepKind; wsId: string }) {
-  const steps = (useFlowSteps().data ?? []).filter((s) => s.flow_id === flow.id && s.kind === kind);
+/** Seção de etapas (downsell, upsell, order bump, prévias) de um fluxo. pix = downsell da aba "PIX gerado". */
+export function StepsSection({ flow, kind, wsId, pix }: { flow: TgFlow; kind: TgStepKind; wsId: string; pix?: boolean }) {
+  const steps = (useFlowSteps().data ?? []).filter((s) => s.flow_id === flow.id && s.kind === kind && (kind !== "downsell" || !!s.options?.pix_seq === !!pix));
   const m = useCrmMutations("flow_steps");
-  const add = () => m.save.mutateAsync({ flow_id: flow.id, kind, position: steps.length, delay_min: kind === "downsell" ? 30 : 0, discount: kind === "downsell" ? 20 : 0, media: [], options: kind === "preview" ? { seconds: 15 } : {} });
+  const add = () => m.save.mutateAsync({ flow_id: flow.id, kind, position: steps.length, delay_min: kind === "downsell" ? (pix ? 5 : 30) : 0, discount: kind === "downsell" ? (pix ? 15 : 20) : 0, media: [], options: kind === "preview" ? { seconds: 15 } : pix ? { pix_seq: true } : {} });
+  const text = pix ? TEXT_PIX : TEXT[kind];
   return (
     <div className="space-y-4">
-      <Card title={TEXT[kind].title} description={TEXT[kind].help}>
-        {steps.length < TEXT[kind].max && (
+      <Card title={text.title} description={text.help}>
+        {steps.length < text.max && (
           <Button type="button" size="sm" variant="outline" onClick={add} disabled={m.save.isPending}><Plus className="size-4" />{steps.length ? "Adicionar sequência" : kind === "bump" || kind === "preview" ? "Ativar" : "Criar a primeira sequência"}</Button>
         )}
       </Card>
       {steps.map((s, i) => <StepCard key={s.id} flow={flow} step={s} kind={kind} index={i} wsId={wsId} />)}
+    </div>
+  );
+}
+
+const TEXT_PIX = {
+  title: "Downsell do PIX gerado", max: 20,
+  help: "Para quem gerou o PIX e não pagou: o tempo conta a partir do PIX. Quando existe, substitui o downsell geral para essa pessoa (os envios gerais que ainda não saíram são cancelados). Pagou → para sozinho.",
+};
+
+/** Downsell com duas abas, igual à SharkBot: Geral (desde o /start) e PIX gerado (desde o PIX não pago). */
+export function DownsellSection({ flow, wsId }: { flow: TgFlow; wsId: string }) {
+  const [tab, setTab] = useState<"geral" | "pix">("geral");
+  return (
+    <div className="space-y-4">
+      <div role="tablist" aria-label="Tipo de downsell" className="flex gap-1">
+        {([["geral", "Geral"], ["pix", "PIX gerado"]] as const).map(([id, label]) => (
+          <Button key={id} type="button" role="tab" aria-selected={tab === id} size="sm" variant={tab === id ? "default" : "outline"} onClick={() => setTab(id)}>{label}</Button>
+        ))}
+      </div>
+      <StepsSection key={tab} flow={flow} kind="downsell" wsId={wsId} pix={tab === "pix"} />
     </div>
   );
 }

@@ -32,6 +32,8 @@ type Btn = { text: string; callback_data?: string; url?: string };
 /** Lista de planos com botões. `cb(i, offer)` monta o callback de cada botão. */
 export async function sendPlans(bot: Bot, flow: Flow | null, token: string, chatId: number, intro: string, opts: {
   pct?: number; cb?: (i: number, o: Offer) => string; extra?: Btn[][]; offers?: Offer[]; sent?: (messageId: number) => void;
+  /** false = não lista os planos no texto (só nos botões). */
+  list?: boolean;
 } = {}) {
   const offers = opts.offers ?? await offersOf(bot);
   if (!offers.length) {
@@ -46,7 +48,7 @@ export async function sendPlans(bot: Bot, flow: Flow | null, token: string, chat
     const was = pct ? `<s>${brl(o.price)}</s> ` : "";
     return `• <b>${esc(o.name)}</b> — ${was}${brl(now)} (${period(o.access_days)})${o.description ? `\n  ${esc(o.description)}` : ""}`;
   });
-  const text = `${intro}\n\n${lines.join("\n")}`;
+  const text = opts.list === false ? intro : `${intro}\n\n${lines.join("\n")}`;
   const r = await tg<{ message_id: number }>(token, "sendMessage", {
     chat_id: chatId, text, parse_mode: "HTML",
     reply_markup: { inline_keyboard: [

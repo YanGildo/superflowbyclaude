@@ -43,11 +43,18 @@ const extraButtons = (s: SectionProps["s"]) => [...(s.welcome_links ?? []).filte
 const Muted = ({ children }: { children: string }) => <span className="text-white/50">{children}</span>;
 const Txt = ({ v, empty }: { v?: string; empty: string }) => (v ? <TgText text={fillSample(v)} /> : <Muted>{empty}</Muted>);
 
+/** Botões do /start na prévia: menu (só nomes) ou planos com preço, mais o combo. */
+function welcomeRows(s: SectionProps["s"], found: string[]) {
+  const menu = s.menu?.enabled ? (s.menu.items ?? []).filter((i) => i.text).map((i) => i.text) : [];
+  const combo = s.combo?.enabled ? [s.combo.button_text || "🎁 Monte seu combo"] : [];
+  if (menu.length) return [...menu, ...combo];
+  return [...combo, ...(found.length ? found : ["(seus planos aparecem aqui)"])];
+}
+
 /** Prévia ao vivo do /start (normal, com CTA ou com os planos numa 2ª mensagem). */
 export function WelcomePreview({ s, flow }: SectionProps & { flow: TgFlow }) {
   const offers = useOffers().data;
-  const found = planButtons(flow, offers);
-  const plans = found.length ? found : ["(seus planos aparecem aqui)"];
+  const plans = welcomeRows(s, planButtons(flow, offers));
   const extra = extraButtons(s);
   const cta = s.welcome_cta?.text;
   const split = s.welcome_split && !cta;

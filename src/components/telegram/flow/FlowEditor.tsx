@@ -10,12 +10,13 @@ import { useFlowSteps } from "@/hooks/useTgPanel";
 import type { TgFlow, TgFlowSettings } from "@/integrations/supabase/types";
 import { BotsSection, PlansSection } from "./DataSections";
 import { ComboCard } from "./ComboCard";
+import { MenuCard } from "./MenuCard";
 import { NotifyCard } from "./NotifySection";
 import { PaymentPreview, PricingCard, WelcomeDeleteCard, WelcomePreview } from "./ExtraSections";
 import { ConversionsSection, FlowSummary, StageStrip } from "./Overview";
 import { DefaultDeliveryCard, PixOptionsCard, RenewMediaCard, SocialProofCard, WelcomeButtonsCard } from "./MoreSections";
 import { PaymentSection, RenewSection, WelcomeSection, type SectionProps } from "./SettingsSections";
-import { StepsSection } from "./StepSections";
+import { DownsellSection, StepsSection } from "./StepSections";
 import { TopSection } from "./TopSection";
 import { AlertsCard, ButtonsSection, IntlSection } from "./StyleIntl";
 
@@ -114,7 +115,7 @@ const stack = (...nodes: ReactNode[]) => <div className="space-y-4">{nodes}</div
 const SECTIONS: Record<string, (a: SectionArgs) => ReactNode> = {
   robos: ({ flow, props }) => stack(<FlowSummary key="s" flow={flow} />, <BotsSection key="b" flow={flow} />, <NotifyCard key="n" flow={flow} {...props} />, <AlertsCard key="a" {...props} />),
   upsell: ({ flow, props }) => <StepsSection flow={flow} kind="upsell" wsId={props.wsId} />,
-  downsell: ({ flow, props }) => <StepsSection flow={flow} kind="downsell" wsId={props.wsId} />,
+  downsell: ({ flow, props }) => <DownsellSection flow={flow} wsId={props.wsId} />,
   bump: ({ flow, props }) => <StepsSection flow={flow} kind="bump" wsId={props.wsId} />,
   previas: ({ flow, props }) => <StepsSection flow={flow} kind="preview" wsId={props.wsId} />,
   packs: ({ flow }) => <PlansSection flow={flow} role="pack" />,
@@ -125,7 +126,7 @@ const SECTIONS: Record<string, (a: SectionArgs) => ReactNode> = {
   internacional: ({ props }) => <IntlSection {...props} />,
   botoes: ({ flow, props }) => <ButtonsSection {...props} flow={flow} />,
   conversoes: ({ flow, go }) => <ConversionsSection flow={flow} go={go} />,
-  "boas-vindas": ({ flow, props }) => withPreview(stack(<WelcomeSection key="w" {...props} />, <WelcomeButtonsCard key="b" {...props} />, <WelcomeDeleteCard key="d" {...props} />), <WelcomePreview {...props} flow={flow} />),
+  "boas-vindas": ({ flow, props }) => withPreview(stack(<WelcomeSection key="w" {...props} />, <MenuCard key="m" flow={flow} {...props} />, <WelcomeButtonsCard key="b" {...props} />, <WelcomeDeleteCard key="d" {...props} />), <WelcomePreview {...props} flow={flow} />),
 };
 
 function Section({ tab, ...a }: SectionArgs & { tab: string }) {

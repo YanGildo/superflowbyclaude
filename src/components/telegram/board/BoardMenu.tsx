@@ -7,7 +7,7 @@ export type MenuState = { x: number; y: number; kind: "node" | "pane" | "edge"; 
 
 export type MenuActions = {
   editText: (id: string) => void; configure: (id: string) => void; duplicate: (id: string) => void; remove: (id: string) => void;
-  patch: (id: string, p: Partial<TgBoardData>) => void; add: (k: TgBoardKind, at?: { x: number; y: number }) => void; removeEdge: (id: string) => void;
+  patch: (id: string, p: Partial<TgBoardData>) => void; add: (k: TgBoardKind, at?: { x: number; y: number }, data?: Partial<TgBoardData>) => void; removeEdge: (id: string) => void;
   undo: () => void; redo: () => void; fit: () => void; theme: BoardTheme; setTheme: (t: BoardTheme) => void;
   copy: (id: string) => void; paste: (at?: { x: number; y: number }) => void; organize: () => void;
 };

@@ -893,7 +893,7 @@ async function sendPlans(bot, flow, token2, chatId, intro, opts = {}) {
     return `\u2022 <b>${esc(o.name)}</b> \u2014 ${was}${brl(now)} (${period(o.access_days)})${o.description ? `
   ${esc(o.description)}` : ""}`;
   });
-  const text = `${intro}
+  const text = opts.list === false ? intro : `${intro}
 
 ${lines.join("\n")}`;
   const r = await tg(token2, "sendMessage", {
@@ -926,7 +926,7 @@ async function enqueue(rows) {
   for (const r of rows) await db.from("step_sends").insert(r);
 }
 async function scheduleDownsells(bot, leadId) {
-  const steps = await stepsOf(bot.default_flow_id, "downsell");
+  const steps = (await stepsOf(bot.default_flow_id, "downsell")).filter((s) => !s.options.pix_seq);
   await enqueue(steps.map((s) => ({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, due_at: later2(s.delay_min) })));
 }
 async function scheduleUpsell(p, afterStep) {
@@ -1046,6 +1046,17 @@ async function runPreview(bot, flow, token2, chatId, leadId, firstName, s) {
   if (rt?.waitUntil) rt.waitUntil(finish2);
   else await finish2;
   return `A pr\xE9via some em ${secs} segundos`;
+}
+async function schedulePixSeq(bot, leadId) {
+  const all = await stepsOf(bot.default_flow_id, "downsell");
+  const seq = all.filter((s) => s.options.pix_seq);
+  if (!seq.length) return;
+  const ids = seq.map((s) => s.id);
+  const { count } = await db.from("step_sends").select("id", { count: "exact", head: true }).eq("lead_id", leadId).in("step_id", ids).eq("status", "agendado");
+  if ((count ?? 0) > 0) return;
+  const general = all.filter((s) => !s.options.pix_seq).map((s) => s.id);
+  if (general.length) await db.from("step_sends").update({ status: "pulado" }).eq("lead_id", leadId).in("step_id", general).eq("status", "agendado");
+  await enqueue(seq.map((s) => ({ workspace_id: bot.workspace_id, step_id: s.id, lead_id: leadId, bot_id: bot.id, due_at: later2(s.delay_min) })));
 }
 
 // supabase/functions/telegram/tracking.ts
@@ -1306,6 +1317,7 @@ async function createPix(bot, flow, token2, chatId, leadId, from, o) {
   if (o.onCreated) await o.onCreated(p).catch((e) => console.error("quadro pix", e.message));
   await sendPix(bot, flow, token2, chatId, p, label, from.first_name ?? "");
   await track("pix", { bot, leadId, payment: p, label });
+  if (flow?.settings?.engine !== "quadro" && o.kind !== "renovacao") later(schedulePixSeq(bot, leadId));
   return "PIX gerado!";
 }
 
@@ -1816,6 +1828,28 @@ async function confirmAndDeliver(p, opts) {
   return g.already ? "ja_liberado" : "liberado";
 }
 
+// supabase/functions/telegram/menu.ts
+var menuItems = (flow) => flow?.settings.menu?.enabled ? (flow.settings.menu.items ?? []).filter((i) => i?.id && i.text) : [];
+var menuRows = (flow) => menuItems(flow).map((i) => [paint({ text: i.text.slice(0, 64), callback_data: `mn:${i.id}`.slice(0, 64) }, i.color ?? colorOf(flow, "plans"))]);
+function comboRow(flow) {
+  const c = flow?.settings.combo;
+  return c?.enabled && (c.offer_ids ?? []).length ? [paint({ text: (c.button_text || "\u{1F381} Monte seu combo").slice(0, 64), callback_data: "cmb:open" }, colorOf(flow, "plans"))] : null;
+}
+async function sendMenuItem(bot, flow, token2, chatId, itemId, firstName) {
+  const item = menuItems(flow).find((i) => i.id === itemId);
+  if (!item) return null;
+  if (item.media?.length) await sendMedia(token2, chatId, item.media).catch((e) => console.error("m\xEDdia menu", e.message));
+  const all = await offersOf(bot, ["plano", "pack"]);
+  const offers = (item.offer_ids ?? []).map((id) => all.find((o) => o.id === id)).filter(Boolean);
+  const extra = [item.combo !== false ? comboRow(flow) : null, [{ text: "\u21A9\uFE0F Voltar", callback_data: "plans" }]].filter(Boolean);
+  const intro = fill(item.message || `<b>${esc(item.text)}</b>`, { nome: esc(firstName) });
+  if (!offers.length) {
+    await tg(token2, "sendMessage", { chat_id: chatId, text: intro, parse_mode: "HTML", reply_markup: { inline_keyboard: extra } });
+    return intro;
+  }
+  return await sendPlans(bot, flow, token2, chatId, intro, { offers, extra, list: item.list_plans === true });
+}
+
 // supabase/functions/telegram/intl.ts
 var money = (n, cur) => {
   try {
@@ -1903,6 +1937,11 @@ async function sendWelcome(bot, flow, token2, chatId, intro, keep) {
     return `${intro}
 
 ${await sendPlans(bot, flow, token2, chatId, second, { extra, sent: keep })}`;
+  }
+  if (menuItems(flow).length) {
+    const r = await tg(token2, "sendMessage", { chat_id: chatId, text: intro, parse_mode: "HTML", reply_markup: { inline_keyboard: [...menuRows(flow), ...extra] } });
+    keep(r.message_id);
+    return intro;
   }
   return await sendPlans(bot, flow, token2, chatId, intro, { extra, sent: keep });
 }
@@ -2131,6 +2170,15 @@ async function route(c, kind2, a, b, d = "") {
   if (kind2 === "dwn" && a) return await onDownsell(c, a, Number(b));
   if (kind2 === "up" && a) return await onUpsell(c, a, b === "y");
   if (kind2 === "packs") return await onPacks(c);
+  if (kind2 === "mn" && a) return await sendMenuItem(c.bot, c.flow, c.token, c.chatId, a, c.cq.from?.first_name ?? "").then((t) => {
+    if (t) void logMessage(c.bot.workspace_id, c.leadId, "out", t, "menu");
+    return t;
+  }) == null ? "Essa op\xE7\xE3o n\xE3o est\xE1 mais dispon\xEDvel." : "";
+  if (kind2 === "plans" && menuItems(c.flow).length) {
+    const intro = fill(c.flow?.settings.welcome_split_text || "\u{1F447} Escolha uma op\xE7\xE3o:", { nome: esc(c.cq.from?.first_name ?? "") });
+    await tg(c.token, "sendMessage", { chat_id: c.chatId, text: intro, parse_mode: "HTML", reply_markup: { inline_keyboard: [...menuRows(c.flow), ...await welcomeExtras(c.bot, c.flow)] } });
+    return "";
+  }
   if (kind2 === "plans") {
     await sendPlans(c.bot, c.flow, c.token, c.chatId, fill(c.flow?.settings.welcome_split_text || "\u{1F447} Escolha seu plano:", {}), { extra: await welcomeExtras(c.bot, c.flow) });
     return "";
