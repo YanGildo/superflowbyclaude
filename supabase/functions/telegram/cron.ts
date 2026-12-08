@@ -1,5 +1,6 @@
 // Agendador (/telegram/cron, a cada minuto pelo pg_cron, com senha do cofre):
 // 0) fila de downsell/upsell; a cada 10 min: 1) avisos de renovação antes de vencer; 2) quem venceu sai do grupo; 3) PIX parado há 24 h vira "expirado".
+import { dailySummary } from "./daily.ts";
 import { botToken, db, fill, loadBot, loadFlow, logMessage, sameText, type Bot, type Flow } from "./db.ts";
 import { clampPct, sendPlans } from "./plans.ts";
 import { runCampaigns, runGroupPosts } from "./remarketing.ts";
@@ -144,6 +145,6 @@ export async function handleCron(req: Request): Promise<Response> {
   ctxCache.clear();
   // A fila (downsell/upsell) roda a cada minuto; o resto a cada 10 minutos.
   const tenth = new Date().getUTCMinutes() % 10 === 0 || req.headers.get("x-cron-all") === "1";
-  const out = { etapas: await runQueue(), remarketing: await runCampaigns(), posts: await runGroupPosts(), webhooks: await runWebhooks(), apagadas: await runDeletes(), quadro: await runBoardQueue(), cache: await runMediaCache(), ...(tenth ? { avisos: await notices(), removidos: await expire(), pix_expirados: await stalePix() } : {}) };
+  const out = { etapas: await runQueue(), remarketing: await runCampaigns(), posts: await runGroupPosts(), webhooks: await runWebhooks(), apagadas: await runDeletes(), quadro: await runBoardQueue(), cache: await runMediaCache(), ...(tenth ? { avisos: await notices(), removidos: await expire(), pix_expirados: await stalePix(), resumo_dia: await dailySummary() } : {}) };
   return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } });
 }

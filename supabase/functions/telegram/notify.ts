@@ -49,6 +49,10 @@ async function load(pid: string) {
   return { p: p as Any, lead: lead as Any, extras: (extras ?? []) as Any[] };
 }
 
+/** Os grupos comprados nesta venda (plano + extras do combo/bump), para saber de cara qual VIP foi. */
+const vipNames = (p: Any, extras: Any[]) =>
+  [p.offers?.name, ...extras.map((x) => x.name)].filter(Boolean).join(" + ") || (p.kind === "cobranca_teste" ? "Cobrança de teste" : "—");
+
 function priceLines(p: Any, extras: Any[]) {
   const base = Number(p.offers?.price ?? p.amount) + extras.reduce((t, x) => t + Number(x.price), 0);
   const lines: string[] = [];
@@ -66,7 +70,7 @@ export async function saleText(bot: Bot, pid: string) {
   const today = await campaignToday(p.workspace_id, linkId);
   const nome = [lead?.first_name, lead?.last_name].filter(Boolean).join(" ") || "—";
   return [
-    "📋 <b>REGISTRO</b>", "✅ <b>Pagamento Aprovado!</b>", "",
+    "📋 <b>REGISTRO</b>", "✅ <b>Pagamento Aprovado!</b>", `💎 <b>VIP:</b> ${esc(vipNames(p, extras))}`, "",
     `🤖 <b>Bot:</b> @${esc(bot.username ?? bot.name)}`,
     `🆔 <b>ID Bot:</b> <code>${bot.telegram_bot_id ?? bot.id}</code>`,
     `🆔 <b>ID Cliente:</b> <code>${lead?.telegram_user_id ?? "—"}</code>`,
@@ -91,12 +95,17 @@ export async function saleText(bot: Bot, pid: string) {
 }
 
 /** Canal de notificações do fluxo: manda o registro completo de cada venda (o robô precisa poder postar lá). */
-export async function notifySale(bot: Bot, p: Payment) {
-  const flow = await loadFlow(bot);
-  const gid = flow?.settings.notify_group_id;
-  if (!gid) return;
+/** Chat do grupo de notificações do fluxo do robô (null se não tiver). */
+export async function notifyChat(bot: Bot): Promise<number | null> {
+  const gid = (await loadFlow(bot))?.settings.notify_group_id;
+  if (!gid) return null;
   const { data: g } = await db.from("vip_groups").select("chat_id").eq("id", gid).maybeSingle();
-  if (!g) return;
+  return (g?.chat_id as number | undefined) ?? null;
+}
+
+export async function notifySale(bot: Bot, p: Payment) {
+  const chat = await notifyChat(bot);
+  if (!chat) return;
   const text = await saleText(bot, p.id);
-  if (text) await tg(await botToken(bot), "sendMessage", { chat_id: g.chat_id, parse_mode: "HTML", text, link_preview_options: { is_disabled: true } });
+  if (text) await tg(await botToken(bot), "sendMessage", { chat_id: chat, parse_mode: "HTML", text, link_preview_options: { is_disabled: true } });
 }

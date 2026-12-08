@@ -2104,6 +2104,7 @@ async function load(pid) {
   const { data: extras } = extraIds.length ? await db.from("offers").select("name,price").in("id", extraIds) : { data: [] };
   return { p, lead, extras: extras ?? [] };
 }
+var vipNames = (p, extras) => [p.offers?.name, ...extras.map((x) => x.name)].filter(Boolean).join(" + ") || (p.kind === "cobranca_teste" ? "Cobran\xE7a de teste" : "\u2014");
 function priceLines(p, extras) {
   const base2 = Number(p.offers?.price ?? p.amount) + extras.reduce((t, x) => t + Number(x.price), 0);
   const lines = [];
@@ -2121,6 +2122,7 @@ async function saleText(bot, pid) {
   return [
     "\u{1F4CB} <b>REGISTRO</b>",
     "\u2705 <b>Pagamento Aprovado!</b>",
+    `\u{1F48E} <b>VIP:</b> ${esc(vipNames(p, extras))}`,
     "",
     `\u{1F916} <b>Bot:</b> @${esc(bot.username ?? bot.name)}`,
     `\u{1F194} <b>ID Bot:</b> <code>${bot.telegram_bot_id ?? bot.id}</code>`,
@@ -2148,14 +2150,17 @@ async function saleText(bot, pid) {
     `\u{1F4B0} <b>Faturamento desta campanha hoje:</b> ${brl(today.total)}`
   ].join("\n");
 }
-async function notifySale(bot, p) {
-  const flow = await loadFlow(bot);
-  const gid = flow?.settings.notify_group_id;
-  if (!gid) return;
+async function notifyChat(bot) {
+  const gid = (await loadFlow(bot))?.settings.notify_group_id;
+  if (!gid) return null;
   const { data: g } = await db.from("vip_groups").select("chat_id").eq("id", gid).maybeSingle();
-  if (!g) return;
+  return g?.chat_id ?? null;
+}
+async function notifySale(bot, p) {
+  const chat = await notifyChat(bot);
+  if (!chat) return;
   const text = await saleText(bot, p.id);
-  if (text) await tg(await botToken(bot), "sendMessage", { chat_id: g.chat_id, parse_mode: "HTML", text, link_preview_options: { is_disabled: true } });
+  if (text) await tg(await botToken(bot), "sendMessage", { chat_id: chat, parse_mode: "HTML", text, link_preview_options: { is_disabled: true } });
 }
 
 // supabase/functions/telegram/deliver.ts
@@ -2736,6 +2741,65 @@ async function handlePay(req, gatewayId) {
   return ok();
 }
 
+// supabase/functions/telegram/daily.ts
+function yesterdaySP(now = /* @__PURE__ */ new Date()) {
+  const today = now.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const end = /* @__PURE__ */ new Date(`${today}T00:00:00-03:00`);
+  const start = new Date(end.getTime() - 864e5);
+  const label = start.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  return { label, day: start.toISOString().slice(0, 10), start: start.toISOString(), end: end.toISOString() };
+}
+function summarize(sales, names) {
+  const per = /* @__PURE__ */ new Map();
+  const add = (k) => per.set(k, (per.get(k) ?? 0) + 1);
+  for (const s of sales) {
+    if (s.kind === "cobranca_teste") {
+      add("\u{1F9EA} Cobran\xE7a de teste");
+      continue;
+    }
+    for (const id of [s.offer_id, ...s.extra_offer_ids ?? []]) if (id) add(names.get(id) ?? "Plano apagado");
+  }
+  const total = Math.round(sales.reduce((t, s) => t + Number(s.amount), 0) * 100) / 100;
+  return { rows: [...per.entries()].sort((a, b) => b[1] - a[1]), total, n: sales.length };
+}
+function summaryText(bot, label, r) {
+  const lines = r.rows.map(([name, n]) => `${esc(name)}: <b>${n}</b> ${n === 1 ? "pessoa" : "pessoas"}`);
+  return [
+    `\u{1F4CA} <b>RESUMO DO DIA ${label}</b>`,
+    `\u{1F916} @${esc(bot.username ?? bot.name)}`,
+    "",
+    ...lines.length ? lines : ["Nenhuma venda nesse dia."],
+    "",
+    `\u{1F9FE} <b>Vendas:</b> ${r.n}`,
+    `\u{1F4B0} <b>Faturamento:</b> ${brl(r.total)}`
+  ].join("\n");
+}
+async function dailySummary(now = /* @__PURE__ */ new Date()) {
+  const hour = Number(now.toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false })) % 24;
+  if (hour >= 6) return 0;
+  const y = yesterdaySP(now);
+  const { data: bots } = await db.from("bots").select("*").eq("mode", "ativo").not("default_flow_id", "is", null);
+  let sent = 0;
+  for (const bot of bots ?? []) {
+    try {
+      const chat = await notifyChat(bot);
+      if (!chat) continue;
+      const { data: first2 } = await db.rpc("rate_ok", { _key: `resumo:${bot.id}:${y.day}`, _max: 1, _secs: 3 * 86400 });
+      if (first2 === false) continue;
+      const { data } = await db.from("payments").select("amount,kind,offer_id,extra_offer_ids").eq("bot_id", bot.id).eq("status", "pago").eq("is_test", false).gte("paid_at", y.start).lt("paid_at", y.end).limit(5e3);
+      const sales = data ?? [];
+      const ids = [...new Set(sales.flatMap((s) => [s.offer_id, ...s.extra_offer_ids ?? []]).filter(Boolean))];
+      const { data: offs } = ids.length ? await db.from("offers").select("id,name").in("id", ids) : { data: [] };
+      const names = new Map((offs ?? []).map((o) => [o.id, o.name]));
+      await tg(await botToken(bot), "sendMessage", { chat_id: chat, parse_mode: "HTML", text: summaryText(bot, y.label, summarize(sales, names)) });
+      sent++;
+    } catch (e) {
+      console.error("resumo do dia", bot.id, e.message);
+    }
+  }
+  return sent;
+}
+
 // supabase/functions/telegram/remarketing.ts
 var BATCH = 150;
 var pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -2946,7 +3010,7 @@ async function handleCron(req) {
   if (!secret || !sameText(req.headers.get("x-cron-secret") ?? "", String(secret))) return new Response("n\xE3o autorizado", { status: 401 });
   ctxCache.clear();
   const tenth = (/* @__PURE__ */ new Date()).getUTCMinutes() % 10 === 0 || req.headers.get("x-cron-all") === "1";
-  const out = { etapas: await runQueue(), remarketing: await runCampaigns(), posts: await runGroupPosts(), webhooks: await runWebhooks(), apagadas: await runDeletes(), quadro: await runBoardQueue(), cache: await runMediaCache(), ...tenth ? { avisos: await notices(), removidos: await expire(), pix_expirados: await stalePix() } : {} };
+  const out = { etapas: await runQueue(), remarketing: await runCampaigns(), posts: await runGroupPosts(), webhooks: await runWebhooks(), apagadas: await runDeletes(), quadro: await runBoardQueue(), cache: await runMediaCache(), ...tenth ? { avisos: await notices(), removidos: await expire(), pix_expirados: await stalePix(), resumo_dia: await dailySummary() } : {} };
   return new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json" } });
 }
 
