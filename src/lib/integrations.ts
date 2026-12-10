@@ -134,8 +134,8 @@ export const INTEGRATIONS: Integration[] = [
   {
     id: "openfinance", name: "Open Finance (bancos e investimentos)", status: "em_breve",
     what: "Puxar saldos das contas e valores dos investimentos sozinho, sem digitar.",
-    today: "Importar extrato (PDF do Nubank, CSV ou OFX de qualquer banco) em Lançamentos: só acrescenta o que é novo. Bens e investimentos têm o valor atualizado à mão em Carteira → Patrimônio.",
-    where: [{ label: "Lançamentos → Importar extrato", to: "/financeiro/lancamentos" }, { label: "Fluxo de caixa", to: "/financeiro/fluxo-de-caixa" }, { label: "Patrimônio", to: "/financeiro/carteira?aba=patrimonio" }],
+    today: "Importar extrato (PDF do Nubank, CSV ou OFX de qualquer banco) em Lançamentos: só acrescenta o que é novo. Bens e investimentos têm o valor atualizado à mão em Carteira → Patrimônio. Assinaturas (IA, ferramentas, streaming) ficam em Financeiro → Assinaturas: com débito automático, cada cobrança vira lançamento sozinha no vencimento.",
+    where: [{ label: "Lançamentos → Importar extrato", to: "/financeiro/lancamentos" }, { label: "Assinaturas", to: "/financeiro/assinaturas" }, { label: "Fluxo de caixa", to: "/financeiro/fluxo-de-caixa" }, { label: "Patrimônio", to: "/financeiro/carteira?aba=patrimonio" }],
   },
   {
     id: "notify", name: "Avisos de lead novo por e-mail (Resend)", status: "configurar",
