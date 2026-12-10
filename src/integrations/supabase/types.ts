@@ -199,6 +199,8 @@ export interface Payable {
   paid_amount: number;
   /** Financeiro › Assinaturas: é uma assinatura (Claude, streaming…), paga sozinha no vencimento (auto_pay) e link do serviço. */
   is_subscription?: boolean; auto_pay?: boolean; link?: string | null;
+  /** Assinatura em dólar: valor em US$ e cotação usada (amount fica em reais). */
+  currency?: "BRL" | "USD"; amount_foreign?: number | null; fx_rate?: number | null;
 }
 
 export interface PayablePayment {

@@ -1,24 +1,8 @@
 import { cn } from "@/lib/utils";
 
-/**
- * Marca do Superflow: um "S" geométrico em linhas, no estilo das linhas finas
- * da identidade RG (não usa o logo da RG).
- */
+/** Marca do Superflow: o "S" na identidade da RG Marketing (branco, corte ciano e traço embaixo). */
 export function BrandMark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" className={cn("size-8", className)}>
-      <rect width="32" height="32" rx="8" fill="hsl(var(--brand-blue))" />
-      <path
-        d="M22 9.5H13a3.5 3.5 0 0 0 0 7h6a3.5 3.5 0 0 1 0 7h-9"
-        fill="none"
-        stroke="white"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M22 9.5 25 6.5" stroke="hsl(var(--brand-cyan))" strokeWidth="2.6" strokeLinecap="round" />
-    </svg>
-  );
+  return <img src="/icons/mark-64.png" alt="" aria-hidden="true" className={cn("size-8 rounded-lg", className)} />;
 }
 
 export function BrandWordmark({ className, light }: { className?: string; light?: boolean }) {

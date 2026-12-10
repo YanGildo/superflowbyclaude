@@ -11,7 +11,7 @@ import { MoneyInput } from "../MoneyInput";
 import type { Payable } from "@/integrations/supabase/types";
 import { useAccounts, useCards, useCategories, useFinMutations } from "@/hooks/useFinance";
 import { useWorkspace } from "@/lib/workspace";
-import { CYCLE_LABEL, SUB_PRESETS, initialSubForm, subPayload, validateSubForm, type SubCycle, type SubForm } from "@/lib/subscriptions";
+import { brlFromUsd, usdRate, CYCLE_LABEL, SUB_PRESETS, initialSubForm, subPayload, validateSubForm, type SubCycle, type SubForm } from "@/lib/subscriptions";
 
 type SetField = <K extends keyof SubForm>(k: K, v: SubForm[K]) => void;
 const CYCLES = (Object.keys(CYCLE_LABEL) as SubCycle[]).map((c) => ({ value: c, label: CYCLE_LABEL[c] }));
@@ -24,6 +24,43 @@ function Presets({ set }: { set: SetField }) {
           onClick={() => { set("title", p.title); set("cycle", p.cycle); if (p.link) set("link", p.link); }}>{p.title}</button>
       ))}
     </div>
+  );
+}
+
+const CURRENCIES = [{ value: "BRL", label: "Real (R$)" }, { value: "USD", label: "Dólar (US$)" }];
+
+/** Valor em reais, ou em dólar com a cotação (o valor em reais é calculado e é o que entra no financeiro). */
+function AmountFields({ f, set }: { f: SubForm; set: SetField }) {
+  const brl = brlFromUsd(f.usd, f.rate);
+  const fetchRate = async () => { const r = await usdRate(); if (r) set("rate", r.toFixed(4).replace(".", ",")); };
+  return (
+    <>
+      <div className="space-y-1.5">
+        <Label htmlFor="sub-cur">Moeda</Label>
+        <SimpleSelect id="sub-cur" value={f.currency} onChange={(v) => set("currency", v as SubForm["currency"])} options={CURRENCIES} />
+      </div>
+      {f.currency === "BRL" ? (
+        <div className="space-y-1.5">
+          <Label htmlFor="sub-amount">Valor de cada cobrança</Label>
+          <MoneyInput id="sub-amount" value={f.amount} onChange={(e) => set("amount", e.target.value)} />
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          <Label htmlFor="sub-usd">Valor em US$</Label>
+          <Input id="sub-usd" inputMode="decimal" value={f.usd} onChange={(e) => set("usd", e.target.value)} placeholder="20,00" />
+        </div>
+      )}
+      {f.currency === "USD" && (
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label htmlFor="sub-rate">Cotação (R$ por US$, com IOF se quiser o valor da fatura)</Label>
+          <div className="flex gap-2">
+            <Input id="sub-rate" inputMode="decimal" value={f.rate} onChange={(e) => set("rate", e.target.value)} placeholder="5,4000" />
+            <Button type="button" variant="outline" onClick={() => void fetchRate()}>Cotação de hoje</Button>
+          </div>
+          <p className="text-xs text-muted-foreground">{brl ? `Entra no financeiro como ${brl.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} por cobrança.` : "Preencha o valor e a cotação."}</p>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -78,10 +115,7 @@ export function SubscriptionForm({ open, onOpenChange, sub }: { open: boolean; o
             <Label htmlFor="sub-title">Assinatura</Label>
             <Input id="sub-title" value={f.title} onChange={(e) => set("title", e.target.value)} placeholder="Ex.: Claude Pro" />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="sub-amount">Valor de cada cobrança</Label>
-            <MoneyInput id="sub-amount" value={f.amount} onChange={(e) => set("amount", e.target.value)} />
-          </div>
+          <AmountFields f={f} set={set} />
           <div className="space-y-1.5">
             <Label htmlFor="sub-cycle">Cobrança</Label>
             <SimpleSelect id="sub-cycle" value={f.cycle} onChange={(v) => set("cycle", v as SubCycle)} options={CYCLES} />

@@ -43,21 +43,40 @@ export const SUB_PRESETS: { title: string; cycle: SubCycle; link?: string }[] = 
 export type SubForm = {
   title: string; amount: string; date: string; cycle: SubCycle; category_id: string | null; account_id: string | null;
   card_id: string | null; auto_pay: boolean; link: string; business_id: string | null; notes: string;
+  /** Em dólar: valor em US$ e cotação (R$ por US$); o valor em reais é calculado. */
+  currency: "BRL" | "USD"; usd: string; rate: string;
 };
+
+/** Valor em reais de uma assinatura em dólar (US$ × cotação). */
+export function brlFromUsd(usd: string, rate: string) {
+  const u = parseMoney(usd), r = parseMoney(rate);
+  return u && r ? Math.round(u * r * 100) / 100 : null;
+}
+
+/** Cotação do dólar agora (AwesomeAPI, pública). Já inclua o IOF do cartão na cotação se quiser o valor exato da fatura. */
+export async function usdRate(): Promise<number | null> {
+  try {
+    const r = await fetch("https://economia.awesomeapi.com.br/json/last/USD-BRL");
+    const j = (await r.json()) as { USDBRL?: { ask?: string } };
+    return j.USDBRL?.ask ? Number(j.USDBRL.ask) : null;
+  } catch { return null; }
+}
 
 export function initialSubForm(p: Payable | null | undefined, ctx: { businessFilter: string; firstAccountId: string | null }): SubForm {
   if (p) return {
     title: p.title, amount: moneyInput(p.amount), date: p.due_date, cycle: (p.recurrence === "none" ? "monthly" : p.recurrence) as SubCycle,
     category_id: p.category_id, account_id: p.account_id, card_id: p.card_id, auto_pay: !!p.auto_pay, link: p.link ?? "",
     business_id: p.business_id, notes: p.notes ?? "",
+    currency: p.currency ?? "BRL", usd: p.amount_foreign ? moneyInput(p.amount_foreign) : "", rate: p.fx_rate ? String(p.fx_rate).replace(".", ",") : "",
   };
   return { title: "", amount: "", date: localISODate(), cycle: "monthly", category_id: null, account_id: ctx.firstAccountId, card_id: null,
-    auto_pay: true, link: "", business_id: ctx.businessFilter === "all" ? null : ctx.businessFilter, notes: "" };
+    auto_pay: true, link: "", business_id: ctx.businessFilter === "all" ? null : ctx.businessFilter, notes: "", currency: "BRL", usd: "", rate: "" };
 }
 
 export function validateSubForm(f: SubForm): string | null {
   if (!f.title.trim()) return "Qual é a assinatura? (ex.: Claude)";
-  const v = parseMoney(f.amount);
+  if (f.currency === "USD" && !brlFromUsd(f.usd, f.rate)) return "Informe o valor em dólar e a cotação.";
+  const v = f.currency === "USD" ? brlFromUsd(f.usd, f.rate) : parseMoney(f.amount);
   if (v === null || v <= 0) return "Informe o valor de cada cobrança.";
   if (!f.date) return "Informe a data da próxima cobrança.";
   if (f.link && !/^https?:\/\//.test(f.link)) return "O link precisa começar com http:// ou https://";
@@ -66,7 +85,8 @@ export function validateSubForm(f: SubForm): string | null {
 
 /** Registro a salvar em payables. Chame só depois de validateSubForm devolver null. */
 export const subPayload = (f: SubForm, id?: string) => ({
-  id, title: f.title.trim(), amount: parseMoney(f.amount) as number, due_date: f.date, recurrence: f.cycle, category_id: f.category_id,
+  id, title: f.title.trim(), amount: (f.currency === "USD" ? brlFromUsd(f.usd, f.rate) : parseMoney(f.amount)) as number,
+  currency: f.currency, amount_foreign: f.currency === "USD" ? parseMoney(f.usd) : null, fx_rate: f.currency === "USD" ? parseMoney(f.rate) : null, due_date: f.date, recurrence: f.cycle, category_id: f.category_id,
   account_id: f.card_id ? null : f.account_id, card_id: f.card_id, method: f.card_id ? "Cartão de crédito" : "Pix",
   business_id: f.business_id, notes: f.notes || null, link: f.link.trim() || null, auto_pay: f.auto_pay, is_subscription: true,
 });

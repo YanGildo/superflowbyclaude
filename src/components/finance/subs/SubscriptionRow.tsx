@@ -44,6 +44,7 @@ export function SubscriptionRow({ p, where, act }: { p: Payable; where?: string;
       </div>
       <div className="text-right">
         <p className="font-heading font-semibold tabular-nums">{brl(Number(p.amount))}</p>
+        {p.currency === "USD" && p.amount_foreign ? <p className="text-[11px] text-muted-foreground">US$ {Number(p.amount_foreign).toFixed(2).replace(".", ",")}</p> : null}
         <p className="text-[11px] text-muted-foreground">{cycle}{p.recurrence !== "monthly" ? ` · ${brl(monthlyOf(p))}/mês` : ""}</p>
       </div>
       <div className="flex items-center gap-0.5">
