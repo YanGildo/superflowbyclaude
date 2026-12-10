@@ -64,11 +64,16 @@ export function MediaBubble({ media }: { media: TgMedia[] }) {
   );
 }
 
+/** Cada linha é um botão; "\t" separa botões na mesma linha (o Telegram divide igual). */
 export function Buttons({ rows }: { rows: string[] }) {
   if (!rows.length) return null;
   return (
     <div className="grid max-w-[88%] gap-1">
-      {rows.map((b, i) => <div key={i} className="truncate rounded-lg bg-white/10 px-3 py-1.5 text-center text-[12px] font-medium text-white backdrop-blur-sm">{b}</div>)}
+      {rows.map((row, i) => (
+        <div key={i} className="flex gap-1">
+          {row.split("\t").map((b, j) => <div key={j} className="min-w-0 flex-1 truncate rounded-lg bg-white/10 px-3 py-1.5 text-center text-[12px] font-medium text-white backdrop-blur-sm">{b}</div>)}
+        </div>
+      ))}
     </div>
   );
 }

@@ -75,8 +75,8 @@ function comboPreview(p: In): Out {
   const items = (d.offer_ids ?? []).map((id) => p.offers.find((o) => o.id === id)).filter((o): o is TgOffer => !!o && o.id !== base?.id);
   const head = fill(d.text || (d.as_bump ? "Antes de pagar: quer levar mais grupos com desconto? 👇" : "Monte seu combo 👇"), { produto: base?.name ?? "", valor: baseVal });
   const rules = comboRules(d);
-  const label = (o: TgOffer) => d.plan_buttons?.[o.id]?.text || `${o.name} · ${brl(Number(o.price))}`;
-  const buttons = items.map((o) => `⬜ ${label(o)}`);
+  const label = (o: TgOffer) => (d.plan_buttons?.[o.id]?.text || `${o.name} · {valor}`).replace(/\{valor\}/g, brl(Number(o.price)));
+  const buttons = items.map((o) => `⬜ ${label(o)}${d.preview_eye ? "\t👁" : ""}`);
   if (d.as_bump) buttons.push(`${d.skip_text || "➡️ Não, quero só o meu plano"} · ${baseVal}`);
   return { text: `${head}${rules ? `\n\n${rules}` : ""}`, buttons };
 }

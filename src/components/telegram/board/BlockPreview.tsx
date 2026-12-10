@@ -7,6 +7,7 @@ import type { TgBoardData, TgBoardKind } from "@/lib/tgBoard";
 import { vipScreens } from "@/lib/tgBoardFlow";
 import { blockPreview, previewMedia, type Vip } from "@/lib/tgBlockPreview";
 import { Bubble, Buttons, MediaBubble, TelegramPreview, TgText } from "../flow/Preview";
+import { fillSample } from "@/lib/tgPreview";
 import { PaymentPreview } from "../flow/ExtraSections";
 
 type P = { flow: TgFlow; wsId: string; type: TgBoardKind; data: TgBoardData };
@@ -37,6 +38,17 @@ function Phone({ title, text, media, buttons, above }: { title: string; text: st
   );
 }
 
+/** O que chega ao tocar no 👁 do primeiro item: texto e mídias da tela de planos do grupo + voltar. */
+function EyePhone({ data }: { data: TgBoardData }) {
+  const nodes = useReactFlow().getNodes();
+  if (!data.preview_eye) return null;
+  const first = (data.offer_ids ?? [])[0];
+  const tela = nodes.find((n) => n.type === "plans" && ((n.data as TgBoardData).offer_ids ?? []).includes(first));
+  if (!tela) return <p className="text-[11px] text-muted-foreground">👁 Nenhuma tela de planos tem o primeiro item: a prévia do olho não abre.</p>;
+  const d = tela.data as TgBoardData;
+  return <Phone title="Ao tocar no 👁 (ex.: 1º item)" text={fillSample(d.text || "")} media={d.media ?? []} buttons={[data.preview_back || "↩️ Voltar ao combo"]} above={d.text_pos === "acima"} />;
+}
+
 // Order bump em combo também: o plano base dele é o vitalício da VIP aberta.
 const followsVip = (type: TgBoardKind, d: TgBoardData) => (type === "downsell" && !!d.dynamic) || (type === "combo" && !!d.as_bump) || Object.values(d.media_for ?? {}).some((v) => v.length);
 
@@ -53,6 +65,7 @@ function MessagePreview({ type, data }: Omit<P, "flow" | "wsId">) {
     <div className="space-y-3">
       {follows && vips.length > 0 && <VipPicker vips={vips} vip={vip} set={setVipId} />}
       <Phone title={data.label || "Prévia no Telegram"} text={text} media={media} buttons={buttons} above={data.text_pos === "acima"} />
+      {type === "combo" && <EyePhone data={data} />}
       {hidden > 0 && <p className="text-[11px] text-muted-foreground">{hidden} mídia(s) deste bloco vão só para outras VIPs.</p>}
     </div>
   );

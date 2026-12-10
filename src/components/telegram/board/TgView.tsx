@@ -72,7 +72,8 @@ export function Keyboard({ rows, node }: { rows: Key[]; node?: string }) {
             {k.id && <Out id={k.id} />}
           </div>
         );
-        return k.at ? <Piece key={k.at} node={node} at={k.at}>{key}</Piece> : <div key={(k.id ?? "") + i}>{key}</div>;
+        const row = k.side ? <div className="flex gap-0.5"><div className="min-w-0 flex-1">{key}</div><div className="flex flex-1 items-center justify-center rounded-md py-1.5 text-[12px]" style={style}>{k.side}</div></div> : key;
+        return k.at ? <Piece key={k.at} node={node} at={k.at}>{row}</Piece> : <div key={(k.id ?? "") + i}>{row}</div>;
       })}
     </div>
   );
@@ -146,7 +147,7 @@ export function ComboView({ id, data, offers }: { id: string; data: TgBoardData;
   const sample = chosen.filter((o) => !(data.exclusive ?? []).includes(o.id) || o.id === (data.exclusive ?? []).find((e) => chosen.some((c) => c.id === e))).slice(0, 2);
   const price = comboTotal(data, sample.map((o) => Number(o.price)));
   const label = (o: TgOffer) => (data.plan_buttons?.[o.id]?.text || `${o.name} · {valor}`).replace(/\{valor\}/g, brl(Number(o.price)));
-  const keys: Key[] = chosen.map((o) => ({ text: `${sample.includes(o) ? "✅" : "⬜"} ${label(o)}${data.preview_eye ? "   ┃ 👁" : ""}`, color: data.plan_buttons?.[o.id]?.color, at: `p:${o.id}`, tag: o.tag }));
+  const keys: Key[] = chosen.map((o) => ({ text: `${sample.includes(o) ? "✅" : "⬜"} ${label(o)}`, side: data.preview_eye ? "👁" : undefined, color: data.plan_buttons?.[o.id]?.color, at: `p:${o.id}`, tag: o.tag }));
   const tiers = data.price_mode === "fixed"
     ? (data.prices ?? []).filter((x) => x.price > 0).map((x) => `${x.qty} = ${brl(x.price)}`).join(" · ")
     : (data.tiers ?? []).filter((x) => x.pct > 0).map((x) => `${x.min}+ = -${x.pct}%`).join(" · ");

@@ -3,7 +3,7 @@ import type { TgOffer } from "@/integrations/supabase/types";
 import { brl } from "./format";
 import type { TgBoardButton, TgBoardData } from "./tgBoard";
 
-export type Key = { id?: string; text: string; color?: TgBoardButton["color"]; url?: string; at?: string; tag?: string | null };
+export type Key = { id?: string; text: string; color?: TgBoardButton["color"]; url?: string; at?: string; tag?: string | null; side?: string };
 
 const planKey = (o: TgOffer, d: TgBoardData): Key => {
   const pct = Number(d.discount ?? 0);
