@@ -12,7 +12,8 @@ import { OfferPicker, PlansPicker } from "./OfferPickers";
 import { ComboRules } from "../ComboRules";
 import { PixBlockSettings } from "./PixBlock";
 import { UpsellMode, UpsellPackFields } from "./UpsellPack";
-import { MediaTargets } from "./MediaTargets";
+import { MediaTarget } from "./MediaTargets";
+import { cleanFor } from "@/lib/tgMediaFor";
 import { ComboButtons } from "./ComboButtons";
 import { useBoardFlow } from "@/lib/tgBoardFlow";
 import { BlockPreview } from "./BlockPreview";
@@ -51,18 +52,20 @@ function Flag({ label, on, set }: { label: string; on: boolean; set: (v: boolean
   return <label className="flex items-center gap-2 text-sm"><Switch checked={on} onCheckedChange={set} />{label}</label>;
 }
 
-/** Mídias (até 10) e como a mensagem aparece no Telegram. */
+/** Mídias (até 30; até 10 por envio) e como a mensagem aparece no Telegram. */
 function MediaAndStyle({ data, set, wsId }: Pick<Props, "data" | "set" | "wsId">) {
   const protectAll = !!useBoardFlow().protect_all;
   const n = (data.media ?? []).filter((m) => m.type !== "audio").length;
   return (
     <>
-      <MediaList wsId={wsId} max={10} value={data.media ?? []} onChange={(v) => set({ media: v })} />
-      <MediaTargets data={data} set={set} />
+      <MediaList wsId={wsId} max={30} value={data.media ?? []} onChange={(v) => set({ media: v, media_for: cleanFor(data.media_for ?? {}, v) })}
+        hint="Cada pessoa recebe as mídias marcadas para a VIP dela (até 10 por envio, limite do Telegram). Use &quot;Junto&quot; para pôr outra mídia no mesmo envio."
+        tileExtra={(m) => <MediaTarget m={m} data={data} set={set} />}
+        onAddWith={(list, from, added) => set({ media: list, media_for: { ...(data.media_for ?? {}), ...(data.media_for?.[from.url]?.length ? { [added.url]: data.media_for[from.url] } : {}) } })} />
       <fieldset className="space-y-2 rounded-md border p-2">
         <legend className="px-1 text-xs font-medium">Como aparece no Telegram</legend>
         <Flag label="Texto em cima da mídia" on={data.text_pos === "acima"} set={(v) => set({ text_pos: v ? "acima" : "abaixo" })} />
-        {n > 1 && <Flag label="Mídias soltas (uma por mensagem, em vez de álbum)" on={data.media_mode === "soltas"} set={(v) => set({ media_mode: v ? "soltas" : "album" })} />}
+        {n > 1 && <Flag label="Mídias juntas uma embaixo da outra (em vez de álbum lado a lado)" on={data.media_mode === "soltas"} set={(v) => set({ media_mode: v ? "soltas" : "album" })} />}
         <Flag label="Mídia com spoiler (borrada até tocar)" on={!!data.media_spoiler} set={(v) => set({ media_spoiler: v })} />
         {protectAll ? <p className="text-xs text-success">🔒 Proteção ligada para o fluxo todo (botão &quot;Proteger tudo&quot; no topo do quadro).</p> : <Flag label="Proteger (não deixa encaminhar, salvar nem copiar)" on={!!data.protect} set={(v) => set({ protect: v })} />}
         <Flag label="Sem prévia do link no texto" on={!!data.no_preview} set={(v) => set({ no_preview: v })} />

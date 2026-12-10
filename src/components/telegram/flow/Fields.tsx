@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { ImagePlus, Link2, Loader2, Maximize2, Minimize2, Music, Play, Trash2, Video } from "lucide-react";
+import { CopyPlus, ImagePlus, Link2, Loader2, Maximize2, Minimize2, Music, Play, Trash2, Video } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -77,7 +77,8 @@ function MediaView({ m, big }: { m: TgMedia; big: boolean }) {
 }
 
 /** Miniatura grande da mídia; tocar abre em tamanho real ali mesmo (vídeo e áudio tocam). */
-function MediaTile({ m, onType, onRemove }: { m: TgMedia; onType: (t: TgMedia["type"]) => void; onRemove: () => void }) {
+type TileP = { m: TgMedia; onType: (t: TgMedia["type"]) => void; onRemove: () => void; extra?: ReactNode; onWith?: () => void };
+function MediaTile({ m, onType, onRemove, extra, onWith }: TileP) {
   const [big, setBig] = useState(false);
   return (
     <figure className={cn("group relative overflow-hidden rounded-lg border bg-muted/40", big && "col-span-full")}>
@@ -90,19 +91,25 @@ function MediaTile({ m, onType, onRemove }: { m: TgMedia; onType: (t: TgMedia["t
         <Button type="button" size="icon" variant="secondary" className="size-7" aria-label={big ? "Diminuir" : "Ampliar"} onClick={() => setBig(!big)}>{big ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}</Button>
         <Button type="button" size="icon" variant="secondary" className="size-7" aria-label="Remover mídia" onClick={onRemove}><Trash2 className="size-3.5" /></Button>
       </div>
-      <figcaption className="flex items-center gap-2 border-t bg-card p-1.5">
+      <figcaption className="flex flex-wrap items-center gap-1.5 border-t bg-card p-1.5">
         <select aria-label="Tipo da mídia" value={m.type} onChange={(e) => onType(e.target.value as TgMedia["type"])} className="h-7 rounded border bg-background px-1 text-xs">
           <option value="photo">Imagem</option><option value="video">Vídeo</option><option value="audio">Áudio</option>
         </select>
-        <a href={m.url} target="_blank" rel="noreferrer" className="ml-auto truncate text-[11px] text-muted-foreground hover:underline">abrir original</a>
+        {extra}
+        {onWith && <Button type="button" size="sm" variant="ghost" className="h-7 px-1.5 text-xs" onClick={onWith} title="Enviar outra mídia junto com esta (mesmos destinos)"><CopyPlus className="size-3.5" />Junto</Button>}
+        <a href={m.url} target="_blank" rel="noreferrer" className="ml-auto truncate text-[11px] text-muted-foreground hover:underline">original</a>
       </figcaption>
     </figure>
   );
 }
 
 /** Até 3 mídias (ou max): envia o arquivo para a pasta do Superflow ou cola um link. */
-export function MediaList({ wsId, value, onChange, max = 3 }: { wsId: string; value: TgMedia[]; onChange: (v: TgMedia[]) => void; max?: number }) {
+type ListP = { wsId: string; value: TgMedia[]; onChange: (v: TgMedia[]) => void; max?: number; hint?: string;
+  /** Campo extra em cada mídia (ex.: para quem vai). */ tileExtra?: (m: TgMedia) => ReactNode;
+  /** "Junto": a mídia nova entra logo depois desta e herda os destinos dela. */ onAddWith?: (list: TgMedia[], from: TgMedia, added: TgMedia) => void };
+export function MediaList({ wsId, value, onChange, max = 3, hint, tileExtra, onAddWith }: ListP) {
   const [busy, setBusy] = useState(false);
+  const [withIdx, setWithIdx] = useState<number | null>(null);
   const [link, setLink] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const upload = async (f: File) => {
@@ -110,8 +117,10 @@ export function MediaList({ wsId, value, onChange, max = 3 }: { wsId: string; va
     setBusy(true);
     try {
       const url = await uploadTgMedia(wsId, f);
-      onChange([...value, { url, type: typeOf(f) }]);
-    } catch (e) { toast.error(`Não consegui enviar: ${(e as Error).message}`); } finally { setBusy(false); }
+      const added = { url, type: typeOf(f) };
+      if (withIdx !== null && onAddWith) onAddWith([...value.slice(0, withIdx + 1), added, ...value.slice(withIdx + 1)], value[withIdx], added);
+      else onChange([...value, added]);
+    } catch (e) { toast.error(`Não consegui enviar: ${(e as Error).message}`); } finally { setBusy(false); setWithIdx(null); }
   };
   const addLink = () => {
     if (!/^https:\/\//.test(link)) return toast.error("Cole um link que comece com https://");
@@ -121,14 +130,15 @@ export function MediaList({ wsId, value, onChange, max = 3 }: { wsId: string; va
   return (
     <div className="space-y-2">
       <Label>Mídias ({value.length}/{max})</Label>
+      {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
       {value.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-          {value.map((m, i) => <MediaTile key={m.url + i} m={m} onType={(t) => onChange(value.map((x, j) => (j === i ? { ...x, type: t } : x)))} onRemove={() => onChange(value.filter((_, j) => j !== i))} />)}
+          {value.map((m, i) => <MediaTile key={m.url + i} m={m} onType={(t) => onChange(value.map((x, j) => (j === i ? { ...x, type: t } : x)))} onRemove={() => onChange(value.filter((_, j) => j !== i))} extra={tileExtra?.(m)} onWith={onAddWith && value.length < max ? () => { setWithIdx(i); file.current?.click(); } : undefined} />)}
         </div>
       )}
+      <input ref={file} type="file" accept="image/*,video/*,audio/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); else setWithIdx(null); e.target.value = ""; }} />
       {value.length < max && (
         <div className="flex flex-wrap gap-2">
-          <input ref={file} type="file" accept="image/*,video/*,audio/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => file.current?.click()}>{busy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}Enviar arquivo</Button>
           <div className="flex min-w-[220px] flex-1 gap-1">
             <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="ou cole o link da mídia (https://…)" className="h-8" aria-label="Link da mídia" />

@@ -1,41 +1,42 @@
-// "Para quem vai cada mídia": no bloco, cada mídia pode ir para todas as VIPs ou só para algumas (a VIP que a pessoa abriu).
+// "Para quem vai": dentro de cada mídia do bloco, um seletor compacto (Todas ou só algumas VIPs).
 import { useReactFlow } from "@xyflow/react";
-import { Film, Music } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { TgMedia } from "@/integrations/supabase/types";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { TgBoardData } from "@/lib/tgBoard";
 import { vipScreens } from "@/lib/tgBoardFlow";
+import { cleanFor } from "@/lib/tgMediaFor";
 
-type P = { data: TgBoardData; set: (p: Partial<TgBoardData>) => void };
+type P = { m: TgMedia; data: TgBoardData; set: (p: Partial<TgBoardData>) => void };
 
-function Thumb({ m }: { m: TgMedia }) {
-  if (m.type === "photo") return <img src={m.url} alt="" className="size-10 shrink-0 rounded object-cover" />;
-  return <span className="grid size-10 shrink-0 place-items-center rounded bg-muted">{m.type === "video" ? <Film className="size-4" /> : <Music className="size-4" />}</span>;
-}
 
-function Chip({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
-  return <button type="button" aria-pressed={on} onClick={onClick} className={`rounded-full border px-2 py-0.5 text-[11px] ${on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}>{label}</button>;
-}
-
-export function MediaTargets({ data, set }: P) {
-  const vips = vipScreens(useReactFlow().getNodes() as never);
-  const media = data.media ?? [];
-  if (media.length === 0 || vips.length < 2) return null;
-  const map = data.media_for ?? {};
-  const put = (url: string, ids: string[]) => set({ media_for: Object.fromEntries(Object.entries({ ...map, [url]: ids }).filter(([u, v]) => v.length && media.some((m) => m.url === u))) });
-  const toggle = (url: string, id: string) => { const cur = map[url] ?? []; put(url, cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]); };
+function Item({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
   return (
-    <fieldset className="space-y-2 rounded-md border p-2">
-      <legend className="px-1 text-xs font-medium">Para quem vai cada mídia</legend>
-      <p className="text-[11px] text-muted-foreground">&quot;Todas&quot; = sai sempre. Marcando VIPs, a mídia só sai para quem abriu aquela VIP (vale para os downsells que seguem a VIP).</p>
-      {media.map((m) => (
-        <div key={m.url} className="flex items-start gap-2">
-          <Thumb m={m} />
-          <div className="flex flex-wrap gap-1">
-            <Chip on={!(map[m.url]?.length)} label="Todas" onClick={() => put(m.url, [])} />
-            {vips.map((v) => <Chip key={v.id} on={!!map[m.url]?.includes(v.id)} label={v.name} onClick={() => toggle(m.url, v.id)} />)}
-          </div>
-        </div>
-      ))}
-    </fieldset>
+    <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-muted">
+      <input type="checkbox" checked={on} onChange={onClick} className="accent-primary" />{label}
+    </label>
+  );
+}
+
+export function MediaTarget({ m, data, set }: P) {
+  const vips = vipScreens(useReactFlow().getNodes() as never);
+  if (vips.length < 2) return null;
+  const map = data.media_for ?? {};
+  const cur = map[m.url] ?? [];
+  const put = (ids: string[]) => set({ media_for: cleanFor({ ...map, [m.url]: ids }, data.media ?? []) });
+  const names = vips.filter((v) => cur.includes(v.id)).map((v) => v.name);
+  const label = names.length ? names.join(", ") : "Todas";
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className="flex h-7 max-w-[140px] items-center gap-1 rounded border bg-background px-1.5 text-xs" title={`Para: ${label}`}>
+          <span className="truncate">Para: {label}</span><ChevronDown className="size-3 shrink-0" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-56 p-1">
+        <Item on={!cur.length} label="Todas as VIPs" onClick={() => put([])} />
+        {vips.map((v) => <Item key={v.id} on={cur.includes(v.id)} label={v.name} onClick={() => put(cur.includes(v.id) ? cur.filter((x) => x !== v.id) : [...cur, v.id])} />)}
+      </PopoverContent>
+    </Popover>
   );
 }
