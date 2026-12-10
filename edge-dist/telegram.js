@@ -1240,7 +1240,29 @@ ${lines.join("\n")}` : head;
   await sendRich(c, d, text, kb);
   await logMessage(c.bot.workspace_id, c.leadId, "out", text, n.type);
 }
-var comboKb = (n, offers, picked) => comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint);
+var comboKb = (n, offers, picked) => withEyes(n, comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint));
+function withEyes(n, rows) {
+  if (!n.data?.preview_eye) return rows;
+  const pre = `g:${n.id}:t:`;
+  return rows.map((r) => {
+    const cb = String(r[0]?.callback_data ?? "");
+    return cb.startsWith(pre) && r.length === 1 ? [...r, { text: "\u{1F441}", callback_data: `g:${n.id}:pv:${cb.slice(pre.length)}` }] : r;
+  });
+}
+async function onComboPreview(c, n, handle) {
+  if (handle === "pvx") {
+    if (c.messageId) await tg(c.token, "deleteMessage", { chat_id: c.chatId, message_id: c.messageId }).catch(() => {
+    });
+    return "";
+  }
+  const id = handle.slice(3);
+  const tela = c.board.nodes.find((x) => x.type === "plans" && (x.data?.offer_ids ?? []).includes(id));
+  if (!tela) return "Pr\xE9via indispon\xEDvel.";
+  const d = tela.data ?? {};
+  const text = fill(d.text || "", vars(c));
+  await sendRich(c, { ...d, protect: d.protect || n.data?.protect }, text, [[{ text: n.data?.preview_back || "\u21A9\uFE0F Voltar ao combo", callback_data: `g:${n.id}:pvx` }]]);
+  return "";
+}
 async function comboItems(c, d) {
   const offers = comboOffers(d, await offersOf(c.bot, ["plano", "pack", "upsell"]));
   if (!d.as_upsell && !d.as_bump) return offers;
@@ -1259,7 +1281,7 @@ function bumpKb(n, offers, picked, base2) {
   const sel = offers.filter((o) => picked.includes(o.id));
   const p = bumpPrice(d, base2, sel);
   rows.push([sel.length ? paint({ text: `${d.finish_text || "\u{1F4B0} Finalizar"} \xB7 ${brl(p.total)}${p.label}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, "success") : paint({ text: `${d.skip_text || "\u27A1\uFE0F N\xE3o, quero s\xF3 o meu plano"} \xB7 ${brl(base2.price)}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, null)]);
-  return rows;
+  return withEyes(n, rows);
 }
 async function runCombo(c, n) {
   const d = n.data ?? {};
@@ -1289,6 +1311,7 @@ async function finishBump(c, n, offers, bb) {
   return "";
 }
 async function onCombo(c, n, handle) {
+  if (handle.startsWith("pv")) return await onComboPreview(c, n, handle);
   const d = n.data ?? {};
   const bb = d.as_bump ? await bumpBase(c) : null;
   if (d.as_bump && !bb) return "Escolha um plano primeiro.";
