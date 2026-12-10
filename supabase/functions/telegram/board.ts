@@ -150,18 +150,27 @@ async function runPlans(c: BCtx, n: BNode) {
 const comboKb = (n: BNode, offers: Offer[], picked: string[]): Kb =>
   withEyes(n, comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint as never));
 
-/** "👁" ao lado de cada item (opção preview_eye): abre a prévia da VIP logo abaixo, só com "Voltar ao combo". */
+/** Opção preview_eye: um botão "👁" no fim; ele abre a escolha de qual grupo ver (números, 3 por linha + voltar). */
 function withEyes(n: BNode, rows: Kb): Kb {
   if (!n.data?.preview_eye) return rows;
-  const pre = `g:${n.id}:t:`;
-  return rows.map((r) => {
-    const cb = String((r[0] as Any)?.callback_data ?? "");
-    return cb.startsWith(pre) && r.length === 1 ? [...r, { text: "👁", callback_data: `g:${n.id}:pv:${cb.slice(pre.length)}` }] : r;
-  });
+  return [...rows, [{ text: n.data?.preview_btn || "👁 Toque aqui para ver a prévia", callback_data: `g:${n.id}:pvm` }]];
 }
 
-/** Prévia de um item do combo: texto e mídias da tela de planos dessa VIP, com um único botão de voltar. */
+const NUMS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"];
+
+async function eyeMenu(c: BCtx, n: BNode) {
+  const s = n.data?.as_bump ? await getState(c) : null;
+  const items = (await comboItems(c, (n.data ?? {}) as Any)).filter((o) => o.id !== s?.offer).slice(0, 10);
+  const keys = [...items.map((o, i) => ({ text: NUMS[i], callback_data: `g:${n.id}:pv:${o.id}` })), { text: n.data?.preview_back || "↩️ Voltar", callback_data: `g:${n.id}:pvx` }];
+  const rows: Kb = [];
+  for (let i = 0; i < keys.length; i += 3) rows.push(keys.slice(i, i + 3));
+  const list = items.map((o, i) => `${NUMS[i]} ${o.name}`).join("\n");
+  await tg(c.token, "sendMessage", { chat_id: c.chatId, text: `${n.data?.preview_ask || "Qual prévia você quer ver?"}\n\n${list}`, reply_markup: { inline_keyboard: rows } });
+  return "";
+}
+
 async function onComboPreview(c: BCtx, n: BNode, handle: string) {
+  if (handle === "pvm") return await eyeMenu(c, n);
   if (handle === "pvx") {
     if (c.messageId) await tg(c.token, "deleteMessage", { chat_id: c.chatId, message_id: c.messageId }).catch(() => {});
     return "";

@@ -40,13 +40,22 @@ function Phone({ title, text, media, buttons, above }: { title: string; text: st
 
 /** O que chega ao tocar no 👁 do primeiro item: texto e mídias da tela de planos do grupo + voltar. */
 function EyePhone({ data }: { data: TgBoardData }) {
+  const offers = useOffers().data ?? [];
   const nodes = useReactFlow().getNodes();
   if (!data.preview_eye) return null;
   const first = (data.offer_ids ?? [])[0];
   const tela = nodes.find((n) => n.type === "plans" && ((n.data as TgBoardData).offer_ids ?? []).includes(first));
   if (!tela) return <p className="text-[11px] text-muted-foreground">👁 Nenhuma tela de planos tem o primeiro item: a prévia do olho não abre.</p>;
   const d = tela.data as TgBoardData;
-  return <Phone title="Ao tocar no 👁 (ex.: 1º item)" text={fillSample(d.text || "")} media={d.media ?? []} buttons={[data.preview_back || "↩️ Voltar ao combo"]} above={d.text_pos === "acima"} />;
+  const names = offers.filter((o) => (data.offer_ids ?? []).includes(o.id)).slice(0, 10);
+  const nums = names.map((_, i) => `${i + 1}️⃣`);
+  const rows = [...nums, data.preview_back || "↩️ Voltar"].reduce<string[][]>((a, k, i) => (i % 3 ? a[a.length - 1].push(k) : a.push([k]), a), []).map((r) => r.join("\t"));
+  return (
+    <>
+      <Phone title="Ao tocar em 👁" text={`${data.preview_ask || "Qual prévia você quer ver?"}\n\n${names.map((o, i) => `${nums[i]} ${o.name}`).join("\n")}`} media={[]} buttons={rows} above />
+      <Phone title="Ao tocar em 1️⃣" text={fillSample(d.text || "")} media={d.media ?? []} buttons={[data.preview_back || "↩️ Voltar"]} above={d.text_pos === "acima"} />
+    </>
+  );
 }
 
 // Order bump em combo também: o plano base dele é o vitalício da VIP aberta.

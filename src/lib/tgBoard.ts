@@ -53,6 +53,8 @@ export type TgBoardData = {
   preview_eye?: boolean;
   /** Texto do botão de voltar da prévia. */
   preview_back?: string;
+  preview_btn?: string;
+  preview_ask?: string;
   /** Order bump: desconto só nos grupos novos; o plano escolhido mantém o preço dele (ex.: veio de um downsell). */
   extras_only?: boolean;
   /** Order bump em combo: texto do botão de seguir só com o plano escolhido. */

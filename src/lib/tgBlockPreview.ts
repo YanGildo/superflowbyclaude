@@ -76,10 +76,12 @@ function comboPreview(p: In): Out {
   const head = fill(d.text || (d.as_bump ? "Antes de pagar: quer levar mais grupos com desconto? 👇" : "Monte seu combo 👇"), { produto: base?.name ?? "", valor: baseVal });
   const rules = comboRules(d);
   const label = (o: TgOffer) => (d.plan_buttons?.[o.id]?.text || `${o.name} · {valor}`).replace(/\{valor\}/g, brl(Number(o.price)));
-  const buttons = items.map((o) => `⬜ ${label(o)}${d.preview_eye ? "\t👁" : ""}`);
+  const buttons = items.map((o) => `⬜ ${label(o)}`);
   if (d.as_bump) buttons.push(`${d.skip_text || "➡️ Não, quero só o meu plano"} · ${baseVal}`);
-  return { text: `${head}${rules ? `\n\n${rules}` : ""}`, buttons };
+  return { text: `${head}${rules ? `\n\n${rules}` : ""}`, buttons: eyeBtn(d, buttons) };
 }
+
+const eyeBtn = (d: TgBoardData, b: string[]) => (d.preview_eye ? [...b, d.preview_btn || "👁 Toque aqui para ver a prévia"] : b);
 
 /** Planos com "listar no texto": nome, preço riscado e preço com desconto (board.ts#runPlans). */
 function planLines(d: TgBoardData, offers: TgOffer[]) {

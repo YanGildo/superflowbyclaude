@@ -25,8 +25,12 @@ export function ComboButtons({ data, set }: P) {
       ))}
       {data.preview_eye && (
         <div className="space-y-1">
-          <Label htmlFor="cb-back" className="text-xs">Botão de voltar da prévia 👁</Label>
-          <Input id="cb-back" value={data.preview_back ?? ""} onChange={(e) => set({ preview_back: e.target.value || undefined })} placeholder="↩️ Voltar ao combo" className="h-9" />
+          <Label htmlFor="cb-btn" className="text-xs">Botão da prévia 👁</Label>
+          <Input id="cb-btn" value={data.preview_btn ?? ""} onChange={(e) => set({ preview_btn: e.target.value || undefined })} placeholder="👁 Toque aqui para ver a prévia" className="h-9" />
+          <Label htmlFor="cb-ask" className="text-xs">Pergunta</Label>
+          <Input id="cb-ask" value={data.preview_ask ?? ""} onChange={(e) => set({ preview_ask: e.target.value || undefined })} placeholder="Qual prévia você quer ver?" className="h-9" />
+          <Label htmlFor="cb-back" className="text-xs">Botão de voltar</Label>
+          <Input id="cb-back" value={data.preview_back ?? ""} onChange={(e) => set({ preview_back: e.target.value || undefined })} placeholder="↩️ Voltar" className="h-9" />
         </div>
       )}
     </fieldset>

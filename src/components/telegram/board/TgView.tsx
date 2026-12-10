@@ -147,7 +147,7 @@ export function ComboView({ id, data, offers }: { id: string; data: TgBoardData;
   const sample = chosen.filter((o) => !(data.exclusive ?? []).includes(o.id) || o.id === (data.exclusive ?? []).find((e) => chosen.some((c) => c.id === e))).slice(0, 2);
   const price = comboTotal(data, sample.map((o) => Number(o.price)));
   const label = (o: TgOffer) => (data.plan_buttons?.[o.id]?.text || `${o.name} · {valor}`).replace(/\{valor\}/g, brl(Number(o.price)));
-  const keys: Key[] = chosen.map((o) => ({ text: `${sample.includes(o) ? "✅" : "⬜"} ${label(o)}`, side: data.preview_eye ? "👁" : undefined, color: data.plan_buttons?.[o.id]?.color, at: `p:${o.id}`, tag: o.tag }));
+  const keys: Key[] = chosen.map((o) => ({ text: `${sample.includes(o) ? "✅" : "⬜"} ${label(o)}`, color: data.plan_buttons?.[o.id]?.color, at: `p:${o.id}`, tag: o.tag }));
   const tiers = data.price_mode === "fixed"
     ? (data.prices ?? []).filter((x) => x.price > 0).map((x) => `${x.qty} = ${brl(x.price)}`).join(" · ")
     : (data.tiers ?? []).filter((x) => x.pct > 0).map((x) => `${x.min}+ = -${x.pct}%`).join(" · ");
@@ -157,32 +157,50 @@ export function ComboView({ id, data, offers }: { id: string; data: TgBoardData;
       <div className="relative flex items-center justify-center rounded-md px-2 py-1.5 text-[12px] font-semibold text-white" style={{ background: TG_BTN_COLORS.success }}>
         {data.finish_text || "💰 Finalizar"} · {brl(price.total)}{price.label ? ` (${price.label})` : ""}<Out id="ok" />
       </div>
-      <ComboExtras data={data} first={chosen[0]} />
+      <ComboExtras data={data} items={chosen} />
       <p className="text-center text-[10px]" style={{ color: t.muted }}>exemplo com 2 itens marcados</p>
     </div>
   );
 }
 
-function ComboExtras({ data, first }: { data: TgBoardData; first?: TgOffer }) {
+function ComboExtras({ data, items }: { data: TgBoardData; items: TgOffer[] }) {
+  const first = items[0];
   const t = useBoardTheme();
   return (
     <>
       {data.as_bump && <BumpSkip text={data.skip_text} />}
-      {data.preview_eye && first && <EyePreview offer={first} back={data.preview_back} />}
+      {data.preview_eye && first && <EyePreview items={items} data={data} />}
       {!first && <p className="rounded-md px-2 py-1 text-[11px]" style={bubbleStyle(t)}>⚠️ Escolha os itens do combo</p>}
     </>
   );
 }
 
 /** Etapa do 👁: o que aparece quando a pessoa toca no olho (texto e mídia da tela do grupo + voltar). */
-function EyePreview({ offer, back }: { offer: TgOffer; back?: string }) {
+const NUMS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"];
+
+function EyeMenu({ items, data }: { items: TgOffer[]; data: TgBoardData }) {
   const t = useBoardTheme();
+  const keys = [...items.slice(0, 10).map((_, i) => NUMS[i]), data.preview_back || "↩️ Voltar"];
+  return (
+    <>
+      <div className="mt-1 rounded-md px-2 py-1 text-center text-[11px] text-white" style={{ background: t.button }}>{data.preview_btn || "👁 Toque aqui para ver a prévia"}</div>
+      <p className="mt-1.5 whitespace-pre-line rounded-lg px-2 py-1 text-[11px]" style={bubbleStyle(t)}>{`${data.preview_ask || "Qual prévia você quer ver?"}\n\n${items.slice(0, 10).map((o, i) => `${NUMS[i]} ${o.name}`).join("\n")}`}</p>
+      <div className="mt-0.5 grid grid-cols-3 gap-0.5">{keys.map((k, i) => <div key={i} className="truncate rounded-md py-1 text-center text-[11px] text-white" style={{ background: t.button }}>{k}</div>)}</div>
+    </>
+  );
+}
+
+function EyePreview({ items, data }: { items: TgOffer[]; data: TgBoardData }) {
+  const t = useBoardTheme();
+  const offer = items[0];
+  const back = data.preview_back;
   const tela = useReactFlow().getNodes().find((n) => n.type === "plans" && ((n.data as TgBoardData).offer_ids ?? []).includes(offer.id));
   const d = (tela?.data ?? {}) as TgBoardData;
   const img = (d.media ?? []).find((m) => m.type === "photo");
   return (
     <div className="mt-2 rounded-lg border border-dashed p-1.5" style={{ borderColor: t.muted }}>
-      <p className="mb-1 text-[10px] font-semibold" style={{ color: t.muted }}>👁 Ao tocar no olho (ex.: {offer.name})</p>
+      <EyeMenu items={items} data={data} />
+      <p className="mb-1 mt-2 text-[10px] font-semibold" style={{ color: t.muted }}>Ao tocar em 1️⃣ ({offer.name})</p>
       <div className="overflow-hidden rounded-lg" style={bubbleStyle(t)}>
         {img ? <img src={img.url} alt="" className="h-20 w-full object-cover" /> : (d.media?.length ? <div className="grid h-12 place-items-center text-[10px] opacity-70">🎬 mídia da tela</div> : null)}
         <p className="line-clamp-3 px-2 py-1 text-[11px]">{(d.text || "Texto da tela deste grupo").replace(/<[^>]+>/g, "")}</p>

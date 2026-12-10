@@ -187,7 +187,7 @@ function ComboEditor({ flow, data, set, wsId }: Props) {
       <BumpMode data={data} set={set} />
       <label className="flex items-center gap-2 text-sm"><Switch checked={!!data.preview_eye} onCheckedChange={(v) => set({ preview_eye: v })} />👁 Prévia ao lado de cada item (abre a tela da VIP com &quot;Voltar ao combo&quot;)</label>
       <ComboButtons data={data} set={set} />
-      {data.preview_eye && <p className="text-[11px] text-muted-foreground">O Telegram divide a linha em partes iguais (item e 👁 ficam com metade cada). Use nomes curtos nos botões (ex.: &quot;VIP 2 · R$ 19,90&quot;) e o nome completo no texto.</p>}
+      {data.preview_eye && <p className="text-[11px] text-muted-foreground">Um botão 👁 no fim abre a escolha do grupo (1️⃣ 2️⃣ 3️⃣…, 3 por linha + voltar). Cada número mostra o texto e as mídias da tela daquele grupo.</p>}
       <MessageField id="bd-text" label="Texto" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={VARS} rows={3} />
       <MediaAndStyle data={data} set={set} wsId={wsId} />
     </>
