@@ -1019,7 +1019,7 @@ function toggle(cfg, picked, id) {
 }
 function comboKeyboard(cfg, offers, picked, cb, ok2, paint2) {
   const custom = cfg.plan_buttons ?? {};
-  const rows = offers.map((o) => [paint2({ text: `${picked.includes(o.id) ? "\u2705" : "\u2B1C"} ${custom[o.id]?.text || `${o.name} \xB7 ${brl(Number(o.price))}`}`.slice(0, 64), callback_data: cb(o.id) }, custom[o.id]?.color ?? null)]);
+  const rows = offers.map((o) => [paint2({ text: `${picked.includes(o.id) ? "\u2705" : "\u2B1C"} ${(custom[o.id]?.text || `${o.name} \xB7 {valor}`).replace(/\{valor\}/g, brl(Number(o.price)))}`.slice(0, 64), callback_data: cb(o.id) }, custom[o.id]?.color ?? null)]);
   const sel = offers.filter((o) => picked.includes(o.id));
   if (sel.length) {
     const p = comboPrice(cfg, sel);
@@ -1277,7 +1277,7 @@ function bumpKb(n, offers, picked, base2) {
   const d = n.data ?? {};
   const custom = d.plan_buttons ?? {};
   const label = (o) => isUpgrade(base2, o) ? `\u2B06\uFE0F Upgrade: ${o.name} \xB7 +${brl(Math.max(0, Number(o.price) - Number(base2.price)))}` : `${o.name} \xB7 ${brl(Number(o.price))}`;
-  const rows = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "\u2705" : "\u2B1C"} ${custom[o.id]?.text || label(o)}`.slice(0, 64), callback_data: `g:${n.id}:t:${o.id}` }, custom[o.id]?.color ?? null)]);
+  const rows = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "\u2705" : "\u2B1C"} ${custom[o.id]?.text ? custom[o.id].text.replace(/\{valor\}/g, brl(Number(o.price))) : label(o)}`.slice(0, 64), callback_data: `g:${n.id}:t:${o.id}` }, custom[o.id]?.color ?? null)]);
   const sel = offers.filter((o) => picked.includes(o.id));
   const p = bumpPrice(d, base2, sel);
   rows.push([sel.length ? paint({ text: `${d.finish_text || "\u{1F4B0} Finalizar"} \xB7 ${brl(p.total)}${p.label}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, "success") : paint({ text: `${d.skip_text || "\u27A1\uFE0F N\xE3o, quero s\xF3 o meu plano"} \xB7 ${brl(base2.price)}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, null)]);
