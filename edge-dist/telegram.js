@@ -93,6 +93,7 @@ function fill(text, vars2) {
 }
 
 // supabase/functions/telegram/tg.ts
+// QRCode vem do arquivo de entrada da função (npm: só funciona lá).
 var QRCode = { toBuffer: (...a) => globalThis.__SF_QR.toBuffer(...a) };
 var API = "https://api.telegram.org";
 async function tg(token2, method, payload = {}) {
@@ -1033,6 +1034,28 @@ function bumpSel(base2, sel) {
   const extras = sel.filter((o) => o !== up);
   return { main: up ?? base2, extras, all: [up ?? base2, ...extras] };
 }
+function bumpPrice(cfg, base2, sel) {
+  const b = bumpSel(base2, sel);
+  if (!cfg.extras_only) return { ...comboPrice(cfg, b.all), b };
+  const round = (n) => Math.round(n * 100) / 100;
+  const main = Number(b.main.price);
+  const fullEx = round(b.extras.reduce((t, o) => t + Number(o.price), 0));
+  let ex = fullEx, label = "";
+  if (cfg.price_mode === "fixed") {
+    const f = fixedFor(cfg, b.extras.length);
+    if (f && Number(f.price) < fullEx) {
+      ex = Number(f.price);
+      label = ` (de ${brl(round(main + fullEx))})`;
+    }
+  } else {
+    const pct = comboPct(cfg, b.all.length);
+    if (pct && b.extras.length) {
+      ex = discounted(fullEx, pct);
+      label = ` (-${pct}% nos novos)`;
+    }
+  }
+  return { total: round(main + ex), full: round(main + fullEx), label, b };
+}
 var upgradeNote = (base2, offers) => {
   const up = offers.find((o) => isUpgrade(base2, o));
   return up ? `\u2B06\uFE0F <i>Upgrade: marcando <b>${up.name}</b>, ele substitui o seu ${base2.name}. Voc\xEA paga s\xF3 a diferen\xE7a, n\xE3o os dois.</i>` : "";
@@ -1234,7 +1257,7 @@ function bumpKb(n, offers, picked, base2) {
   const label = (o) => isUpgrade(base2, o) ? `\u2B06\uFE0F Upgrade: ${o.name} \xB7 +${brl(Math.max(0, Number(o.price) - Number(base2.price)))}` : `${o.name} \xB7 ${brl(Number(o.price))}`;
   const rows = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "\u2705" : "\u2B1C"} ${custom[o.id]?.text || label(o)}`.slice(0, 64), callback_data: `g:${n.id}:t:${o.id}` }, custom[o.id]?.color ?? null)]);
   const sel = offers.filter((o) => picked.includes(o.id));
-  const p = comboPrice(d, bumpSel(base2, sel).all);
+  const p = bumpPrice(d, base2, sel);
   rows.push([sel.length ? paint({ text: `${d.finish_text || "\u{1F4B0} Finalizar"} \xB7 ${brl(p.total)}${p.label}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, "success") : paint({ text: `${d.skip_text || "\u27A1\uFE0F N\xE3o, quero s\xF3 o meu plano"} \xB7 ${brl(base2.price)}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, null)]);
   return rows;
 }
@@ -1258,8 +1281,7 @@ ${rules}` : ""}`;
 }
 async function finishBump(c, n, offers, bb) {
   const sel = offers.filter((o) => (bb.s.combo ?? []).includes(o.id));
-  const b = bumpSel(bb.base, sel);
-  const { total } = comboPrice(n.data ?? {}, b.all);
+  const { total, b } = bumpPrice(n.data ?? {}, bb.base, sel);
   const up = b.main.id !== bb.base.id ? { offer: b.main.id, pct: 0 } : {};
   await setState(c, { ...bb.s, ...up, extras: b.extras.map((o) => o.id), ...sel.length ? { total } : {}, combo: [] });
   if (targets(c, n.id, "ok").length) await follow(c, n.id, "ok");
