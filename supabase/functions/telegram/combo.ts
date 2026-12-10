@@ -50,7 +50,7 @@ type Kb = Record<string, unknown>[][];
 /** Teclado: ⬜/✅ em cada item e, embaixo, finalizar com o total. cb(id) = callback de marcar; ok = callback de finalizar. */
 export function comboKeyboard(cfg: ComboCfg, offers: Offer[], picked: string[], cb: (id: string) => string, ok: string, paint: (b: Record<string, unknown>, c: string | null) => Record<string, unknown>): Kb {
   const custom = cfg.plan_buttons ?? {};
-  const rows: Kb = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "✅" : "⬜"} ${custom[o.id]?.text || `${o.name} · ${brl(Number(o.price))}`}`.slice(0, 64), callback_data: cb(o.id) }, custom[o.id]?.color ?? null)]);
+  const rows: Kb = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "✅" : "⬜"} ${(custom[o.id]?.text || `${o.name} · {valor}`).replace(/\{valor\}/g, brl(Number(o.price)))}`.slice(0, 64), callback_data: cb(o.id) }, custom[o.id]?.color ?? null)]);
   const sel = offers.filter((o) => picked.includes(o.id));
   if (sel.length) {
     const p = comboPrice(cfg, sel);

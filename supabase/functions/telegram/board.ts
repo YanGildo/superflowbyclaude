@@ -196,7 +196,7 @@ function bumpKb(n: BNode, offers: Offer[], picked: string[], base: Offer): Kb {
   const label = (o: Offer) => isUpgrade(base, o)
     ? `⬆️ Upgrade: ${o.name} · +${brl(Math.max(0, Number(o.price) - Number(base.price)))}`
     : `${o.name} · ${brl(Number(o.price))}`;
-  const rows: Kb = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "✅" : "⬜"} ${custom[o.id]?.text || label(o)}`.slice(0, 64), callback_data: `g:${n.id}:t:${o.id}` }, custom[o.id]?.color ?? null)]);
+  const rows: Kb = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "✅" : "⬜"} ${custom[o.id]?.text ? custom[o.id].text!.replace(/\{valor\}/g, brl(Number(o.price))) : label(o)}`.slice(0, 64), callback_data: `g:${n.id}:t:${o.id}` }, custom[o.id]?.color ?? null)]);
   const sel = offers.filter((o) => picked.includes(o.id));
   const p = bumpPrice(d, base, sel);
   rows.push([sel.length

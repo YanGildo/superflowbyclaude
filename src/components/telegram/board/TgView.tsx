@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { Handle, Position } from "@xyflow/react";
+import { useReactFlow, Handle, Position } from "@xyflow/react";
 import { ExternalLink, Music, Play } from "lucide-react";
 import { brl } from "@/hooks/useTelegram";
 import type { TgMedia, TgOffer } from "@/integrations/supabase/types";
@@ -145,7 +145,8 @@ export function ComboView({ id, data, offers }: { id: string; data: TgBoardData;
   const chosen = (data.offer_ids ?? []).map((x) => offers.find((o) => o.id === x)).filter(Boolean) as TgOffer[];
   const sample = chosen.filter((o) => !(data.exclusive ?? []).includes(o.id) || o.id === (data.exclusive ?? []).find((e) => chosen.some((c) => c.id === e))).slice(0, 2);
   const price = comboTotal(data, sample.map((o) => Number(o.price)));
-  const keys: Key[] = chosen.map((o) => ({ text: `${sample.includes(o) ? "✅" : "⬜"} ${data.plan_buttons?.[o.id]?.text || `${o.name} · ${brl(Number(o.price))}`}`, color: data.plan_buttons?.[o.id]?.color, at: `p:${o.id}`, tag: o.tag }));
+  const label = (o: TgOffer) => (data.plan_buttons?.[o.id]?.text || `${o.name} · {valor}`).replace(/\{valor\}/g, brl(Number(o.price)));
+  const keys: Key[] = chosen.map((o) => ({ text: `${sample.includes(o) ? "✅" : "⬜"} ${label(o)}${data.preview_eye ? "   ┃ 👁" : ""}`, color: data.plan_buttons?.[o.id]?.color, at: `p:${o.id}`, tag: o.tag }));
   const tiers = data.price_mode === "fixed"
     ? (data.prices ?? []).filter((x) => x.price > 0).map((x) => `${x.qty} = ${brl(x.price)}`).join(" · ")
     : (data.tiers ?? []).filter((x) => x.pct > 0).map((x) => `${x.min}+ = -${x.pct}%`).join(" · ");
@@ -155,9 +156,38 @@ export function ComboView({ id, data, offers }: { id: string; data: TgBoardData;
       <div className="relative flex items-center justify-center rounded-md px-2 py-1.5 text-[12px] font-semibold text-white" style={{ background: TG_BTN_COLORS.success }}>
         {data.finish_text || "💰 Finalizar"} · {brl(price.total)}{price.label ? ` (${price.label})` : ""}<Out id="ok" />
       </div>
-      {data.as_bump && <BumpSkip text={data.skip_text} />}
-      {!chosen.length && <p className="rounded-md px-2 py-1 text-[11px]" style={bubbleStyle(t)}>⚠️ Escolha os itens do combo</p>}
+      <ComboExtras data={data} first={chosen[0]} />
       <p className="text-center text-[10px]" style={{ color: t.muted }}>exemplo com 2 itens marcados</p>
+    </div>
+  );
+}
+
+function ComboExtras({ data, first }: { data: TgBoardData; first?: TgOffer }) {
+  const t = useBoardTheme();
+  return (
+    <>
+      {data.as_bump && <BumpSkip text={data.skip_text} />}
+      {data.preview_eye && first && <EyePreview offer={first} back={data.preview_back} />}
+      {!first && <p className="rounded-md px-2 py-1 text-[11px]" style={bubbleStyle(t)}>⚠️ Escolha os itens do combo</p>}
+    </>
+  );
+}
+
+/** Etapa do 👁: o que aparece quando a pessoa toca no olho (texto e mídia da tela do grupo + voltar). */
+function EyePreview({ offer, back }: { offer: TgOffer; back?: string }) {
+  const t = useBoardTheme();
+  const tela = useReactFlow().getNodes().find((n) => n.type === "plans" && ((n.data as TgBoardData).offer_ids ?? []).includes(offer.id));
+  const d = (tela?.data ?? {}) as TgBoardData;
+  const img = (d.media ?? []).find((m) => m.type === "photo");
+  return (
+    <div className="mt-2 rounded-lg border border-dashed p-1.5" style={{ borderColor: t.muted }}>
+      <p className="mb-1 text-[10px] font-semibold" style={{ color: t.muted }}>👁 Ao tocar no olho (ex.: {offer.name})</p>
+      <div className="overflow-hidden rounded-lg" style={bubbleStyle(t)}>
+        {img ? <img src={img.url} alt="" className="h-20 w-full object-cover" /> : (d.media?.length ? <div className="grid h-12 place-items-center text-[10px] opacity-70">🎬 mídia da tela</div> : null)}
+        <p className="line-clamp-3 px-2 py-1 text-[11px]">{(d.text || "Texto da tela deste grupo").replace(/<[^>]+>/g, "")}</p>
+      </div>
+      <div className="mt-1 rounded-md px-2 py-1 text-center text-[11px] text-white" style={{ background: t.button }}>{back || "↩️ Voltar ao combo"}</div>
+      {!tela && <p className="mt-1 text-[10px] text-warning">Nenhuma tela de planos tem este plano: a prévia não abre.</p>}
     </div>
   );
 }
