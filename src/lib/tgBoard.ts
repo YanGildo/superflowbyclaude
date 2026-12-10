@@ -19,6 +19,8 @@ export type TgBoardData = {
   only_if_not_bought?: boolean;
   /** Várias mídias: "album" (juntas, como no Telegram) ou "soltas" (uma mensagem cada). */
   media_mode?: "album" | "soltas";
+  /** Modo de cada envio (grupo de mídias "Junto"): álbum ou uma de cada vez. */
+  group_mode?: Record<string, "album" | "soltas">;
   /** Texto embaixo da mídia (padrão do Telegram) ou em cima. */
   text_pos?: "abaixo" | "acima";
   /** Mídia borrada até tocar (spoiler). */

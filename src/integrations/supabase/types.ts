@@ -618,7 +618,7 @@ export interface TgSecretStatus {
   tracking?: Record<string, { meta: boolean; tiktok: boolean; utmify: boolean }>;
 }
 
-export interface TgMedia { url: string; type: "photo" | "video" | "audio" }
+export interface TgMedia { url: string; type: "photo" | "video" | "audio"; /** Envio: mídias com o mesmo g saem juntas. */ g?: string }
 /** Item do menu de comandos do robô. */
 export interface TgCommand { command: string; description: string; action: "start" | "suporte" | "status" | "texto"; text?: string }
 /** Combo "monte o seu" (Planos › Combo e bloco do Quadro): mesma regra no robô. */

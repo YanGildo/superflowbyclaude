@@ -78,7 +78,7 @@ function MediaView({ m, big }: { m: TgMedia; big: boolean }) {
 
 /** Miniatura grande da mídia; tocar abre em tamanho real ali mesmo (vídeo e áudio tocam). */
 type TileP = { m: TgMedia; onType: (t: TgMedia["type"]) => void; onRemove: () => void; extra?: ReactNode; onWith?: () => void };
-function MediaTile({ m, onType, onRemove, extra, onWith }: TileP) {
+export function MediaTile({ m, onType, onRemove, extra, onWith }: TileP) {
   const [big, setBig] = useState(false);
   return (
     <figure className={cn("group relative overflow-hidden rounded-lg border bg-muted/40", big && "col-span-full")}>

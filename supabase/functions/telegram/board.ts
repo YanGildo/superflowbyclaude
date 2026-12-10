@@ -66,6 +66,8 @@ async function sendRich(c: BCtx, d: Any, text: string, kb: Kb) {
     if (!text && !kb.length) return;
     await tg(c.token, "sendMessage", { ...base, text: text || "👇", parse_mode: "HTML", ...markup, ...(d.no_preview ? { link_preview_options: { is_disabled: true } } : {}) });
   };
+  const groups = [...new Set(vis.map((m) => m.g ?? ""))];
+  if (groups.length > 1) return await sendGroups(c, d, groups.map((g) => vis.filter((m) => (m.g ?? "") === g)), { base, src, keep, spoiler, audios, textMsg });
   if (vis.length === 1 && text.length <= 1024) {
     const m = vis[0];
     const msg = await tg<Any>(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", {
@@ -76,7 +78,7 @@ async function sendRich(c: BCtx, d: Any, text: string, kb: Kb) {
   }
   const above = d.text_pos === "acima";
   if (above) await textMsg();
-  if (vis.length > 1 && d.media_mode !== "soltas") {
+  if (vis.length > 1 && (d.group_mode?.[groups[0]] ?? d.media_mode) !== "soltas") {
     const r = await tg<Any[]>(c.token, "sendMediaGroup", { ...base, media: await Promise.all(vis.map(async (m) => ({ type: kind(m), media: src(m), ...(await videoExtra(m)), ...spoiler }))) });
     for (const [i, msg] of (r ?? []).entries()) await keep(vis[i], msg);
   } else {
@@ -84,6 +86,25 @@ async function sendRich(c: BCtx, d: Any, text: string, kb: Kb) {
   }
   await audios();
   if (!above) await textMsg();
+}
+
+type GroupKit = { base: Any; src: (m: Media) => string; keep: (m: Media, msg: Any) => Promise<void>; spoiler: Any; audios: () => Promise<void>; textMsg: () => Promise<void> };
+/** Vários envios ("Junto" no quadro): cada envio sai como álbum ou uma de cada vez; o texto vai antes ou depois de tudo. */
+async function sendGroups(c: BCtx, d: Any, groups: Media[][], k: GroupKit) {
+  const above = d.text_pos === "acima";
+  if (above) await k.textMsg();
+  for (const list of groups) {
+    const g = list[0].g ?? "";
+    const mode = d.group_mode?.[g] ?? d.media_mode ?? "album";
+    if (list.length > 1 && mode !== "soltas") {
+      const r = await tg<Any[]>(c.token, "sendMediaGroup", { ...k.base, media: await Promise.all(list.map(async (m) => ({ type: kind(m), media: k.src(m), ...(await videoExtra(m)), ...k.spoiler }))) });
+      for (const [i, msg] of (r ?? []).entries()) await k.keep(list[i], msg);
+    } else {
+      for (const m of list) await k.keep(m, await tg<Any>(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", { ...k.base, [kind(m)]: k.src(m), ...(await videoExtra(m)), ...k.spoiler }));
+    }
+  }
+  await k.audios();
+  if (!above) await k.textMsg();
 }
 
 const vars = (c: BCtx) => ({ nome: esc(c.from.first_name ?? ""), "bot.nome": esc(c.bot.name), "bot.username": c.bot.username ?? "" });

@@ -101,7 +101,7 @@ export function sameText(a: string, b: string) {
 }
 
 /** Configurações do fluxo (tudo opcional; o que faltar usa o padrão). */
-export type Media = { url: string; type: "photo" | "video" | "audio" };
+export type Media = { url: string; type: "photo" | "video" | "audio"; g?: string };
 export type FlowSettings = {
   /** Combo "monte o seu" do formulário (Planos › Combo). Mesma regra do bloco do Quadro. */
   combo?: import("./combo.ts").ComboCfg & { enabled?: boolean; button_text?: string };

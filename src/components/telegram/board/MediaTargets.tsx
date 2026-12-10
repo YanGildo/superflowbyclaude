@@ -1,13 +1,12 @@
 // "Para quem vai": dentro de cada mídia do bloco, um seletor compacto (Todas ou só algumas VIPs).
 import { useReactFlow } from "@xyflow/react";
 import { ChevronDown } from "lucide-react";
-import type { TgMedia } from "@/integrations/supabase/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { TgBoardData } from "@/lib/tgBoard";
 import { vipScreens } from "@/lib/tgBoardFlow";
 import { cleanFor } from "@/lib/tgMediaFor";
 
-type P = { m: TgMedia; data: TgBoardData; set: (p: Partial<TgBoardData>) => void };
+type P = { urls: string[]; data: TgBoardData; set: (p: Partial<TgBoardData>) => void };
 
 
 function Item({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
@@ -18,12 +17,12 @@ function Item({ on, label, onClick }: { on: boolean; label: string; onClick: () 
   );
 }
 
-export function MediaTarget({ m, data, set }: P) {
+export function MediaTarget({ urls, data, set }: P) {
   const vips = vipScreens(useReactFlow().getNodes() as never);
   if (vips.length < 2) return null;
   const map = data.media_for ?? {};
-  const cur = map[m.url] ?? [];
-  const put = (ids: string[]) => set({ media_for: cleanFor({ ...map, [m.url]: ids }, data.media ?? []) });
+  const cur = map[urls[0]] ?? [];
+  const put = (ids: string[]) => set({ media_for: cleanFor({ ...map, ...Object.fromEntries(urls.map((u) => [u, ids])) }, data.media ?? []) });
   const names = vips.filter((v) => cur.includes(v.id)).map((v) => v.name);
   const label = names.length ? names.join(", ") : "Todas";
   return (
