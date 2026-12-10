@@ -95,6 +95,54 @@ function fill(text, vars2) {
 // supabase/functions/telegram/tg.ts
 // QRCode vem do arquivo de entrada da função (npm: só funciona lá).
 var QRCode = { toBuffer: (...a) => globalThis.__SF_QR.toBuffer(...a) };
+
+// supabase/functions/telegram/vdims.ts
+var memo2 = /* @__PURE__ */ new Map();
+async function range(url, from, to) {
+  const r = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } });
+  const b = new Uint8Array(await r.arrayBuffer());
+  return r.status === 206 ? b : b.slice(from, to + 1);
+}
+var u32 = (b, i) => (b[i] << 24 >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+var s32 = (b, i) => u32(b, i) | 0;
+var type = (b, i) => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+async function moovOf(url) {
+  let pos = 0;
+  for (let n = 0; n < 20; n++) {
+    const h = await range(url, pos, pos + 15);
+    if (h.length < 8) return null;
+    let size = u32(h, 0);
+    if (size === 1) size = u32(h, 8) * 2 ** 32 + u32(h, 12);
+    if (type(h, 4) === "moov") return await range(url, pos, pos + size - 1);
+    if (size < 8) return null;
+    pos += size;
+  }
+  return null;
+}
+function parse(m) {
+  for (let i = 4; i + 4 < m.length; i++) {
+    if (type(m, i) !== "tkhd") continue;
+    const start = i - 4, size = u32(m, start);
+    const w = u32(m, start + size - 8) >>> 16, h = u32(m, start + size - 4) >>> 16;
+    if (!w || !h) continue;
+    const a = s32(m, start + size - 44);
+    return a === 0 ? { width: h, height: w } : { width: w, height: h };
+  }
+  return null;
+}
+async function videoDims(url) {
+  if (memo2.has(url)) return memo2.get(url) ?? null;
+  const d = await moovOf(url).then((m) => m ? parse(m) : null).catch(() => null);
+  memo2.set(url, d);
+  return d;
+}
+async function videoExtra(m) {
+  if (m.type !== "video") return {};
+  const d = await videoDims(m.url);
+  return { supports_streaming: true, ...d ?? {} };
+}
+
+// supabase/functions/telegram/tg.ts
 var API = "https://api.telegram.org";
 async function tg(token2, method, payload = {}) {
   const r = await fetch(`${API}/bot${token2}/${method}`, {
@@ -120,7 +168,7 @@ async function sendQr(token2, chatId, code, caption, extra = {}) {
 var esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 var brl = (n) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 var FIELD = { photo: "photo", video: "video", audio: "audio" };
-var fileIdOf = (msg, type) => (type === "photo" ? msg?.photo?.at?.(-1)?.file_id : msg?.[FIELD[type] ?? "document"]?.file_id) ?? null;
+var fileIdOf = (msg, type2) => (type2 === "photo" ? msg?.photo?.at?.(-1)?.file_id : msg?.[FIELD[type2] ?? "document"]?.file_id) ?? null;
 async function cachedIds(botKey, urls) {
   if (!urls.length) return /* @__PURE__ */ new Map();
   const { data } = await db.from("tg_media_cache").select("url,file_id").eq("bot_key", botKey).in("url", urls);
@@ -137,16 +185,16 @@ async function sendMedia(token2, chatId, media, extra = {}) {
   const sent = [];
   const visual = list.filter((m) => m.type !== "audio");
   if (visual.length > 1) {
-    const r = await tg(token2, "sendMediaGroup", { chat_id: chatId, ...extra, media: visual.map((m) => ({ type: m.type === "video" ? "video" : "photo", media: src(m) })) });
+    const r = await tg(token2, "sendMediaGroup", { chat_id: chatId, ...extra, media: await Promise.all(visual.map(async (m) => ({ type: m.type === "video" ? "video" : "photo", media: src(m), ...await videoExtra(m) }))) });
     for (const [i, msg] of (r ?? []).entries()) {
       sent.push(msg.message_id);
       if (!ids.has(visual[i].url)) await remember(key, visual[i].url, fileIdOf(msg, visual[i].type === "video" ? "video" : "photo"));
     }
   } else if (visual.length === 1) {
-    const m = visual[0], type = m.type === "video" ? "video" : "photo";
-    const r = await tg(token2, type === "video" ? "sendVideo" : "sendPhoto", { chat_id: chatId, ...extra, [type]: src(m) });
+    const m = visual[0], type2 = m.type === "video" ? "video" : "photo";
+    const r = await tg(token2, type2 === "video" ? "sendVideo" : "sendPhoto", { chat_id: chatId, ...extra, [type2]: src(m), ...await videoExtra(m) });
     sent.push(r.message_id);
-    if (!ids.has(m.url)) await remember(key, m.url, fileIdOf(r, type));
+    if (!ids.has(m.url)) await remember(key, m.url, fileIdOf(r, type2));
   }
   for (const a of list.filter((m) => m.type === "audio")) {
     const r = await tg(token2, "sendAudio", { chat_id: chatId, ...extra, audio: src(a) });
@@ -384,7 +432,7 @@ async function runPreview(bot, flow, token2, chatId, leadId, firstName, s) {
   for (const m of (s.media ?? []).slice(0, 4)) {
     const method = m.type === "video" ? "sendVideo" : m.type === "audio" ? "sendAudio" : "sendPhoto";
     const field = m.type === "video" ? "video" : m.type === "audio" ? "audio" : "photo";
-    const r = await tg(token2, method, { chat_id: chatId, [field]: m.url, protect_content: true }).catch(() => null);
+    const r = await tg(token2, method, { chat_id: chatId, [field]: m.url, ...await videoExtra(m), protect_content: true }).catch(() => null);
     if (r) ids.push(r.message_id);
   }
   const secs = Math.min(60, Math.max(3, Number(s.options.seconds ?? 15)));
@@ -1165,6 +1213,7 @@ async function sendRich(c, d, text, kb) {
     const msg = await tg(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", {
       ...base2,
       [kind(m)]: src(m),
+      ...await videoExtra(m),
       ...spoiler,
       ...markup,
       ...text ? { caption: text, parse_mode: "HTML" } : {},
@@ -1176,10 +1225,10 @@ async function sendRich(c, d, text, kb) {
   const above = d.text_pos === "acima";
   if (above) await textMsg();
   if (vis.length > 1 && d.media_mode !== "soltas") {
-    const r = await tg(c.token, "sendMediaGroup", { ...base2, media: vis.map((m) => ({ type: kind(m), media: src(m), ...spoiler })) });
+    const r = await tg(c.token, "sendMediaGroup", { ...base2, media: await Promise.all(vis.map(async (m) => ({ type: kind(m), media: src(m), ...await videoExtra(m), ...spoiler }))) });
     for (const [i, msg] of (r ?? []).entries()) await keep(vis[i], msg);
   } else {
-    for (const m of vis) await keep(m, await tg(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", { ...base2, [kind(m)]: src(m), ...spoiler }));
+    for (const m of vis) await keep(m, await tg(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", { ...base2, [kind(m)]: src(m), ...await videoExtra(m), ...spoiler }));
   }
   await audios();
   if (!above) await textMsg();
