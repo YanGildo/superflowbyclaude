@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { BadgeCheck, Hourglass, Percent, QrCode } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, PageHeader } from "@/components/common/PageHeader";
+import { PushCard } from "@/components/telegram/PushCard";
 import { SectionTabs, Stat } from "@/components/personal/Bits";
 import { Pill } from "@/components/telegram/Bits";
 import { RevenueBar } from "@/components/telegram/RevenueBar";
@@ -90,6 +91,7 @@ export default function Financeiro() {
   return (
     <div>
       <PageHeader eyebrow="Telegram" title="Financeiro" description="Cada PIX gerado nos robôs, de todas as gateways. As vendas pagas também entram no Financeiro geral do Superflow." />
+      <PushCard />
       <RevenueBar />
       <SectionTabs label="Período" tab={days} go={setDays} tabs={PERIODS} />
       {pq.isLoading ? <Skeleton className="h-24 rounded-xl" /> : <Totals list={list} />}

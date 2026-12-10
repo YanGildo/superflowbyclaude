@@ -12,6 +12,9 @@ import { applyTheme, readTheme } from "./lib/theme";
 
 applyTheme(readTheme());
 
+// Service worker só para as notificações de venda (não guarda páginas em cache).
+if ("serviceWorker" in navigator && import.meta.env.PROD) void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined);
+
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html sem o elemento #root");
 createRoot(root).render(<App />);

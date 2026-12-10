@@ -150,6 +150,12 @@ export const INTEGRATIONS: Integration[] = [
     ],
   },
   {
+    id: "push", name: "Notificação push de venda (app na tela inicial)", status: "ativo",
+    what: "Cada PIX pago nos robôs chega no celular como “💰 Venda aprovada · valor”, com o ícone do Superflow (como na SharkBot).",
+    today: "Pronto. No iPhone: abra o Superflow pelo ícone da tela inicial → Telegram › Financeiro → Ligar neste aparelho → Enviar teste. Chaves no cofre do banco; vendas da conta de teste chegam como “🧪 Venda de teste”.",
+    where: [{ label: "Telegram › Financeiro", to: "/telegram/financeiro" }],
+  },
+  {
     id: "ia", name: "IA via conector (MCP)", status: "em_breve",
     what: "Usar o Claude com o seu login para escrever rascunhos, resumir o dia e operar o sistema, com permissão por aba.",
     today: "Resumo do dia e rascunhos montados por regras e modelos, sem IA.",
@@ -255,11 +261,6 @@ export const PLANNED: { id: string; title: string; what: string; where: string }
     id: "cerebro-ia", title: "Segundo cérebro · fase 2 (texto livre e áudio)",
     what: "Escrever ou mandar áudio do jeito que fala (\"gastei 40 no mercado\", \"me lembra sexta 10h de ligar pro contador\", \"quanto gastei com comida este mês?\"). Áudio vira texto, a API do Claude (modelo barato) escolhe a ação e responde com os seus dados; limite de gasto por mês e confirmação antes de gravar.",
     where: "Edge function cerebro + chave da API do Claude no cofre · Geral › Segundo cérebro",
-  },
-  {
-    id: "push-vendas", title: "Notificação push de vendas",
-    what: "Aviso no celular (push) a cada venda aprovada, com valor, plano e miniatura; ver com cada gateway se ela manda a imagem do produto.",
-    where: "Telegram › Dashboard + Configurações › Notificações",
   },
   {
     id: "relacionamento", title: "Relacionamento com clientes",
