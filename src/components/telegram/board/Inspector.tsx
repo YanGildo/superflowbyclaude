@@ -169,6 +169,7 @@ function BumpMode({ data, set }: Pick<Props, "data" | "set">) {
     <fieldset className="space-y-2 rounded-md border p-2">
       <label className="flex items-center gap-2 text-sm"><Switch checked={!!data.as_bump} onCheckedChange={(v) => set({ as_bump: v, ...(v ? { as_upsell: false } : {}) })} />Usar como order bump</label>
       <p className="text-[11px] text-muted-foreground">Ligue o botão do plano neste bloco e a saída &quot;Finalizou&quot; no PIX. O plano escolhido entra no preço e no desconto, mas não aparece na lista; o que a pessoa já tem também não. A quantidade das faixas conta o plano dela (2 = ela + 1 grupo). No texto, {"{produto}"} é o plano escolhido.</p>
+      {data.as_bump && <label className="flex items-center gap-2 text-sm"><Switch checked={!!data.extras_only} onCheckedChange={(v) => set({ extras_only: v })} />Desconto só nos grupos novos (o plano escolhido mantém o preço dele; use depois de downsell)</label>}
       {data.as_bump && <div className="space-y-1"><Label htmlFor="bd-skip">Botão de seguir só com o plano</Label><EmojiInput id="bd-skip" value={data.skip_text ?? ""} onValue={(v) => set({ skip_text: v })} placeholder="➡️ Não, quero só o meu plano" /></div>}
     </fieldset>
   );

@@ -9,6 +9,8 @@ export type ComboCfg = {
   text?: string; offer_ids?: string[]; exclusive?: string[]; finish_text?: string;
   price_mode?: "pct" | "fixed"; tiers?: { min: number; pct: number }[]; prices?: { qty: number; price: number }[];
   plan_buttons?: Record<string, { text?: string; color?: "primary" | "success" | "danger" }>;
+  /** Order bump: o desconto vale só para os grupos novos; o plano escolhido mantém o preço dele (ex.: já veio de um downsell). */
+  extras_only?: boolean;
 };
 
 const fixedFor = (cfg: ComboCfg, n: number) => (cfg.prices ?? []).find((p) => Number(p.qty) === n && Number(p.price) > 0);
@@ -68,6 +70,25 @@ export function bumpSel(base: Offer, sel: Offer[]) {
   const up = sel.find((o) => isUpgrade(base, o));
   const extras = sel.filter((o) => o !== up);
   return { main: up ?? base, extras, all: [up ?? base, ...extras] };
+}
+
+/** Preço do order bump. Normal: desconto do combo sobre tudo. "extras_only": plano escolhido pelo preço dele + desconto só nos novos
+ * (a faixa conta o plano escolhido: 2 = ele + 1 novo). */
+export function bumpPrice(cfg: ComboCfg, base: Offer, sel: Offer[]) {
+  const b = bumpSel(base, sel);
+  if (!cfg.extras_only) return { ...comboPrice(cfg, b.all), b };
+  const round = (n: number) => Math.round(n * 100) / 100;
+  const main = Number(b.main.price);
+  const fullEx = round(b.extras.reduce((t, o) => t + Number(o.price), 0));
+  let ex = fullEx, label = "";
+  if (cfg.price_mode === "fixed") {
+    const f = fixedFor(cfg, b.extras.length);
+    if (f && Number(f.price) < fullEx) { ex = Number(f.price); label = ` (de ${brl(round(main + fullEx))})`; }
+  } else {
+    const pct = comboPct(cfg, b.all.length);
+    if (pct && b.extras.length) { ex = discounted(fullEx, pct); label = ` (-${pct}% nos novos)`; }
+  }
+  return { total: round(main + ex), full: round(main + fullEx), label, b };
 }
 
 /** Observação automática no texto do bump quando há upgrade na lista. */

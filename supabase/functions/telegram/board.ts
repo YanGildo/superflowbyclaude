@@ -8,7 +8,7 @@ import { createPix } from "./pix.ts";
 import { discounted, offersOf, type Offer } from "./plans.ts";
 import { botToken } from "./db.ts";
 import { brl, cachedIds, esc, fileIdOf, remember, tg } from "./tg.ts";
-import { bumpSel, comboKeyboard, comboOffers, comboPrice, comboRules, isUpgrade, toggle, upgradeNote, type ComboCfg } from "./combo.ts";
+import { bumpPrice, comboKeyboard, comboOffers, comboPrice, comboRules, isUpgrade, toggle, upgradeNote, type ComboCfg } from "./combo.ts";
 import { notOwned, packFor, packVars } from "./pack.ts";
 import { cleanLabel, focusVars, getFocus, lifetimeOf, mediaForFocus, setFocus } from "./focus.ts";
 
@@ -173,7 +173,7 @@ function bumpKb(n: BNode, offers: Offer[], picked: string[], base: Offer): Kb {
     : `${o.name} · ${brl(Number(o.price))}`;
   const rows: Kb = offers.map((o) => [paint({ text: `${picked.includes(o.id) ? "✅" : "⬜"} ${custom[o.id]?.text || label(o)}`.slice(0, 64), callback_data: `g:${n.id}:t:${o.id}` }, custom[o.id]?.color ?? null)]);
   const sel = offers.filter((o) => picked.includes(o.id));
-  const p = comboPrice(d, bumpSel(base, sel).all);
+  const p = bumpPrice(d, base, sel);
   rows.push([sel.length
     ? paint({ text: `${d.finish_text || "💰 Finalizar"} · ${brl(p.total)}${p.label}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, "success")
     : paint({ text: `${d.skip_text || "➡️ Não, quero só o meu plano"} · ${brl(base.price)}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, null)]);
@@ -200,8 +200,7 @@ async function runCombo(c: BCtx, n: BNode) {
 /** Fim do order bump: o plano escolhido + os marcados (com o desconto do combo), ou só o plano. */
 async function finishBump(c: BCtx, n: BNode, offers: Offer[], bb: BumpBase) {
   const sel = offers.filter((o) => (bb.s.combo ?? []).includes(o.id));
-  const b = bumpSel(bb.base, sel);
-  const { total } = comboPrice(n.data ?? {}, b.all);
+  const { total, b } = bumpPrice(n.data ?? {}, bb.base, sel);
   // Upgrade: o plano passa a ser o marcado (ex.: vitalício no lugar do mensal), cobrado uma vez só.
   const up = b.main.id !== bb.base.id ? { offer: b.main.id, pct: 0 } : {};
   await setState(c, { ...bb.s, ...up, extras: b.extras.map((o) => o.id), ...(sel.length ? { total } : {}), combo: [] });
