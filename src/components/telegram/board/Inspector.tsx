@@ -184,6 +184,8 @@ function ComboEditor({ flow, data, set, wsId }: Props) {
       <ComboRules value={data} set={set} offers={offers} idPrefix="bd" />
       <label className="flex items-center gap-2 text-sm"><Switch checked={!!data.as_upsell} onCheckedChange={(v) => set({ as_upsell: v, ...(v ? { as_bump: false } : {}) })} />Oferta depois da compra (esconde o que a pessoa já tem e conta como upsell)</label>
       <BumpMode data={data} set={set} />
+      <label className="flex items-center gap-2 text-sm"><Switch checked={!!data.preview_eye} onCheckedChange={(v) => set({ preview_eye: v })} />👁 Prévia ao lado de cada item (abre a tela da VIP com &quot;Voltar ao combo&quot;)</label>
+      {data.preview_eye && <p className="text-[11px] text-muted-foreground">O Telegram divide a linha em partes iguais (item e 👁 ficam com metade cada). Use nomes curtos nos botões (ex.: &quot;VIP 2 · R$ 19,90&quot;) e o nome completo no texto.</p>}
       <MessageField id="bd-text" label="Texto" value={data.text ?? ""} onChange={(v) => set({ text: v })} vars={VARS} rows={3} />
       <MediaAndStyle data={data} set={set} wsId={wsId} />
     </>

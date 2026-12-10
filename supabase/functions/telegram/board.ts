@@ -148,7 +148,32 @@ async function runPlans(c: BCtx, n: BNode) {
 
 /** Combo: mesma regra do formulário (combo.ts): % por quantidade ou valor fechado. */
 const comboKb = (n: BNode, offers: Offer[], picked: string[]): Kb =>
-  comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint as never);
+  withEyes(n, comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint as never));
+
+/** "👁" ao lado de cada item (opção preview_eye): abre a prévia da VIP logo abaixo, só com "Voltar ao combo". */
+function withEyes(n: BNode, rows: Kb): Kb {
+  if (!n.data?.preview_eye) return rows;
+  const pre = `g:${n.id}:t:`;
+  return rows.map((r) => {
+    const cb = String((r[0] as Any)?.callback_data ?? "");
+    return cb.startsWith(pre) && r.length === 1 ? [...r, { text: "👁", callback_data: `g:${n.id}:pv:${cb.slice(pre.length)}` }] : r;
+  });
+}
+
+/** Prévia de um item do combo: texto e mídias da tela de planos dessa VIP, com um único botão de voltar. */
+async function onComboPreview(c: BCtx, n: BNode, handle: string) {
+  if (handle === "pvx") {
+    if (c.messageId) await tg(c.token, "deleteMessage", { chat_id: c.chatId, message_id: c.messageId }).catch(() => {});
+    return "";
+  }
+  const id = handle.slice(3);
+  const tela = c.board.nodes.find((x) => x.type === "plans" && ((x.data?.offer_ids ?? []) as string[]).includes(id));
+  if (!tela) return "Prévia indisponível.";
+  const d = tela.data ?? {};
+  const text = fill(d.text || "", vars(c));
+  await sendRich(c, { ...d, protect: d.protect || n.data?.protect }, text, [[{ text: n.data?.preview_back || "↩️ Voltar ao combo", callback_data: `g:${n.id}:pvx` }]]);
+  return "";
+}
 
 /** Itens do combo. Combo "depois da compra" (as_upsell) e order bump (as_bump) escondem o que a pessoa já tem. */
 async function comboItems(c: BCtx, d: ComboCfg & { as_upsell?: boolean }) {
@@ -177,7 +202,7 @@ function bumpKb(n: BNode, offers: Offer[], picked: string[], base: Offer): Kb {
   rows.push([sel.length
     ? paint({ text: `${d.finish_text || "💰 Finalizar"} · ${brl(p.total)}${p.label}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, "success")
     : paint({ text: `${d.skip_text || "➡️ Não, quero só o meu plano"} · ${brl(base.price)}`.slice(0, 64), callback_data: `g:${n.id}:ok` }, null)]);
-  return rows;
+  return withEyes(n, rows);
 }
 
 async function runCombo(c: BCtx, n: BNode) {
@@ -210,6 +235,7 @@ async function finishBump(c: BCtx, n: BNode, offers: Offer[], bb: BumpBase) {
 
 /** Toque no combo: marca/desmarca (atualiza os botões da mesma mensagem) ou finaliza. */
 async function onCombo(c: BCtx, n: BNode, handle: string) {
+  if (handle.startsWith("pv")) return await onComboPreview(c, n, handle);
   const d = (n.data ?? {}) as ComboCfg;
   const bb = (d as Any).as_bump ? await bumpBase(c) : null;
   if ((d as Any).as_bump && !bb) return "Escolha um plano primeiro.";

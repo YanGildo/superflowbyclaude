@@ -49,6 +49,10 @@ export type TgBoardData = {
   as_upsell?: boolean;
   /** Combo como order bump: o plano que a pessoa escolheu entra no preço (e não aparece na lista); "pular" leva só ele. */
   as_bump?: boolean;
+  /** Combo/bump: botão 👁 ao lado de cada item, abre a prévia da VIP (texto e mídias da tela dela) com "Voltar ao combo". */
+  preview_eye?: boolean;
+  /** Texto do botão de voltar da prévia. */
+  preview_back?: string;
   /** Order bump: desconto só nos grupos novos; o plano escolhido mantém o preço dele (ex.: veio de um downsell). */
   extras_only?: boolean;
   /** Order bump em combo: texto do botão de seguir só com o plano escolhido. */
