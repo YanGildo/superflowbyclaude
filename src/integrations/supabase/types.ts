@@ -561,6 +561,10 @@ export interface WidgetData {
   tasks?: { title: string; due: string | null; late: boolean }[];
   pagar?: WidgetBills; receber?: WidgetBills; month?: { in: number; out: number };
   journal: { done_today: boolean; scores: { day: string; score: number }[] };
+  /** Vendas dos robôs do Telegram (sem a conta de teste). */
+  telegram?: { today: number; today_n: number; yesterday: number; month: number; month_n: number; pix_today: number; last: { amount: number; at: string; offer: string | null }[] };
+  /** Assinaturas: custo por mês e próximas cobranças (30 dias). */
+  subs?: { month: number; n: number; items: { title: string; amount: number; date: string; auto: boolean }[] };
 }
 
 /* ---------------------------- Vendas Telegram ---------------------------- */

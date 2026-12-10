@@ -64,6 +64,35 @@ export const WIDGETS: WidgetDef[] = [
     },
   },
   {
+    id: "vendas", name: "Vendas Telegram", path: "/telegram/financeiro",
+    description: "Faturamento dos robôs hoje (vendas e ticket médio), ontem, no mês e as últimas vendas.",
+    build: (d, max, h) => {
+      const v = d.telegram;
+      if (!v) return [{ t: "Sem acesso ao Telegram neste espaço", c: "muted" }];
+      const rows: Row[] = [{ t: h.brl(v.today) + " hoje", b: true, s: 18, c: v.today > 0 ? "green" : undefined }];
+      rows.push({ t: v.today_n + " venda(s)" + (v.today_n ? " · ticket " + h.brl(v.today / v.today_n) : "") + " · " + v.pix_today + " PIX", s: 11 });
+      rows.push({ t: "Ontem " + h.brl(v.yesterday) + " · Mês " + h.brl(v.month), c: "muted", s: 11 });
+      v.last.slice(0, Math.max(0, max - 2)).forEach((x) => rows.push({
+        t: new Date(x.at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }).replace(",", "") + "  " + h.brl(x.amount) + (x.offer ? " · " + x.offer : ""),
+        c: "green", s: 11,
+      }));
+      return rows;
+    },
+  },
+  {
+    id: "assinaturas", name: "Assinaturas", path: "/financeiro/assinaturas",
+    description: "Quanto as assinaturas custam por mês e as próximas cobranças (atrasadas em vermelho).",
+    build: (d, max, h) => {
+      const sb = d.subs;
+      if (!sb) return [{ t: "Sem acesso ao financeiro neste espaço", c: "muted" }];
+      const rows: Row[] = [{ t: h.brl(sb.month) + "/mês", b: true, s: 18 }];
+      rows.push({ t: sb.n + " assinatura(s) ativa(s)", c: "muted", s: 11 });
+      sb.items.slice(0, max).forEach((x) => rows.push({ t: h.day(x.date) + "  " + x.title + " · " + h.brl(x.amount), c: x.date < d.today ? "red" : undefined, s: 11 }));
+      if (!sb.items.length) rows.push({ t: "Nada vence nos próximos 30 dias", c: "muted", s: 11 });
+      return rows;
+    },
+  },
+  {
     id: "diario", name: "Diário", path: "/diario",
     description: "Lembra de responder o diário e mostra suas notas dos últimos 7 dias.",
     build: (d) => {
