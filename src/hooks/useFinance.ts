@@ -63,6 +63,14 @@ export const useAllPaidTransactions = () =>
 export const usePayables = () =>
   useFinList<Payable>("payables", [], (q) => q.neq("status", "cancelado").order("due_date"));
 
+/** Assinaturas: a próxima cobrança de cada uma (em aberto) e as canceladas. */
+export const useSubscriptionBills = () =>
+  useFinList<Payable>("payables", ["assinaturas"], (q) => q.eq("is_subscription", true).neq("status", "pago").order("due_date"));
+
+/** Cobranças de assinatura já pagas desde uma data (para o gasto do ano). */
+export const usePaidSubscriptions = (since: string) =>
+  useFinList<Payable>("payables", ["assinaturas-pagas", since], (q) => q.eq("is_subscription", true).eq("status", "pago").gte("paid_date", since));
+
 export const useReceivables = () =>
   useFinList<Receivable>("receivables", [], (q) => q.neq("status", "cancelado").order("expected_date"));
 

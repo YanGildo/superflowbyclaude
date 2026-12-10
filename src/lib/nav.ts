@@ -69,6 +69,7 @@ const SECTIONS: NavSection[] = [
       { path: "/financeiro/lancamentos", label: "Lançamentos", icon: ArrowLeftRight, phase: 0, description: "Todas as entradas e saídas." },
       { path: "/financeiro/fluxo-de-caixa", label: "Fluxo de caixa", icon: CalendarRange, phase: 0, description: "Calendário do mês com o saldo projetado dia a dia." },
       { path: "/financeiro/contas", label: "Pagar e receber", icon: Receipt, phase: 0, description: "Contas a pagar, a receber e recorrências." },
+      { path: "/financeiro/assinaturas", label: "Assinaturas", icon: Repeat, phase: 0, description: "Ferramentas, IA e streaming: vencimentos e custo por mês e por ano." },
       { path: "/financeiro/carteira", label: "Carteira e patrimônio", icon: CreditCard, phase: 0, description: "Contas, cartões, dívidas e patrimônio líquido." },
       { path: "/financeiro/reservas", label: "Reservas e metas", icon: PiggyBank, phase: 0, description: "Reservas e metas financeiras." },
     ],

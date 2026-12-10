@@ -197,6 +197,8 @@ export interface Payable {
   installment_number: number | null; notes: string | null; created_at: string;
   /** Quanto já foi pago em pagamentos parciais (amortizações). */
   paid_amount: number;
+  /** Financeiro › Assinaturas: é uma assinatura (Claude, streaming…), paga sozinha no vencimento (auto_pay) e link do serviço. */
+  is_subscription?: boolean; auto_pay?: boolean; link?: string | null;
 }
 
 export interface PayablePayment {
