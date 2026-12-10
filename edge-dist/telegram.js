@@ -1243,13 +1243,23 @@ ${lines.join("\n")}` : head;
 var comboKb = (n, offers, picked) => withEyes(n, comboKeyboard(n.data ?? {}, offers, picked, (id) => `g:${n.id}:t:${id}`, `g:${n.id}:ok`, paint));
 function withEyes(n, rows) {
   if (!n.data?.preview_eye) return rows;
-  const pre = `g:${n.id}:t:`;
-  return rows.map((r) => {
-    const cb = String(r[0]?.callback_data ?? "");
-    return cb.startsWith(pre) && r.length === 1 ? [...r, { text: "\u{1F441}", callback_data: `g:${n.id}:pv:${cb.slice(pre.length)}` }] : r;
-  });
+  return [...rows, [{ text: n.data?.preview_btn || "\u{1F441} Toque aqui para ver a pr\xE9via", callback_data: `g:${n.id}:pvm` }]];
+}
+var NUMS = ["1\uFE0F\u20E3", "2\uFE0F\u20E3", "3\uFE0F\u20E3", "4\uFE0F\u20E3", "5\uFE0F\u20E3", "6\uFE0F\u20E3", "7\uFE0F\u20E3", "8\uFE0F\u20E3", "9\uFE0F\u20E3", "\u{1F51F}"];
+async function eyeMenu(c, n) {
+  const s = n.data?.as_bump ? await getState(c) : null;
+  const items = (await comboItems(c, n.data ?? {})).filter((o) => o.id !== s?.offer).slice(0, 10);
+  const keys = [...items.map((o, i) => ({ text: NUMS[i], callback_data: `g:${n.id}:pv:${o.id}` })), { text: n.data?.preview_back || "\u21A9\uFE0F Voltar", callback_data: `g:${n.id}:pvx` }];
+  const rows = [];
+  for (let i = 0; i < keys.length; i += 3) rows.push(keys.slice(i, i + 3));
+  const list = items.map((o, i) => `${NUMS[i]} ${o.name}`).join("\n");
+  await tg(c.token, "sendMessage", { chat_id: c.chatId, text: `${n.data?.preview_ask || "Qual pr\xE9via voc\xEA quer ver?"}
+
+${list}`, reply_markup: { inline_keyboard: rows } });
+  return "";
 }
 async function onComboPreview(c, n, handle) {
+  if (handle === "pvm") return await eyeMenu(c, n);
   if (handle === "pvx") {
     if (c.messageId) await tg(c.token, "deleteMessage", { chat_id: c.chatId, message_id: c.messageId }).catch(() => {
     });
