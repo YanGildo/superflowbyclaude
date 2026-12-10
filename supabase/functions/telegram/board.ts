@@ -5,6 +5,7 @@
 import { colorOf, db, fill, later, loadBot, loadFlow, logMessage, paint, type Bot, type Flow, type Media } from "./db.ts";
 import type { Payment } from "./deliver.ts";
 import { createPix } from "./pix.ts";
+import { videoExtra } from "./vdims.ts";
 import { discounted, offersOf, type Offer } from "./plans.ts";
 import { botToken } from "./db.ts";
 import { brl, cachedIds, esc, fileIdOf, remember, tg } from "./tg.ts";
@@ -68,7 +69,7 @@ async function sendRich(c: BCtx, d: Any, text: string, kb: Kb) {
   if (vis.length === 1 && text.length <= 1024) {
     const m = vis[0];
     const msg = await tg<Any>(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", {
-      ...base, [kind(m)]: src(m), ...spoiler, ...markup, ...(text ? { caption: text, parse_mode: "HTML" } : {}), ...(d.text_pos === "acima" ? { show_caption_above_media: true } : {}),
+      ...base, [kind(m)]: src(m), ...(await videoExtra(m)), ...spoiler, ...markup, ...(text ? { caption: text, parse_mode: "HTML" } : {}), ...(d.text_pos === "acima" ? { show_caption_above_media: true } : {}),
     });
     await keep(m, msg);
     return await audios();
@@ -76,10 +77,10 @@ async function sendRich(c: BCtx, d: Any, text: string, kb: Kb) {
   const above = d.text_pos === "acima";
   if (above) await textMsg();
   if (vis.length > 1 && d.media_mode !== "soltas") {
-    const r = await tg<Any[]>(c.token, "sendMediaGroup", { ...base, media: vis.map((m) => ({ type: kind(m), media: src(m), ...spoiler })) });
+    const r = await tg<Any[]>(c.token, "sendMediaGroup", { ...base, media: await Promise.all(vis.map(async (m) => ({ type: kind(m), media: src(m), ...(await videoExtra(m)), ...spoiler }))) });
     for (const [i, msg] of (r ?? []).entries()) await keep(vis[i], msg);
   } else {
-    for (const m of vis) await keep(m, await tg<Any>(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", { ...base, [kind(m)]: src(m), ...spoiler }));
+    for (const m of vis) await keep(m, await tg<Any>(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", { ...base, [kind(m)]: src(m), ...(await videoExtra(m)), ...spoiler }));
   }
   await audios();
   if (!above) await textMsg();

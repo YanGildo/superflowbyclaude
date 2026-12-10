@@ -5,6 +5,7 @@ import { db } from "./db.ts";
 const API = "https://api.telegram.org";
 
 // deno-lint-ignore no-explicit-any
+import { videoExtra } from "./vdims.ts";
 export async function tg<T = any>(token: string, method: string, payload: Record<string, unknown> = {}): Promise<T> {
   const r = await fetch(`${API}/bot${token}/${method}`, {
     method: "POST",
@@ -58,14 +59,14 @@ export async function sendMedia(token: string, chatId: number, media: { url: str
   const sent: number[] = [];
   const visual = list.filter((m) => m.type !== "audio");
   if (visual.length > 1) {
-    const r = await tg<Any[]>(token, "sendMediaGroup", { chat_id: chatId, ...extra, media: visual.map((m) => ({ type: m.type === "video" ? "video" : "photo", media: src(m) })) });
+    const r = await tg<Any[]>(token, "sendMediaGroup", { chat_id: chatId, ...extra, media: await Promise.all(visual.map(async (m) => ({ type: m.type === "video" ? "video" : "photo", media: src(m), ...(await videoExtra(m)) }))) });
     for (const [i, msg] of (r ?? []).entries()) {
       sent.push(msg.message_id);
       if (!ids.has(visual[i].url)) await remember(key, visual[i].url, fileIdOf(msg, visual[i].type === "video" ? "video" : "photo"));
     }
   } else if (visual.length === 1) {
     const m = visual[0], type = m.type === "video" ? "video" : "photo";
-    const r = await tg<Any>(token, type === "video" ? "sendVideo" : "sendPhoto", { chat_id: chatId, ...extra, [type]: src(m) });
+    const r = await tg<Any>(token, type === "video" ? "sendVideo" : "sendPhoto", { chat_id: chatId, ...extra, [type]: src(m), ...(await videoExtra(m)) });
     sent.push(r.message_id);
     if (!ids.has(m.url)) await remember(key, m.url, fileIdOf(r, type));
   }

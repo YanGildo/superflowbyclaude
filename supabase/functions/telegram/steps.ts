@@ -1,5 +1,6 @@
 // Etapas de conversão: downsell (X min após o /start, para quem não comprou), upsell (depois da compra),
 // order bump (adicional antes do PIX), prévias que somem.
+import { videoExtra } from "./vdims.ts";
 import { botToken, cached, colorOf, db, fill, loadBot, loadFlow, logMessage, paint, type Bot, type Flow, type Media } from "./db.ts";
 import { clampPct, discounted, offerById, offersOf, sendPlans } from "./plans.ts";
 import { brl, esc, sendMedia, tg } from "./tg.ts";
@@ -148,7 +149,7 @@ export async function runPreview(bot: Bot, flow: Flow | null, token: string, cha
   for (const m of (s.media ?? []).slice(0, 4)) {
     const method = m.type === "video" ? "sendVideo" : m.type === "audio" ? "sendAudio" : "sendPhoto";
     const field = m.type === "video" ? "video" : m.type === "audio" ? "audio" : "photo";
-    const r = await tg<{ message_id: number }>(token, method, { chat_id: chatId, [field]: m.url, protect_content: true }).catch(() => null);
+    const r = await tg<{ message_id: number }>(token, method, { chat_id: chatId, [field]: m.url, ...(await videoExtra(m)), protect_content: true }).catch(() => null);
     if (r) ids.push(r.message_id);
   }
   const secs = Math.min(60, Math.max(3, Number(s.options.seconds ?? 15)));
