@@ -125,7 +125,7 @@ export default function Quadro() {
   };
   const closed = flows.filter((f) => !t.tabs.some((x) => x.id === f.id));
   return (
-    <div className="-m-4 flex h-[calc(100vh-3.5rem)] flex-col md:-m-6">
+    <div className="-m-4 flex h-[calc(100dvh-3.5rem)] flex-col md:-m-6">
       <div className="flex items-center gap-1 border-b bg-background px-3 pt-2">
         <div className="flex min-w-0 items-center gap-1 overflow-x-auto" role="tablist" aria-label="Fluxos abertos">
           {t.tabs.map((f) => (
@@ -134,7 +134,7 @@ export default function Quadro() {
           ))}
         </div>
         <AddTab closed={closed} onOpen={openFlow} onCreate={() => guard(() => void create())} />
-        {open && <Link to={`/telegram/fluxos?f=${open.id}&tab=planos`} className="ml-auto shrink-0 pb-1 text-xs text-primary hover:underline">Planos, gateways e ajustes deste fluxo →</Link>}
+        {open && <Link to={`/telegram/fluxos?f=${open.id}&tab=planos`} className="ml-auto hidden shrink-0 pb-1 text-xs text-primary hover:underline sm:inline">Planos, gateways e ajustes deste fluxo →</Link>}
       </div>
       {pending && open && (
         <UnsavedBar name={open.name} onCancel={() => setPending(null)}

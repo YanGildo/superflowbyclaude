@@ -21,6 +21,9 @@ import { VersionsPanel } from "./VersionsPanel";
 import { PaletteItems } from "./PaletteItems";
 import type { BoardItem } from "@/lib/tgBoardItems";
 import { toast } from "sonner";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { MobileSheet } from "./BoardMobile";
+import { useBoardFullscreen } from "@/hooks/useBoardFullscreen";
 
 const nodeTypes: NodeTypes = { start: BoardNode, message: BoardNode, plans: BoardNode, combo: BoardNode, downsell: BoardNode, bump: BoardNode, pix: BoardNode, upsell: BoardNode, delay: BoardNode };
 const edgeOptions = { type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 }, style: { strokeWidth: 1.75 } };
@@ -31,7 +34,8 @@ function Palette({ onAdd, offers, onAddItem }: { onAdd: (k: TgBoardKind, data?: 
   const groups = [...new Set(PALETTE.map((b) => b.group))];
   return (
     <aside className="w-52 shrink-0 space-y-4 overflow-y-auto border-r bg-card p-3" aria-label="Blocos">
-      <p className="text-xs text-muted-foreground">Clique ou arraste para o quadro. Arraste no vazio para selecionar vários; segure espaço (ou o botão do meio) e arraste para mover o quadro; roda do mouse move, Ctrl + roda dá zoom. Botão direito abre mais opções.</p>
+      <p className="text-xs text-muted-foreground md:hidden">Toque num bloco para pôr no quadro. No quadro: um dedo move, dois dedos dão zoom, tocar num bloco abre a edição.</p>
+      <p className="hidden text-xs text-muted-foreground md:block">Clique ou arraste para o quadro. Arraste no vazio para selecionar vários; segure espaço (ou o botão do meio) e arraste para mover o quadro; roda do mouse move, Ctrl + roda dá zoom. Botão direito abre mais opções.</p>
       {groups.map((g) => (
         <div key={g}>
           <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">{g}</p>
@@ -61,6 +65,11 @@ function ConfirmDelete({ count, onYes, onNo }: { count: number; onYes: () => voi
 
 type Ui = ReturnType<typeof useUi>;
 
+const rootClass = (fs: boolean) => (fs ? "fixed inset-0 z-40 flex flex-col bg-background" : "flex h-full flex-col");
+
+/** Celular: um dedo move o quadro (no computador, arrastar no vazio seleciona). */
+const touchProps = (mobile: boolean) => (mobile ? { panOnDrag: true, selectionOnDrag: false, panOnScroll: false, zoomOnPinch: true } : { panOnDrag: [1], selectionOnDrag: true, panOnScroll: true });
+
 /** Estado da tela: tema, menu do botão direito, confirmação de apagar, edição no bloco e bloco aberto no painel. */
 function useUi() {
   const [sel, setSel] = useState<string | null>(null);
@@ -72,7 +81,10 @@ function useUi() {
   const [showStats, setShowStats] = useState(true);
   const [days, setDays] = useState<number | null>(30);
   const [preview, setPreview] = useState(false);
-  return { sel, setSel, menu, setMenu, ask, setAsk, editing, setEditing, theme, setTheme, showStats, setShowStats, days, setDays, preview, setPreview };
+  const mobile = useIsMobile();
+  const fs = useBoardFullscreen();
+  const [blocks, setBlocks] = useState(false);
+  return { mobile, fs, blocks, setBlocks, sel, setSel, menu, setMenu, ask, setAsk, editing, setEditing, theme, setTheme, showStats, setShowStats, days, setDays, preview, setPreview };
 }
 
 function useActions(ui: Ui, model: ReturnType<typeof useBoardModel>, wrapper: React.RefObject<HTMLDivElement | null>): MenuActions {
@@ -114,6 +126,15 @@ function Side({ node, versions, flow, wsId, model, ui, onCloseVersions, onRestor
   node: BoardFlowNode | null; versions: Panel; flow: TgFlow; wsId: string; model: ReturnType<typeof useBoardModel>; ui: Ui;
   onCloseVersions: () => void; onRestore: (b: TgBoard) => void; onOpenFlow: (id: string) => void;
 }) {
+  const mobile = useIsMobile();
+  return (
+    <MobileSheet mobile={mobile} open={!!node || !!versions} title="Bloco" onClose={() => { ui.setSel(null); onCloseVersions(); }}>
+      <SideBody node={node} versions={versions} flow={flow} wsId={wsId} model={model} ui={ui} onCloseVersions={onCloseVersions} onRestore={onRestore} onOpenFlow={onOpenFlow} />
+    </MobileSheet>
+  );
+}
+
+function SideBody({ node, versions, flow, wsId, model, ui, onCloseVersions, onRestore, onOpenFlow }: Parameters<typeof Side>[0]) {
   if (node) return <Inspector key={node.id} flow={flow} wsId={wsId} type={node.type as TgBoardKind} data={node.data} set={(p) => model.patchNode(node.id, p)} onClose={() => ui.setSel(null)} onDelete={() => ui.setAsk([node.id])} preview={ui.preview} setPreview={ui.setPreview} />;
   if (versions === "menu") return <CommandsPanel key={flow.id} flow={flow} onClose={onCloseVersions} />;
   return versions ? <VersionsPanel flow={flow} onClose={onCloseVersions} onRestore={onRestore} onOpenFlow={onOpenFlow} /> : null;
@@ -167,25 +188,27 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
       <BoardRunContext.Provider value={runBlock}>
       <BoardCollapseContext.Provider value={(id, c) => model.patchNode(id, { collapsed: c })}>
       <BoardItemsContext.Provider value={model.items}>
-        <div className="flex h-full flex-col">
-          <BoardToolbar flow={flow} onOrganize={a.organize} status={model.status} setEngine={model.setEngine} onSave={() => void model.save()} onVersions={() => { ui.setSel(null); setVersions((v) => (v === "versoes" ? null : "versoes")); }} onMenu={() => { ui.setSel(null); setVersions((v) => (v === "menu" ? null : "menu")); }} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
+        <div className={rootClass(ui.fs.on)}>
+          <BoardToolbar mobile={ui.mobile} fullscreen={ui.fs.on} onFullscreen={() => void ui.fs.toggle()} onBlocks={() => ui.setBlocks(true)} flow={flow} onOrganize={a.organize} status={model.status} setEngine={model.setEngine} onSave={() => void model.save()} onVersions={() => { ui.setSel(null); setVersions((v) => (v === "versoes" ? null : "versoes")); }} onMenu={() => { ui.setSel(null); setVersions((v) => (v === "menu" ? null : "menu")); }} history={model.history} theme={ui.theme} setTheme={ui.setTheme} onTemplate={template}
             onImport={() => load(boardFromForm((flow.settings ?? {}) as TgFlowSettings, offers, steps))}
             statsUi={{ on: ui.showStats, setOn: ui.setShowStats, days: ui.days, setDays: ui.setDays, stats }} />
           <div className="flex min-h-0 flex-1">
-            <Palette onAdd={(k, d) => a.add(k, undefined, d)} offers={offers}
-              onAddItem={(item) => (ui.sel ? model.items.add(ui.sel, item) : toast.info("Arraste para dentro de um bloco, ou escolha o bloco antes de clicar."))} />
+            <MobileSheet mobile={ui.mobile} open={ui.blocks} onClose={() => ui.setBlocks(false)} title="Blocos">
+              <Palette onAdd={(k, d) => { a.add(k, undefined, d); ui.setBlocks(false); }} offers={offers}
+                onAddItem={(item) => (ui.sel ? model.items.add(ui.sel, item) : toast.info("Arraste para dentro de um bloco, ou escolha o bloco antes de clicar."))} />
+            </MobileSheet>
             <div ref={wrapper} className="relative min-w-0 flex-1" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
               {ui.ask && <ConfirmDelete count={ui.ask.length} onYes={() => confirmDelete(ui.ask ?? [])} onNo={() => ui.setAsk(null)} />}
               <ReactFlow<BoardFlowNode, Edge> nodes={shown} edges={shownEdges} elevateEdgesOnSelect nodeTypes={nodeTypes} defaultEdgeOptions={edgeOptions} colorMode={ui.theme === "escuro" ? "dark" : "light"}
                 onNodesChange={model.onNodesChange} onEdgesChange={model.onEdgesChange} onConnect={model.onConnect} deleteKeyCode={null}
                 onNodeClick={(_, n) => ui.setSel(n.id)} onPaneClick={() => { ui.setSel(null); model.items.pick("", null); }} fitView minZoom={0.15} proOptions={{ hideAttribution: true }}
-                selectionOnDrag panOnDrag={[1]} panOnScroll selectionMode={SelectionMode.Partial} multiSelectionKeyCode={["Shift", "Meta", "Control"]}
+                {...touchProps(ui.mobile)} selectionMode={SelectionMode.Partial} multiSelectionKeyCode={["Shift", "Meta", "Control"]}
                 onNodeContextMenu={(e, n) => { e.preventDefault(); ui.setMenu({ ...at(e), kind: "node", id: n.id }); }}
                 onEdgeContextMenu={(e, ed) => { e.preventDefault(); ui.setMenu({ ...at(e), kind: "edge", id: ed.id }); }}
                 onPaneContextMenu={(e) => { e.preventDefault(); ui.setMenu({ ...at(e), kind: "pane", at: screenToFlowPosition(at(e)) }); }}>
                 <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
                 <Controls showInteractive={false} />
-                <MiniMap pannable zoomable />
+                {!ui.mobile && <MiniMap pannable zoomable />}
               </ReactFlow>
             </div>
             <Side node={node} versions={versions} flow={flow} wsId={wsId} model={model} ui={ui}
