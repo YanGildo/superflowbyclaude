@@ -10,6 +10,7 @@ import type { TgLead } from "@/integrations/supabase/types";
 import { brl, tgAdmin } from "@/hooks/useTelegram";
 import { leadName, useLeadHistory, useLeadMessages } from "@/hooks/useTgPanel";
 import { Pill } from "@/components/telegram/Bits";
+import { QuickReplies } from "@/components/telegram/TemplatePicker";
 import { Bubble, TG_BG, TgText } from "@/components/telegram/flow/Preview";
 
 const when = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -41,12 +42,13 @@ function Chat({ lead }: { lead: TgLead }) {
         ))}
         <div ref={end} />
       </div>
-      {lead.is_blocked ? <p className="mt-2 text-sm text-muted-foreground">Esse lead bloqueou o robô — não dá para mandar mensagem.</p> : (
+      {lead.is_blocked ? <p className="mt-2 text-sm text-muted-foreground">Esse lead bloqueou o robô — não dá para mandar mensagem.</p> : (<>
+        <QuickReplies name={lead.first_name} onPick={setText} />
         <form onSubmit={send} className="mt-2 flex gap-2">
           <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Escreva uma mensagem para o lead…" aria-label="Mensagem para o lead" className="min-h-0" />
           <Button type="submit" disabled={busy || !text.trim()} aria-label="Enviar">{busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}</Button>
         </form>
-      )}
+      </>)}
     </section>
   );
 }

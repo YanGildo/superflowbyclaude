@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { MediaList, MessageField } from "@/components/telegram/flow/Fields";
 import { AUDIENCES, useAudienceCount } from "@/hooks/useTgCampaigns";
+import { CampaignTemplates } from "@/components/telegram/TemplatePicker";
 import type { TgAudienceType, TgBot, TgCampaign } from "@/integrations/supabase/types";
 
 export type CampaignDraft = Pick<TgCampaign, "name" | "bot_id" | "audience" | "message" | "scheduled_at"> & { when: "agora" | "agendar" | "rascunho" };
@@ -84,6 +85,8 @@ export function CampaignForm({ open, onOpenChange, campaign, bots, wsId, onSave 
           <div className="space-y-1.5"><Label htmlFor="c-name">Nome da campanha</Label>
             <Input id="c-name" value={d.name} onChange={(e) => set({ name: e.target.value })} placeholder="Black Friday — quem não comprou" className="h-9" /></div>
           <AudienceFields d={d} set={set} bots={bots} />
+          <CampaignTemplates audience={d.audience.type}
+            onPick={(t) => set({ name: d.name || t.name, message: { ...d.message, text: t.text, discount: t.discount, show_plans: true } })} />
           <MediaList wsId={wsId} value={d.message.media ?? []} onChange={(v) => msg({ media: v })} />
           <MessageField id="c-msg" label="Mensagem" value={d.message.text ?? ""} onChange={(v) => msg({ text: v })} vars={["nome", "saudacao"]} placeholder="Oi {nome}! Só hoje: 30% off no VIP 👇" rows={5} />
           <div className="flex flex-wrap items-end gap-4">
