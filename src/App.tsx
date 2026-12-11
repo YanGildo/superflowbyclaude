@@ -40,6 +40,7 @@ import Hoje from "@/pages/Hoje";
 import Projetos from "@/pages/Projetos";
 import Metas from "@/pages/Metas";
 import Diario from "@/pages/Diario";
+import Cerebro from "@/pages/Cerebro";
 import Widgets from "@/pages/Widgets";
 import Equipe from "@/pages/Equipe";
 import Lixeira from "@/pages/Lixeira";
@@ -112,6 +113,7 @@ const BUILT: Record<string, ReactNode> = {
   "/projetos": <Projetos />,
   "/metas": <Metas />,
   "/diario": <Diario />,
+  "/cerebro": <Cerebro />,
   "/widgets": <Widgets />,
   "/equipe": <Equipe />,
   "/lixeira": <Lixeira />,

@@ -164,7 +164,7 @@ export const INTEGRATIONS: Integration[] = [
   {
     id: "cerebro", name: "Segundo cérebro · robô de Telegram só seu", status: "configurar",
     what: "Robô separado do de vendas, que só responde à sua conta: 📝 Anotação (Notas rápidas), ✅ Tarefa (hoje/amanhã/sem data), ⏰ Lembrete (avisa na hora com Feito/+1 h/Amanhã 9h), 💸 Gasto (valor + categoria → Lançamentos), 📅 Agenda de hoje e 📋 Pendentes (marcar como feita pelo botão). Resumo diário na hora que você escolher (padrão 8h). Token no cofre do banco; webhook com segredo; cada mensagem do Telegram é tratada uma vez só.",
-    today: "Fase 1 pronta (só botões, sem IA). Lembretes criados em Tarefas no painel também chegam no Telegram. Falta você criar o bot no @BotFather e ligar à sua conta. Fase 2 (texto livre e áudio com a API do Claude, modelo barato e limite de gasto) ainda não começou.",
+    today: "Fase 1 pronta (só botões, sem IA): robô e agendador rodando no Supabase (função cerebro, lembretes a cada minuto) e tela Geral › Segundo cérebro com abas Ligar, Resumo diário e Como usar (colar token, gerar link, conferir conexão, hora do resumo, negócio padrão, mandar resumo agora). Lembretes criados em Tarefas no painel também chegam no Telegram. Falta você criar o bot no @BotFather e ligar à sua conta. Fase 2 (texto livre e áudio com a API do Claude, modelo barato e limite de gasto) ainda não começou.",
     where: [{ label: "Geral · Segundo cérebro", to: "/cerebro" }],
     steps: [
       "Telegram → @BotFather → /newbot (bot novo, só para isso) → copie o token",
