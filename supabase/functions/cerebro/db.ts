@@ -18,9 +18,10 @@ export type Brain = {
   telegram_bot_id: number | null; token_secret_id: string | null; tg_user_id: number | null; chat_id: number | null;
   link_code: string | null; link_expires_at: string | null; summary_on: boolean; summary_hour: number;
   last_summary_on: string | null; last_update_id: number; state: State;
+  ai_key_secret_id: string | null; ai_on: boolean; ai_cap_brl: number; ai_month: string | null; ai_cost_brl: number; ai_cap_warned: string | null;
 };
 /** O que o robô está esperando da pessoa (fluxo de botões). */
-export type State = { wait?: "nota" | "tarefa" | "lembrete" | "quando" | "gasto"; draft?: Record<string, Any> };
+export type State = { wait?: "nota" | "tarefa" | "lembrete" | "quando" | "gasto" | "ia"; draft?: Record<string, Any> };
 
 export async function loadBrain(id: string): Promise<Brain | null> {
   const { data } = await db.from("brain_bots").select("*").eq("id", id).maybeSingle();

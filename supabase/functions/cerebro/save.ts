@@ -1,5 +1,6 @@
 // Segundo cérebro · gravar no Superflow (anotação, tarefa, lembrete, gasto) e desfazer.
 import { addDays, db, spNow, type Any, type Brain } from "./db.ts";
+import type { Proposal } from "./ai.ts";
 
 const fail = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
 
@@ -78,4 +79,12 @@ export async function undo(b: Brain, kind: string, id: string) {
   if (kind === "n") return fail((await db.from("user_notes").delete().eq("id", id).eq("user_id", b.user_id)).error);
   const table = kind === "x" ? "transactions" : "tasks";
   fail((await db.from(table).update({ deleted_at: now }).eq("id", id).eq("workspace_id", b.workspace_id)).error);
+}
+
+/** Grava um item confirmado pelo ✅ Salvar da IA. Devolve [tipo do desfazer, id]. */
+export async function saveProposal(b: Brain, p: Proposal): Promise<[string, string]> {
+  if (p.kind === "nota") return ["n", await saveNote(b, p.texto)];
+  if (p.kind === "tarefa") return ["t", await saveTask(b, p.titulo, p.quando)];
+  if (p.kind === "lembrete") return ["t", await saveReminder(b, p.titulo, p.at)];
+  return ["x", await saveExpense(b, p.valor, p.descricao, p.categoria_id)];
 }

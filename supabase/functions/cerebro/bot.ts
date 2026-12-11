@@ -1,7 +1,8 @@
 // Segundo cérebro · webhook do Telegram. Só responde ao dono (conta ligada pelo código do painel); o resto é ignorado.
 import { brainToken, brl, db, esc, hhmm, ddmm, loadBrain, MENU, sameText, setState, tg, webhookSecret, type Any, type Brain } from "./db.ts";
 import { parseExpense, parseWhen, quickWhen } from "./parse.ts";
-import { completeTask, saveExpense, saveNote, saveReminder, saveTask, snooze, topCategories, undo } from "./save.ts";
+import { completeTask, saveExpense, saveNote, saveProposal, saveReminder, saveTask, snooze, topCategories, undo } from "./save.ts";
+import { aiBlocked, askClaude, describe, type Proposal } from "./ai.ts";
 import { agendaView, pendingView, type View } from "./views.ts";
 
 type Btn = { text: string; callback_data: string };
@@ -56,7 +57,7 @@ async function onMessage(b: Brain, token: string, msg: Any) {
   if (!b.tg_user_id) { if (text.startsWith("/start")) await link(b, token, msg); return; }
   if (msg.from?.id !== b.tg_user_id || msg.chat?.id !== b.chat_id) return; // não é o dono: silêncio
   const chat = b.chat_id!;
-  if (!text) return void send(token, chat, "Por enquanto eu entendo só texto e os botões. (Áudio chega na fase 2.)", MENU);
+  if (!text) return void send(token, chat, "Por enquanto eu entendo texto e os botões (áudio ainda não).", MENU);
 
   const cmd = text.toLowerCase();
   if (cmd.startsWith("/start") || cmd === "/menu") { await setState(b.id, {}); return void send(token, chat, "🧠 O que vamos guardar?", MENU); }
@@ -100,7 +101,30 @@ async function onMessage(b: Brain, token: string, msg: Any) {
     rows.push([{ text: "Sem categoria", callback_data: "c:none" }]);
     return void send(token, chat, `💸 <b>${brl(p.amount)}</b>${p.description ? ` · ${esc(p.description)}` : ""}\nQual categoria?`, kb(rows));
   }
-  await send(token, chat, "Escolha um botão abaixo 👇\n<i>(Texto livre e áudio chegam na fase 2.)</i>", MENU);
+  await askAI(b, token, chat, text);
+}
+
+const BLOCKED: Record<string, string> = {
+  sem_chave: "Escolha um botão abaixo 👇\n<i>Para escrever do seu jeito, cole a chave da API do Claude no Superflow (Segundo cérebro).</i>",
+  desligada: "Escolha um botão abaixo 👇\n<i>O texto livre está desligado no Superflow (Segundo cérebro).</i>",
+  teto: "Escolha um botão abaixo 👇",
+};
+
+/** Texto livre → Claude. Consultas respondem na hora; o que for gravar pede ✅ Salvar. */
+async function askAI(b: Brain, token: string, chat: number, text: string) {
+  const blocked = aiBlocked(b);
+  if (blocked === "teto" && b.ai_cap_warned !== b.ai_month) {
+    await db.from("brain_bots").update({ ai_cap_warned: b.ai_month }).eq("id", b.id);
+    return void send(token, chat, `⚠️ O gasto com a IA chegou ao teto do mês (${brl(Number(b.ai_cap_brl))}). Até o mês virar, use os botões. Dá para subir o teto no Superflow.`, MENU);
+  }
+  if (blocked) return void send(token, chat, BLOCKED[blocked], MENU);
+  await tg(token, "sendChatAction", { chat_id: chat, action: "typing" }).catch(() => {});
+  const { reply, proposals } = await askClaude(b, text);
+  if (!proposals.length) { await setState(b.id, {}); return void send(token, chat, esc(reply || "Não entendi. Pode explicar de outro jeito?"), MENU); }
+  await setState(b.id, { wait: "ia", draft: { items: proposals } });
+  const lines = proposals.map((p) => esc(describe(p))).join("\n");
+  await send(token, chat, `${reply ? `${esc(reply)}\n\n` : ""}${lines}\n\n<b>Salvar?</b>`,
+    kb([[{ text: "✅ Salvar", callback_data: "ia:ok" }, { text: "❌ Cancelar", callback_data: "ia:no" }]]));
 }
 
 async function finishReminder(b: Brain, token: string, chat: number, title: string, at: string) {
@@ -137,6 +161,18 @@ async function onButton(b: Brain, token: string, q: Any) {
     const name = cat ? (q.message?.reply_markup?.inline_keyboard ?? []).flat().find((x: Btn) => x.callback_data === data)?.text : null;
     await done(`💸 Gasto salvo: <b>${brl(Number(st.draft.amount))}</b>${st.draft.description ? ` · ${esc(String(st.draft.description))}` : ""}${name ? ` · ${esc(name)}` : ""}`);
     await tg(token, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: undoBtn("x", id) }).catch(() => {});
+    return answer("Salvo");
+  }
+  if (kind === "ia") {
+    const items = (st.wait === "ia" ? st.draft?.items : null) as Proposal[] | null;
+    if (!items?.length) return answer("Esse botão já expirou.");
+    await setState(b.id, {});
+    if (a !== "ok") { await done("Cancelado. Nada foi salvo."); return answer(); }
+    const saved: [string, string][] = [];
+    for (const p of items) saved.push(await saveProposal(b, p));
+    await done(`Salvo ✅\n${items.map((p) => esc(describe(p))).join("\n")}`);
+    const rows = saved.map(([k, id], i) => [{ text: `↩️ Desfazer ${saved.length > 1 ? i + 1 : ""}`.trim(), callback_data: `undo:${k}:${id}` }]);
+    await tg(token, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: kb(rows) }).catch(() => {});
     return answer("Salvo");
   }
   if (kind === "done") {

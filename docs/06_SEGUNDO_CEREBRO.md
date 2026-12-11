@@ -35,10 +35,13 @@ Tela: **Geral › Segundo cérebro** (`/cerebro`).
 - Idempotência: `last_update_id` (o mesmo update do Telegram nunca é tratado duas vezes); lembrete marca `reminder_sent_at` antes de enviar; resumo marca `last_summary_on` antes de enviar.
 - O robô não aceita token de um bot que já é robô de vendas.
 
-## Fase 2 (planejada): texto livre e áudio com a API do Claude
+## Fase 2 (feita em 11/12/2026): texto livre com a API do Claude
 
-- Áudio → transcrição → texto. Texto livre → Claude (modelo barato, ex.: Haiku) com ferramentas: criar nota/tarefa/lembrete/gasto,
-  consultar agenda, pendentes, gastos por período/categoria, buscar nas notas.
-- Chave da API do Claude no Vault. Limite de gasto por mês (contador de tokens/custo por dia/mês no banco; passou do limite → volta para só botões e avisa).
-- Confirmar antes de gravar ("💸 R$ 40 · mercado · Alimentação — Salvar?"). Botões da fase 1 continuam.
-- Decidir com o Yan: serviço de transcrição, teto mensal em R$ e se perguntas podem olhar dados das equipes ou só do espaço privado.
+- Decisões do Yan: **só texto** por agora (áudio depois), **teto R$ 20/mês**, **só o espaço privado**.
+- Texto que não é botão nem resposta de um fluxo → `ai.ts` → Claude Haiku 5.5 (`claude-haiku-5-5`, esforço `low`, SDK `npm:@anthropic-ai/sdk`).
+  Ferramentas de consulta (respondem na hora): `consultar_agenda`, `consultar_pendentes`, `consultar_gastos` (período/categoria), `buscar_notas`.
+  Ferramentas de gravação são só propostas (`propor_anotacao/tarefa/lembrete/gasto`): o robô mostra a lista e grava no ✅ Salvar (`state.wait = "ia"`), com ↩️ Desfazer.
+- Chave da API no Vault (`brain_store_ai_key`, ação `save_ai_key` testa a chave antes). Liga/desliga e teto: `brain_ai_settings`.
+- Gasto: `brain_ai_usage` soma por mês em R$ (preço do Haiku e dólar fixos em `ai.ts`, `USD_BRL = 5.6`). Passou do teto → só botões e um aviso por mês (`ai_cap_warned`).
+- Migração: `supabase/migrations/20261211120000_cerebro_fase2_ia.sql`. Tela: cartão "4. Escrever do seu jeito (IA)" (`src/components/cerebro/BrainAI.tsx`).
+- Depois: áudio (transcrição), memória da conversa (hoje cada mensagem é independente).

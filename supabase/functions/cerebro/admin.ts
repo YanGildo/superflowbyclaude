@@ -1,5 +1,7 @@
 // Segundo cérebro · ações do painel (só a pessoa logada, sobre o próprio robô): /cerebro/admin
-// save_token · link · status · test_summary · reset_webhook
+// save_token · save_ai_key · link · status · test_summary · reset_webhook
+import Anthropic from "npm:@anthropic-ai/sdk@1.20.0";
+import { MODEL } from "./ai.ts";
 import { asUser, brainToken, COMMANDS, db, SUPABASE_URL, tg, webhookSecret, type Any, type Brain } from "./db.ts";
 import { summaryView } from "./views.ts";
 
@@ -48,6 +50,20 @@ async function saveToken(auth: string, token: string) {
   return { username: me.username };
 }
 
+/** Chave da API do Claude: confere com a Anthropic (consulta grátis do modelo) e guarda no cofre. */
+async function saveAiKey(auth: string, key: string) {
+  key = String(key ?? "").trim();
+  if (!/^sk-ant-[\w-]{20,}$/.test(key)) throw new Error("Chave inválida. Ela começa com sk-ant- (copie inteira no console da Anthropic).");
+  await mine(auth);
+  try { await new Anthropic({ apiKey: key, maxRetries: 1 }).models.retrieve(MODEL); } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new Error("A Anthropic recusou essa chave.");
+    throw e;
+  }
+  const { error } = await asUser(auth).rpc("brain_store_ai_key", { _value: key });
+  if (error) throw new Error(error.message);
+  return { ok: true };
+}
+
 async function link(auth: string) {
   const b = await mine(auth);
   if (!b.username) throw new Error("Salve o token do bot primeiro.");
@@ -82,6 +98,7 @@ export async function handleAdmin(req: Request): Promise<Response> {
   const b: Any = await req.json().catch(() => ({}));
   try {
     if (b.action === "save_token") return json(await saveToken(auth, b.token));
+    if (b.action === "save_ai_key") return json(await saveAiKey(auth, b.key));
     if (b.action === "link") return json(await link(auth));
     if (b.action === "status") return json(await status(auth));
     if (b.action === "test_summary") return json(await testSummary(auth));

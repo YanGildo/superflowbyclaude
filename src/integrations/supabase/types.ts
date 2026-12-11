@@ -325,6 +325,7 @@ export interface BrainBot {
   telegram_bot_id: number | null; token_secret_id: string | null; tg_user_id: number | null; chat_id: number | null;
   link_expires_at: string | null; summary_on: boolean; summary_hour: number; last_summary_on: string | null;
   webhook_set_at: string | null; last_error: string | null;
+  ai_key_secret_id: string | null; ai_on: boolean; ai_cap_brl: number; ai_month: string | null; ai_cost_brl: number; ai_calls: number;
 }
 
 export interface UserNote { id: string; user_id: string; body: string; done: boolean; page: string | null; position: number; created_at: string }

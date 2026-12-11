@@ -7,10 +7,11 @@ import type { BrainBot } from "@/integrations/supabase/types";
 import { useAuth } from "@/lib/auth";
 
 const KEY = ["brain-bot"];
-const COLS = "id,user_id,workspace_id,business_id,username,telegram_bot_id,token_secret_id,tg_user_id,chat_id,link_expires_at,summary_on,summary_hour,last_summary_on,webhook_set_at,last_error";
+const COLS = "id,user_id,workspace_id,business_id,username,telegram_bot_id,token_secret_id,tg_user_id,chat_id,link_expires_at,summary_on,summary_hour,last_summary_on,webhook_set_at,last_error,ai_key_secret_id,ai_on,ai_cap_brl,ai_month,ai_cost_brl,ai_calls";
 
 export type BrainAdminBody =
   | { action: "save_token"; token: string }
+  | { action: "save_ai_key"; key: string }
   | { action: "link" | "status" | "test_summary" | "reset_webhook" };
 
 /** Chama a função "cerebro" (fala com o Telegram; o token fica lá). */
@@ -60,5 +61,12 @@ export function useBrain() {
     },
     onSuccess: () => { toast.success("Conta do Telegram desligada"); void refresh(); }, onError: fail,
   });
-  return { bot, setup, settings, unlink, refresh };
+  const aiSettings = useMutation({
+    mutationFn: async (v: { on: boolean; cap: number }) => {
+      const { error } = await supabase.rpc("brain_ai_settings", { _on: v.on, _cap: v.cap });
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("Salvo"); void refresh(); }, onError: fail,
+  });
+  return { bot, setup, settings, aiSettings, unlink, refresh };
 }
