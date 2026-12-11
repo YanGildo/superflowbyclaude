@@ -50,7 +50,7 @@ function Panel({ onClose }: { onClose: () => void }) {
     await navigator.clipboard?.writeText(txt).catch(() => undefined); toast.success("Lista copiada.");
   };
   return (
-    <div role="dialog" aria-label="Notas rápidas" className="flex max-h-[min(70vh,560px)] w-[min(92vw,360px)] flex-col overflow-hidden rounded-xl border bg-card shadow-2xl">
+    <div role="dialog" aria-label="Notas rápidas" className="flex max-h-[min(70dvh,560px)] w-full flex-col sm:w-[min(92vw,360px)] overflow-hidden rounded-xl border bg-card shadow-2xl">
       <div className="flex items-center gap-2 border-b px-3 py-2">
         <NotebookPen className="size-4 text-primary" />
         <p className="flex-1 font-heading text-sm font-semibold">Notas rápidas <span className="font-normal text-muted-foreground">· {open.length}</span></p>
@@ -78,19 +78,40 @@ function Panel({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Botão flutuante no canto inferior direito, em todas as telas: abre a lista de notas. */
+/** Botão flutuante no canto inferior direito (computador). No celular ele fica no topo (NotesHeaderButton) para não cobrir botões. */
 export function FloatingNotes() {
   const [open, setOpen] = useState(false);
   const { list } = useUserNotes();
   const pending = (list.data ?? []).filter((n) => !n.done).length;
   return (
-    <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2 print:hidden">
+    <div className="fixed bottom-4 right-4 z-40 hidden flex-col items-end gap-2 md:flex print:hidden">
       {open && <Panel onClose={() => setOpen(false)} />}
       <button type="button" onClick={() => setOpen((o) => !o)} aria-label={open ? "Fechar notas rápidas" : "Abrir notas rápidas"} aria-expanded={open}
         className="relative flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105">
         <NotebookPen className="size-5" />
         {pending > 0 && !open && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-brand-cyan px-1 text-center text-[11px] font-semibold leading-5 text-brand-navy">{pending}</span>}
       </button>
+    </div>
+  );
+}
+
+/** Celular: o mesmo bloco de notas, aberto por um botão no cabeçalho; o painel desce logo abaixo dele. */
+export function NotesHeaderButton() {
+  const [open, setOpen] = useState(false);
+  const { list } = useUserNotes();
+  const pending = (list.data ?? []).filter((n) => !n.done).length;
+  return (
+    <div className="md:hidden print:hidden">
+      <Button type="button" size="icon" variant="ghost" className="relative size-10" onClick={() => setOpen((o) => !o)}
+        aria-label={open ? "Fechar notas rápidas" : "Abrir notas rápidas"} aria-expanded={open}>
+        <NotebookPen className="size-5" />
+        {pending > 0 && !open && <span className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-brand-cyan px-1 text-center text-[10px] font-semibold leading-4 text-brand-navy">{pending}</span>}
+      </Button>
+      {open && (
+        <div className="fixed inset-x-2 top-[calc(3.75rem+env(safe-area-inset-top))] z-50 flex justify-center">
+          <Panel onClose={() => setOpen(false)} />
+        </div>
+      )}
     </div>
   );
 }

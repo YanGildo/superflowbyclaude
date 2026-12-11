@@ -158,7 +158,7 @@ export function TransactionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <TxHeader tx={tx} />
         <form onSubmit={submit} className="space-y-3" noValidate>
           <TypePicker value={f.type} onChange={(t) => set("type", t)} />

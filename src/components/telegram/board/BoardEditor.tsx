@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileSheet } from "./BoardMobile";
 import { useBoardFullscreen } from "@/hooks/useBoardFullscreen";
+import { useLongPress } from "@/lib/longPress";
 
 const nodeTypes: NodeTypes = { start: BoardNode, message: BoardNode, plans: BoardNode, combo: BoardNode, downsell: BoardNode, bump: BoardNode, pix: BoardNode, upsell: BoardNode, delay: BoardNode };
 const edgeOptions = { type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 }, style: { strokeWidth: 1.75 } };
@@ -172,6 +173,15 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
   const node = model.nodes.find((n) => n.id === ui.sel) ?? null;
   const menuNode = ui.menu?.kind === "node" ? model.nodes.find((n) => n.id === ui.menu?.id) : undefined;
   const at = (e: { clientX: number; clientY: number }) => ({ x: e.clientX, y: e.clientY });
+  // Toque: segurar o dedo num bloco, numa seta ou no fundo abre o mesmo menu do botão direito.
+  const hold = useLongPress(({ x, y, target }) => {
+    const nodeEl = target.closest<HTMLElement>(".react-flow__node");
+    const edgeEl = target.closest<HTMLElement>(".react-flow__edge");
+    const edgeId = edgeEl?.getAttribute("data-id") ?? edgeEl?.getAttribute("data-testid")?.replace("rf__edge-", "");
+    if (nodeEl?.dataset.id) ui.setMenu({ x, y, kind: "node", id: nodeEl.dataset.id });
+    else if (edgeId) ui.setMenu({ x, y, kind: "edge", id: edgeId });
+    else if (target.closest(".react-flow__pane")) ui.setMenu({ x, y, kind: "pane", at: screenToFlowPosition({ x, y }) });
+  });
   const runBlock = (id: string) => {
     const unsaved = model.status !== "salvo";
     tgAdmin<{ enviados: number }>({ action: "run_block", flow_id: flow.id, node_id: id })
@@ -197,7 +207,7 @@ function Canvas({ flow, wsId, onDirty, register, onOpenFlow }: { flow: TgFlow; w
               <Palette onAdd={(k, d) => { a.add(k, undefined, d); ui.setBlocks(false); }} offers={offers}
                 onAddItem={(item) => (ui.sel ? model.items.add(ui.sel, item) : toast.info("Arraste para dentro de um bloco, ou escolha o bloco antes de clicar."))} />
             </MobileSheet>
-            <div ref={wrapper} className="relative min-w-0 flex-1" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
+            <div ref={wrapper} className="relative min-w-0 flex-1" {...hold} onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
               {ui.ask && <ConfirmDelete count={ui.ask.length} onYes={() => confirmDelete(ui.ask ?? [])} onNo={() => ui.setAsk(null)} />}
               <ReactFlow<BoardFlowNode, Edge> nodes={shown} edges={shownEdges} elevateEdgesOnSelect nodeTypes={nodeTypes} defaultEdgeOptions={edgeOptions} colorMode={ui.theme === "escuro" ? "dark" : "light"}
                 onNodesChange={model.onNodesChange} onEdgesChange={model.onEdgesChange} onConnect={model.onConnect} deleteKeyCode={null}

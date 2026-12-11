@@ -7,6 +7,7 @@ import { useMarketingDialogs } from "@/hooks/useMarketingDialogs";
 import type { ContentItem, ContentStage } from "@/integrations/supabase/types";
 import { CONTENT_STAGE, contentDate, type CalendarEvent } from "@/lib/marketing";
 import type { ContentDefaults } from "@/lib/marketingForms";
+import { useTouchDrop } from "@/lib/touchDrag";
 import { cn } from "@/lib/utils";
 import { ContentCard, ContentRow } from "./ContentCard";
 import { MonthCalendar } from "./MonthCalendar";
@@ -19,15 +20,16 @@ function Column({ stage, items, names, defaults }: { stage: ContentStage; items:
   const { openContent } = useMarketingDialogs();
   const [over, setOver] = useState(false);
   const s = CONTENT_STAGE[stage];
+  const move = (id: string) => { if (id && !items.some((i) => i.id === id)) patch.mutate({ id, values: { stage } }); };
+  const ref = useTouchDrop<HTMLElement>("content", move, setOver);
   const drop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
-    const id = e.dataTransfer.getData("text/content-id");
-    if (id && !items.some((i) => i.id === id)) patch.mutate({ id, values: { stage } });
+    move(e.dataTransfer.getData("text/content-id"));
   };
   return (
-    <section aria-label={`Etapa ${s.label}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}
-      className={cn("flex w-64 shrink-0 flex-col gap-2 rounded-xl border bg-muted/40 p-2", over && "border-primary bg-primary/5")}>
+    <section ref={ref} aria-label={`Etapa ${s.label}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}
+      className={cn("flex w-[78vw] max-w-64 shrink-0 snap-start flex-col gap-2 sm:w-64 rounded-xl border bg-muted/40 p-2", over && "border-primary bg-primary/5")}>
       <header className="flex items-center gap-2 px-1">
         <span className="size-2.5 rounded-full" style={{ background: s.color }} />
         <h3 className="flex-1 text-sm font-semibold">{s.label}</h3>
@@ -70,7 +72,7 @@ export function ContentBoard({
     <div className="space-y-3">
       <ViewSwitch value={view} onChange={setView} calendarLabel={calendarLabel} />
       {view === "kanban" && (
-        <div className="flex gap-3 overflow-x-auto pb-2">
+        <div className="flex snap-x gap-3 overflow-x-auto overscroll-x-contain pb-2">
           {stages.map((s) => <Column key={s} stage={s} items={items.filter((i) => i.stage === s)} names={names} defaults={defaults} />)}
         </div>
       )}

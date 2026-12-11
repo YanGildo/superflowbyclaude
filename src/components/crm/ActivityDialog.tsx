@@ -95,7 +95,7 @@ export function ActivityDialog({ open, onOpenChange, category, activity, contact
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-heading">{title}</DialogTitle>
           <DialogDescription>Fica no histórico do lead/cliente e entra nos números do comercial.</DialogDescription>

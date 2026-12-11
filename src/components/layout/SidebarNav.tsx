@@ -17,7 +17,7 @@ function NavEntry({ item, active }: { item: NavItem; active: boolean }) {
   const soon = item.phase > 0;
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={active} tooltip={item.label} size="sm" className={cn("h-8", ACTIVE_CLASS)}>
+      <SidebarMenuButton asChild isActive={active} tooltip={item.label} size="sm" className={cn("h-10 md:h-8", ACTIVE_CLASS)}>
         <NavLink to={item.path} end>
           <item.icon className={active ? "text-brand-cyan" : soon ? "opacity-60" : undefined} />
           <span className={soon && !active ? "opacity-70" : undefined}>{item.label}</span>
@@ -42,7 +42,7 @@ function SectionHeader({ section, open, hasActive, onToggle }: {
 }) {
   return (
     <button type="button" onClick={onToggle} aria-expanded={open}
-      className={cn("flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-[10px] font-semibold uppercase tracking-[0.14em] transition-colors hover:bg-sidebar-accent/60",
+      className={cn("flex h-10 w-full items-center gap-1.5 rounded-md px-2 text-[10px] md:h-7 font-semibold uppercase tracking-[0.14em] transition-colors hover:bg-sidebar-accent/60",
         hasActive ? "text-sidebar-foreground/90" : "text-sidebar-foreground/50")}>
       <ChevronRight className={cn("size-3 transition-transform", open && "rotate-90")} />
       <span className="flex-1 text-left">{section.label}</span>
@@ -77,8 +77,14 @@ function useVisibleNav(): NavSection[] {
 export function SidebarNav() {
   const { pathname } = useLocation();
   const nav = useVisibleNav();
-  const { state, isMobile } = useSidebar();
-  const { isOpen, toggle, current } = useClosedSections(pathname);
+  const { state, isMobile, setOpenMobile } = useSidebar();
+  const saved = useClosedSections(pathname);
+  // Celular: menu sanfona (só um grupo aberto por vez, começando pelo da tela atual) e fecha ao trocar de tela.
+  const [mobileOpen, setMobileOpen] = useState<string | null>(saved.current);
+  useEffect(() => { setMobileOpen(saved.current); if (isMobile) setOpenMobile(false); }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isOpen = isMobile ? (id: string) => mobileOpen === id : saved.isOpen;
+  const toggle = isMobile ? (id: string) => setMobileOpen((o) => (o === id ? null : id)) : saved.toggle;
+  const current = saved.current;
 
   // Menu recolhido (só ícones): mostra todos os itens, sem cabeçalhos.
   if (state === "collapsed" && !isMobile) {

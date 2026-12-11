@@ -47,7 +47,7 @@ export function SubscriptionRow({ p, where, act }: { p: Payable; where?: string;
         {p.currency === "USD" && p.amount_foreign ? <p className="text-[11px] text-muted-foreground">US$ {Number(p.amount_foreign).toFixed(2).replace(".", ",")}</p> : null}
         <p className="text-[11px] text-muted-foreground">{cycle}{p.recurrence !== "monthly" ? ` · ${brl(monthlyOf(p))}/mês` : ""}</p>
       </div>
-      <div className="flex items-center gap-0.5">
+      <div className="flex w-full items-center justify-end gap-0.5 border-t pt-2 sm:w-auto sm:border-0 sm:pt-0">
         {cancelled ? (
           <Button size="sm" variant="ghost" onClick={() => act.reactivate(p)}><RotateCcw className="size-4" />Reativar</Button>
         ) : (

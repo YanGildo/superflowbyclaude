@@ -4,6 +4,7 @@ import { useMarketingDialogs } from "@/hooks/useMarketingDialogs";
 import type { ContentItem } from "@/integrations/supabase/types";
 import { PRIORITY, shortDate } from "@/lib/labels";
 import { CONTENT_STAGE, contentDate, isVideo } from "@/lib/marketing";
+import { isTouchDevice, touchDragProps } from "@/lib/touchDrag";
 import { cn } from "@/lib/utils";
 
 export function StageBadge({ item }: { item: Pick<ContentItem, "stage"> }) {
@@ -26,10 +27,12 @@ function Meta({ item, clientName }: { item: ContentItem; clientName?: string }) 
 /** Cartão de conteúdo (kanban) — arrastável entre etapas. */
 export function ContentCard({ item, clientName }: { item: ContentItem; clientName?: string }) {
   const { openContent } = useMarketingDialogs();
+  const touch = touchDragProps("content", item.id);
   return (
-    <button type="button" draggable onDragStart={(e) => e.dataTransfer.setData("text/content-id", item.id)}
+    <button type="button" draggable={!isTouchDevice()} onDragStart={(e) => e.dataTransfer.setData("text/content-id", item.id)}
+      onTouchStart={touch.onTouchStart} onContextMenu={touch.onContextMenu} style={touch.style}
       onClick={() => openContent(item)} aria-label={`Abrir ${item.title}`}
-      className="w-full space-y-1.5 rounded-lg border bg-card p-2.5 text-left shadow-sm transition hover:border-primary/40 hover:shadow">
+      className={cn("w-full space-y-1.5 rounded-lg border bg-card p-2.5 text-left shadow-sm transition hover:border-primary/40 hover:shadow", touch.className)}>
       <div className="flex items-start gap-1.5">
         {isVideo(item) && <Video className="mt-0.5 size-3.5 shrink-0 text-primary" />}
         <p className="flex-1 text-sm font-medium leading-snug">{item.title}</p>

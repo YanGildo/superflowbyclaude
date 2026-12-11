@@ -73,7 +73,7 @@ export function ImportPlanDialog({ open, onOpenChange, onCreated }: { open: bool
   useEffect(() => { if (open) setTab("prompt"); }, [open]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="font-heading">Criar plano com IA</DialogTitle>
           <DialogDescription>Funciona com qualquer IA: ela devolve o plano no formato do Superflow e você só cola aqui.</DialogDescription>

@@ -125,7 +125,7 @@ export function ContactDialog({ open, onOpenChange, contact, defaultStatus = "cl
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="font-heading">{contact ? "Editar cadastro" : "Novo cliente"}</DialogTitle>
           <DialogDescription>Contato, plano, serviços contratados e próxima ação.</DialogDescription>

@@ -31,14 +31,14 @@ function Counts({ c }: { c?: TgLeadCounts }) {
 
 function LeadRow({ l, s, bot, onOpen }: { l: TgLead; s: Status; bot?: string; onOpen: () => void }) {
   return (
-    <button type="button" onClick={onOpen} className="flex w-full flex-wrap items-center gap-3 border-b px-4 py-2.5 text-left last:border-0 hover:bg-muted/50">
+    <button type="button" onClick={onOpen} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2.5 sm:px-4 text-left last:border-0 hover:bg-muted/50">
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{leadName(l)}</p>
         <p className="truncate text-xs text-muted-foreground">{l.username ? `@${l.username} · ` : ""}{bot ?? "—"}{l.start_param ? ` · ${l.start_param}` : ""}</p>
       </div>
       {Number(l.total_spent) > 0 && <span className="font-heading">{brl(l.total_spent)}</span>}
       <Pill tone={STATUS[s].tone}>{STATUS[s].label}</Pill>
-      <span className="w-28 text-right text-xs text-muted-foreground">{when(l.last_seen_at)}</span>
+      <span className="w-full text-[11px] text-muted-foreground sm:w-28 sm:text-right sm:text-xs">Visto {when(l.last_seen_at)}</span>
     </button>
   );
 }
@@ -60,14 +60,14 @@ export default function Clientes() {
       <PageHeader eyebrow="Telegram" title="Clientes" description="Todo mundo que iniciou seus robôs. Toque em alguém para ver as compras, os acessos e conversar." />
       <Counts c={counts} />
       <div className="mb-3 flex flex-wrap gap-2">
-        <div className="relative min-w-[200px] flex-1">
+        <div className="relative w-full min-w-0 flex-1 sm:w-auto sm:min-w-[200px]">
           <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nome, @ ou ID" className="h-9 pl-8" aria-label="Buscar lead" />
         </div>
-        <select aria-label="Robô" value={bot} onChange={(e) => setBot(e.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm">
+        <select aria-label="Robô" value={bot} onChange={(e) => setBot(e.target.value)} className="h-10 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm sm:h-9 sm:flex-none">
           <option value="">Todos os robôs</option>{bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
-        <select aria-label="Situação" value={st} onChange={(e) => setSt(e.target.value as Status | "")} className="h-9 rounded-md border bg-background px-2 text-sm">
+        <select aria-label="Situação" value={st} onChange={(e) => setSt(e.target.value as Status | "")} className="h-10 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm sm:h-9 sm:flex-none">
           <option value="">Todas as situações</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
       </div>

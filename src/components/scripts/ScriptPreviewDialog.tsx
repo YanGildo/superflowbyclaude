@@ -20,7 +20,7 @@ export function ScriptPreviewDialog({ script, defaults, onClose }: { script: Scr
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="font-heading">{script.title}</DialogTitle>
           <DialogDescription>{script.moment ?? "Preencha as variáveis e copie."}</DialogDescription>

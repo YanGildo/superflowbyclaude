@@ -41,7 +41,7 @@ export function LeadDialog({ open, onOpenChange, stages, pipelineId, initialStag
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-heading">Novo lead</DialogTitle>
           <DialogDescription>Entra no pipeline e já fica registrado em Conversões.</DialogDescription>

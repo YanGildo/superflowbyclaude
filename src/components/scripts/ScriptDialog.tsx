@@ -47,7 +47,7 @@ export function ScriptDialog({ open, onOpenChange, script, segments, segmentId }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="font-heading">{script ? "Editar script" : "Novo script"}</DialogTitle>
           <DialogDescription>Use variáveis entre colchetes: [nome], [pacote], [valor], [prazo]…</DialogDescription>

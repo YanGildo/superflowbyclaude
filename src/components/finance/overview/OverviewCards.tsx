@@ -16,8 +16,8 @@ export function TrendChart({ series }: { series: MonthPoint[] }) {
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={series} barGap={4} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
             <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-            <XAxis dataKey="mes" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
-            <YAxis tickLine={false} axisLine={false} width={56} tickFormatter={compactNumber} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+            <XAxis dataKey="mes" interval="preserveStartEnd" minTickGap={6} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+            <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
             <Tooltip cursor={{ fill: "hsl(var(--muted))" }} formatter={(v: number) => brl(v)}
               contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 }} />
             <Bar dataKey="Entradas" fill="hsl(var(--success))" radius={[4, 4, 0, 0]} maxBarSize={28} />
@@ -25,7 +25,7 @@ export function TrendChart({ series }: { series: MonthPoint[] }) {
           </BarChart>
         </ResponsiveContainer>
       </CardContent>
-      <div className="flex gap-4 px-6 pb-4 text-xs text-muted-foreground">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 pb-4 text-xs text-muted-foreground sm:px-6">
         <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-success" />Entradas</span>
         <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-brand-blue" />Saídas</span>
       </div>

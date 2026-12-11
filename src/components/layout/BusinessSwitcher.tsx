@@ -27,11 +27,11 @@ export function BusinessSwitcher() {
 
   return (
     <Select value={businessFilter} onValueChange={onChange}>
-      <SelectTrigger className="h-9 w-[170px] gap-2 bg-card sm:w-[250px]" aria-label="Espaço e negócio">
+      <SelectTrigger className="h-10 w-[132px] gap-1.5 bg-card px-2 text-xs sm:h-9 sm:w-[250px] sm:gap-2 sm:px-3 sm:text-sm" aria-label="Espaço e negócio">
         {isTeam ? <UsersRound className="size-4 shrink-0 text-primary" /> : <Building2 className="size-4 shrink-0 text-muted-foreground" />}
         <SelectValue />
       </SelectTrigger>
-      <SelectContent position="popper" align="end" className="max-h-[70vh] w-[260px]">
+      <SelectContent position="popper" align="end" className="max-h-[70dvh] w-[min(260px,calc(100vw-1rem))]">
         <SelectGroup>
           <SelectLabel className="text-[11px] uppercase tracking-wide text-muted-foreground">{isTeam ? `Equipe · ${workspace?.name}` : "Meu Superflow"}</SelectLabel>
           <SelectItem value="all">{isTeam ? `${workspace?.name} · tudo` : "Todos os negócios"}</SelectItem>

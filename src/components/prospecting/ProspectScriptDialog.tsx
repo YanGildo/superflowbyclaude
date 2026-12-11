@@ -32,7 +32,7 @@ export function ProspectScriptDialog({ p, open, onOpenChange }: { p: Prospect; o
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="font-heading">Usar script · {p.name}</DialogTitle>
           <DialogDescription>Os dados que o prospect já tem entram sozinhos ([empresa], [cidade], [nicho], [site], [telefone]). O que faltar fica entre colchetes para você completar.</DialogDescription>

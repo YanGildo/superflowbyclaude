@@ -4,6 +4,7 @@ import type { Contact, Deal } from "@/integrations/supabase/types";
 import { TEMPERATURE, waLink } from "@/lib/crm";
 import { brl } from "@/lib/format";
 import { arrivalFull, arrivalShort, arrivedAt } from "@/lib/pipelineView";
+import { isTouchDevice, touchDragProps } from "@/lib/touchDrag";
 import { cn } from "@/lib/utils";
 
 function DealValue({ deal }: { deal: Deal }) {
@@ -17,14 +18,15 @@ export function DealCard({ deal, contact, onOpen }: { deal: Deal; contact?: Cont
   const wa = waLink(contact?.whatsapp ?? contact?.phone);
   const temp = contact?.temperature ? TEMPERATURE[contact.temperature] : null;
   const at = arrivedAt(deal, contact);
+  const touch = touchDragProps("deal", deal.id);
   const onDragStart = (e: DragEvent) => {
     e.dataTransfer.setData("text/deal", deal.id);
     e.dataTransfer.effectAllowed = "move";
   };
 
   return (
-    <div draggable onDragStart={onDragStart} onClick={onOpen}
-      className="group cursor-pointer rounded-lg border bg-card p-3 shadow-sm transition-shadow hover:border-primary/40 hover:shadow-md">
+    <div draggable={!isTouchDevice()} onDragStart={onDragStart} onClick={onOpen} {...touch}
+      className={cn("group cursor-pointer rounded-lg border bg-card p-3 shadow-sm transition-shadow hover:border-primary/40 hover:shadow-md", touch.className)}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <button type="button" className="block max-w-full truncate text-left text-sm font-semibold hover:underline"

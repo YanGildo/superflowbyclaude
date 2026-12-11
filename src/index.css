@@ -254,3 +254,35 @@
 }
 .react-flow__edge.selected .react-flow__edge-path { filter: drop-shadow(0 0 4px hsl(var(--primary) / 0.7)); }
 .react-flow__edge.selected marker path, .react-flow__edge.sf-edge-hl marker path { fill: hsl(var(--primary)); }
+
+/* ===================== Celular e toque ===================== */
+
+/* Área de toque de pelo menos 44 px em botões, caixas de marcar e chaves (o desenho continua do mesmo tamanho). */
+@media (pointer: coarse) {
+  .tap-area::after {
+    content: "";
+    position: absolute;
+    top: min(0px, calc((100% - 44px) / 2));
+    bottom: min(0px, calc((100% - 44px) / 2));
+    left: min(0px, calc((100% - 44px) / 2));
+    right: min(0px, calc((100% - 44px) / 2));
+  }
+}
+
+/* Sem mouse não existe "passar por cima": ações que só apareciam no hover ficam sempre visíveis. */
+@media (hover: none) {
+  .group .group-hover\:opacity-100 { opacity: 1; }
+  .group .group-hover\:opacity-60 { opacity: 0.6; }
+}
+
+/* Barras de abas (Tabs) rolam para o lado no celular em vez de cortar as últimas abas. */
+@media (max-width: 639px) {
+  [role="tablist"] { max-width: 100%; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; }
+  [role="tablist"]::-webkit-scrollbar { display: none; }
+  [role="tablist"] > [role="tab"] { flex-shrink: 0; }
+}
+
+/* Campos com letra de 16 px no celular: abaixo disso o iPhone dá zoom sozinho ao tocar no campo. */
+@media (max-width: 639px) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px; }
+}

@@ -18,7 +18,7 @@ export function PermissionsDialog({ m, team, isOwner, onClose }: { m: Member | n
   const save = () => m && team.setAccess.mutate({ userId: m.user_id, role, permissions: role === "admin" ? {} : perms }, { onSuccess: onClose });
   return (
     <Dialog open={Boolean(m)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="font-heading">Permissões de {m?.full_name || m?.email}</DialogTitle>
           <DialogDescription>Vale na hora: o que sair da lista some da tela da pessoa.</DialogDescription>
@@ -75,7 +75,7 @@ export function MemberAccessDialog({ ws, m, onClose }: { ws: string; m: Member |
   const who = m ? m.full_name || m.email : "";
   return (
     <Dialog open={Boolean(m)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-heading">O que {who} acessa</DialogTitle>
           <DialogDescription>{m ? ROLE_LABEL[m.role] : ""}{full ? " · vê e edita tudo da equipe" : ""}</DialogDescription>

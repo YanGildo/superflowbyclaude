@@ -56,8 +56,8 @@ function HistoryChart({ data }: { data: ReturnType<typeof historySeries> }) {
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={data} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-              <XAxis dataKey="mes" tickLine={false} axisLine={false} tick={TICK} />
-              <YAxis tickLine={false} axisLine={false} width={56} tickFormatter={compactNumber} tick={TICK} />
+              <XAxis dataKey="mes" interval="preserveStartEnd" minTickGap={6} tickLine={false} axisLine={false} tick={TICK} />
+              <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} tick={TICK} />
               <Tooltip formatter={(v: number) => brl(v)} contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 }} />
               <Line type="monotone" dataKey="Patrimônio" stroke="#0D47A1" strokeWidth={3} dot={{ r: 3 }} />
               <Line type="monotone" dataKey="Dívidas" stroke="#E11D48" strokeWidth={1.5} strokeDasharray="4 3" dot={false} />

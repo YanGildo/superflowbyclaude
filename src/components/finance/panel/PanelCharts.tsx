@@ -69,8 +69,8 @@ export function BillsFlowCard({ data }: { data: FlowPoint[] }) {
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data} barGap={3} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-              <XAxis dataKey="mes" tickLine={false} axisLine={false} tick={TICK} />
-              <YAxis tickLine={false} axisLine={false} width={52} tickFormatter={compactNumber} tick={TICK} />
+              <XAxis dataKey="mes" interval="preserveStartEnd" minTickGap={6} tickLine={false} axisLine={false} tick={TICK} />
+              <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={compactNumber} tick={TICK} />
               <Tooltip cursor={{ fill: "hsl(var(--muted))" }} formatter={(v: number) => brl(v)} contentStyle={TOOLTIP} />
               {FLOW.map(([k, c]) => <Bar key={k} dataKey={k} fill={c} maxBarSize={14} shape={<Bar3D />} />)}
             </BarChart>

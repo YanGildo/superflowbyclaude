@@ -113,7 +113,7 @@ export function AdImportDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto overflow-x-hidden sm:max-w-3xl [&>*]:min-w-0">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto overflow-x-hidden sm:max-w-3xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle className="font-heading">Importar relatório de anúncios (CSV)</DialogTitle>
           <DialogDescription>Gerenciador de Anúncios → Relatórios → Exportar → CSV. Pode ser por campanha, conjunto ou anúncio; com "Dia" na quebra fica por dia. Importar de novo não duplica.</DialogDescription>

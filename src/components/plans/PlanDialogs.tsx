@@ -30,7 +30,7 @@ function Shell({ open, onOpenChange, title, busy, valid, onSave, children }: {
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle className="font-heading">{title}</DialogTitle></DialogHeader>
         <div className="grid gap-3">{children}</div>
         <DialogFooter>

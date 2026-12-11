@@ -76,7 +76,7 @@ export function NewCampaignDialog({ open, onOpenChange, pipelines, stages, onCre
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-heading">Nova campanha</DialogTitle>
           <DialogDescription>Cria um funil novo. As campanhas que já existem não são alteradas.</DialogDescription>

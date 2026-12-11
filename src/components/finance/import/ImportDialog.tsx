@@ -16,7 +16,7 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const s = linesSummary(f.toImport);
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto overflow-x-hidden sm:max-w-4xl [&>*]:min-w-0">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto overflow-x-hidden sm:max-w-4xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle className="font-heading">Importar extrato</DialogTitle>
           <DialogDescription>

@@ -9,8 +9,10 @@ import "@fontsource/poppins/600.css";
 import "@fontsource/poppins/700.css";
 import "./index.css";
 import { applyTheme, readTheme } from "./lib/theme";
+import { installMobileKeyboardFix } from "./lib/mobileKeyboard";
 
 applyTheme(readTheme());
+installMobileKeyboardFix();
 
 // Service worker só para as notificações de venda (não guarda páginas em cache).
 if ("serviceWorker" in navigator && import.meta.env.PROD) void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined);

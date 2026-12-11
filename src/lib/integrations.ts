@@ -250,6 +250,10 @@ export const PENDING: PendingItem[] = [
     steps: ["@BotFather → /newbot → Superflow › Meus robôs › Novo robô (cole o token ali mesmo)", "NXGate › API → chave + segredo HMAC → Superflow › Gateways › Colar chaves", "Bot como admin nos grupos/canais VIP (convidar + banir)", "Fluxos → criar o fluxo, ligar o robô e cadastrar os planos", "Fazer um PIX de teste de R$ 1", "Opcional: SyncPay (Client ID + Secret) como segundo gateway", "Opcional: tokens da Meta, TikTok e UTMify em Trackeamento"],
   },
   {
+    id: "celular", title: "Conferir o Superflow no celular", why: "Os ajustes de celular (tabelas em cartões, formulários por baixo em tela cheia, arrastar com o dedo, agenda em lista, notas no topo, menu compacto, toques maiores e teclado) estão numa versão separada, esperando você testar e aprovar.",
+    steps: ["Abrir a prévia da versão celular-responsivo no celular e entrar com sua conta", "Testar Financeiro, CRM, Prospecção, Tarefas, Conteúdo e Telegram", "Se estiver tudo certo, me avisar para juntar na versão principal"],
+  },
+  {
     id: "dominio", title: "Domínio próprio", why: "Ex.: app.rgmarketing.com.br no lugar do endereço da Vercel.", optional: true,
     steps: ["Vercel → projeto → Settings → Domains → adicionar", "No registro do domínio, criar o CNAME que a Vercel mostrar", "Repetir o passo \"Avisar o Supabase do endereço novo\" com o domínio"],
   },

@@ -28,7 +28,7 @@ function ImportDialog({ rows, onClose }: { rows: CsvRow[] | null; onClose: () =>
   };
   return (
     <Dialog open={Boolean(rows)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="font-heading">Prévia do CSV</DialogTitle>
           <DialogDescription>{good.length} linha(s) boas, {(rows?.length ?? 0) - good.length} com erro (ficam de fora).</DialogDescription>

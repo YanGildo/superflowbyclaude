@@ -21,7 +21,7 @@ export function VariablesDialog({ open, onOpenChange, segment, scripts }: {
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-heading">Variáveis — {segment?.name}</DialogTitle>
           <DialogDescription>O que você preencher aqui entra sozinho ao copiar. Deixe em branco o que muda a cada cliente.</DialogDescription>

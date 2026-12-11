@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { Contact, Deal, PipelineStage } from "@/integrations/supabase/types";
 import { stageColor } from "@/lib/crm";
 import { groupDeals, type SortMode } from "@/lib/pipelineView";
+import { useTouchDrop } from "@/lib/touchDrag";
 import { cn } from "@/lib/utils";
 import { DealCard } from "./DealCard";
 
@@ -43,9 +44,11 @@ function StageStrip({ stages, counts, total, focus, setFocus }: {
 
 function useDropTarget(stageId: string, onMove: BoardProps["onMove"]) {
   const [over, setOver] = useState(false);
+  const ref = useTouchDrop<HTMLElement & HTMLDivElement>("deal", (id) => onMove(id, stageId), setOver);
   return {
     over,
     handlers: {
+      ref,
       onDragOver: (e: DragEvent) => { e.preventDefault(); setOver(true); },
       onDragLeave: () => setOver(false),
       onDrop: (e: DragEvent) => {
@@ -65,7 +68,7 @@ function NarrowColumn({ stage, count, onFocus, onAdd, onMove }: {
   return (
     <div {...handlers} onClick={onFocus} role="button" tabIndex={0} aria-label={`Abrir etapa ${stage.name}`}
       onKeyDown={(e) => e.key === "Enter" && onFocus()}
-      className={cn("flex w-[78px] shrink-0 cursor-pointer flex-col items-center gap-2 rounded-xl border bg-card px-1.5 py-3 text-center transition-colors hover:border-primary/40",
+      className={cn("flex w-[78px] shrink-0 snap-start cursor-pointer flex-col items-center gap-2 rounded-xl border bg-card px-1.5 py-3 text-center transition-colors hover:border-primary/40",
         over && "border-primary bg-primary/5")}>
       <span className="h-1 w-8 rounded-full" style={{ background: stageColor(stage) }} />
       <p className="text-[10px] font-semibold uppercase leading-tight tracking-wide text-muted-foreground">{stage.name}</p>
@@ -98,7 +101,7 @@ function WideColumn({ stage, deals, contacts, onAdd, onOpen, onMove, sort }: {
 }) {
   const { over, handlers } = useDropTarget(stage.id, onMove);
   return (
-    <section {...handlers} className={cn("flex min-w-[340px] flex-1 flex-col rounded-xl border bg-card/60 p-3", over && "border-primary bg-primary/5")}>
+    <section {...handlers} className={cn("flex min-w-[min(340px,82vw)] flex-1 snap-start flex-col rounded-xl border bg-card/60 p-3", over && "border-primary bg-primary/5")}>
       <header className="mb-3 flex items-center gap-2">
         <span className="size-2 rounded-full" style={{ background: stageColor(stage) }} />
         <h3 className="font-heading text-sm font-semibold uppercase tracking-wide">{stage.name}</h3>
@@ -133,7 +136,7 @@ export function PipelineBoard({ stages, deals, contacts, onMove, onAdd, onOpen, 
   return (
     <div>
       <StageStrip stages={stages} counts={counts} total={deals.length} focus={current.id} setFocus={setFocus} />
-      <div className="flex gap-2 overflow-x-auto pb-2">
+      <div className="flex snap-x gap-2 overflow-x-auto overscroll-x-contain pb-2">
         {stages.map((s) => s.id === current.id
           ? <WideColumn key={s.id} stage={s} deals={byStage.get(s.id) ?? []} contacts={contacts} onAdd={() => onAdd(s.id)} onOpen={onOpen} onMove={onMove} sort={sort} />
           : <NarrowColumn key={s.id} stage={s} count={counts.get(s.id) ?? 0} onFocus={() => setFocus(s.id)} onAdd={() => onAdd(s.id)} onMove={onMove} />)}

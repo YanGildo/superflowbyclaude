@@ -27,18 +27,18 @@ function ClientRow({ c, onOpen }: { c: Contact; onOpen: () => void }) {
   const st = CONTACT_STATUS[c.status];
   return (
     <button type="button" onClick={onOpen}
-      className="grid w-full grid-cols-1 items-center gap-2 rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:border-primary/40 md:grid-cols-[2fr_1fr_1.4fr_1.2fr_auto]">
-      <div className="min-w-0">
+      className="grid w-full grid-cols-2 items-center gap-x-3 gap-y-1.5 rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:border-primary/40 md:grid-cols-[2fr_1fr_1.4fr_1.2fr_auto]">
+      <div className="col-span-2 min-w-0 md:col-span-1">
         <p className="truncate text-sm font-semibold">{c.name}</p>
         <p className="truncate text-xs text-muted-foreground">{[c.company, c.segment, c.city].filter(Boolean).join(" · ") || "—"}</p>
       </div>
-      <div className="text-sm">
+      <div className="text-sm max-md:order-1">
         {c.monthly_value ? <span className="font-heading font-semibold">{brl(Number(c.monthly_value))}<span className="text-xs font-normal text-muted-foreground">/mês</span></span> : <span className="text-muted-foreground">—</span>}
         {c.plan_name && <p className="truncate text-xs text-muted-foreground">{c.plan_name}</p>}
       </div>
-      <p className="truncate text-xs text-muted-foreground">{c.services.join(", ") || "Sem serviços"}</p>
-      <p className="truncate text-xs">{c.next_action ?? <span className="text-muted-foreground">Sem próxima ação</span>}</p>
-      <div className="flex items-center gap-1.5">
+      <p className="truncate text-xs text-muted-foreground max-md:order-3 max-md:col-span-2">{c.services.join(", ") || "Sem serviços"}</p>
+      <p className="truncate text-xs max-md:order-4 max-md:col-span-2">{c.next_action ?? <span className="text-muted-foreground">Sem próxima ação</span>}</p>
+      <div className="flex flex-wrap items-center gap-1.5 max-md:order-2 max-md:justify-end">
         {c.temperature && <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", TEMPERATURE[c.temperature].tone)}>{TEMPERATURE[c.temperature].label}</span>}
         <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", st.tone)}>{st.label}</span>
       </div>
@@ -77,7 +77,7 @@ export function ClientsTab() {
             </button>
           ))}
         </div>
-        <div className="relative min-w-[200px] flex-1">
+        <div className="relative w-full min-w-0 flex-1 sm:min-w-[200px]">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar nome, empresa, telefone…" aria-label="Buscar cliente" className="h-9 pl-9" />
         </div>

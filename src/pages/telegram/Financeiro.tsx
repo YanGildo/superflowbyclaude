@@ -43,8 +43,8 @@ function Events({ list }: { list: PaymentEvent[] }) {
   return (
     <div className="overflow-hidden rounded-xl border bg-card text-sm">
       {list.map((e) => (
-        <div key={e.id} className="flex flex-wrap items-center gap-2 border-b px-4 py-2 last:border-0">
-          <span className="w-24 shrink-0 text-xs text-muted-foreground">{when(e.created_at)}</span>
+        <div key={e.id} className="flex flex-wrap items-center gap-2 border-b px-3 py-2 last:border-0 sm:px-4">
+          <span className="w-full text-[11px] text-muted-foreground sm:w-24 sm:shrink-0 sm:text-xs">{when(e.created_at)}</span>
           <span className="flex-1">{EVENT[e.status] ?? e.status}</span>
           <span className="text-xs text-muted-foreground">{e.event}</span>
           <Pill tone={e.signature_ok ? "good" : e.signature_ok === false ? "bad" : "muted"}>{e.signature_ok ? "Assinado" : e.signature_ok === false ? "Assinatura inválida" : "Sem assinatura"}</Pill>
@@ -56,7 +56,7 @@ function Events({ list }: { list: PaymentEvent[] }) {
 
 function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
   return (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm">
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="h-10 min-w-0 flex-1 basis-[40%] rounded-md border bg-background px-2 text-sm sm:h-9 sm:flex-none sm:basis-auto">
       <option value="">{label}</option>
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
@@ -65,8 +65,8 @@ function Select({ label, value, onChange, options }: { label: string; value: str
 
 function Row({ p, offer, gateway }: { p: TgPayment; offer?: string; gateway?: string }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2.5 last:border-0">
-      <span className="w-24 shrink-0 text-xs text-muted-foreground">{when(p.created_at)}</span>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2.5 last:border-0 sm:px-4">
+      <span className="order-last w-full text-[11px] text-muted-foreground sm:order-none sm:w-24 sm:shrink-0 sm:text-xs">{when(p.created_at)}</span>
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{leadName(p.bot_leads)}</p>
         <p className="truncate text-xs text-muted-foreground">{[offer ?? "—", KIND[p.kind ?? "inicial"], gateway].filter(Boolean).join(" · ")}</p>

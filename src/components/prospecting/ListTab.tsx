@@ -12,7 +12,7 @@ import type { Prospect } from "@/integrations/supabase/types";
 import { DEFAULT_COLUMNS, PROSPECT_COLUMNS, importedRow, parseCsv, toCsv, type ProspectColumn } from "@/lib/prospecting";
 import { cn } from "@/lib/utils";
 import { EnrichButton } from "./EnrichDialog";
-import { ProspectRow } from "./ProspectRow";
+import { ProspectCard, ProspectRow } from "./ProspectRow";
 import { ProspectSheet } from "./ProspectSheet";
 
 const CHIPS: { id: string; label: string; test: (p: Prospect) => boolean }[] = [
@@ -118,16 +118,16 @@ export function ListTab() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="relative min-w-[260px] flex-1">
+        <div className="relative w-full min-w-0 flex-1 sm:min-w-[260px]">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por empresa, cidade, telefone, site…" aria-label="Buscar prospect" className="h-9 pl-9" />
         </div>
         <div className="flex flex-wrap gap-2"><ColumnsMenu cols={cols} setCols={setCols} /><Toolbar list={list} onImport={onImport} /></div>
       </div>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0">
         {CHIPS.map((c) => (
           <button key={c.id} type="button" aria-pressed={on.includes(c.id)} onClick={() => toggle(c.id)}
-            className={cn("rounded-full border px-2.5 py-1 text-xs", on.includes(c.id) ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-accent")}>{c.label}</button>
+            className={cn("shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-xs md:py-1", on.includes(c.id) ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-accent")}>{c.label}</button>
         ))}
       </div>
       <p className="text-xs text-muted-foreground">{list.length} prospect(s)</p>
@@ -135,7 +135,12 @@ export function ListTab() {
         <EmptyState icon={Search} title={prospects.length ? "Ninguém com esses filtros" : "Nenhum prospect ainda"}
           description="Faça uma busca em Buscar leads ou importe um CSV/JSON (dá para importar o export da Apify direto)." />
       ) : (
-        <div className="overflow-x-auto rounded-xl border bg-card">
+        <>
+        <div className="space-y-2 md:hidden">
+          {list.slice(0, 200).map((p) => <ProspectCard key={p.id} p={p} columns={cols} campaigns={campaigns} onConvert={() => void convert(p)} onOpen={() => setOpenId(p.id)} />)}
+          {list.length > 200 && <p className="text-center text-xs text-muted-foreground">Mostrando 200 de {list.length}. Use a busca ou os filtros.</p>}
+        </div>
+        <div className="hidden overflow-x-auto rounded-xl border bg-card md:block">
           <table className="w-full min-w-[900px]">
             <thead><tr className="border-b text-left text-[11px] uppercase tracking-wide text-muted-foreground">
               {["Empresa", ...cols.map((c) => PROSPECT_COLUMNS.find((x) => x.id === c)?.label ?? c), ""].map((h, i) => <th key={`${h}-${i}`} className="px-3 py-2 font-semibold">{h}</th>)}
@@ -143,6 +148,7 @@ export function ListTab() {
             <tbody>{list.map((p) => <ProspectRow key={p.id} p={p} columns={cols} campaigns={campaigns} onConvert={() => void convert(p)} onOpen={() => setOpenId(p.id)} />)}</tbody>
           </table>
         </div>
+        </>
       )}
       <ProspectSheet p={open} campaigns={campaigns} onClose={() => setOpenId(null)} />
     </div>

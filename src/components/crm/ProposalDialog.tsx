@@ -80,7 +80,7 @@ export function ProposalDialog({ open, onOpenChange, proposal, contactId = null 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="font-heading">{proposal ? "Editar proposta" : "Nova proposta"}</DialogTitle>
           <DialogDescription>Ao aprovar, o contato vira cliente ativo e a mensalidade entra em Pagar e receber.</DialogDescription>

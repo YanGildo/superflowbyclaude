@@ -45,20 +45,23 @@ export function TxRow({ t, names, onOpen, onMarkPaid, onRemove }: {
   const style = TX_STYLE[t.type];
   const Icon = style.icon;
   return (
-    <div className="group flex cursor-pointer items-center gap-3 rounded-lg border bg-card px-3 py-2.5 hover:border-primary/30" onClick={onOpen}>
+    <div className="group flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 py-2.5 sm:gap-3 hover:border-primary/30" onClick={onOpen}>
       <Icon className={cn("size-5 shrink-0", style.iconTone)} />
       <div className="min-w-0 flex-1">
         <button className="block max-w-full truncate text-left text-sm font-medium hover:underline"
           onClick={(e) => { e.stopPropagation(); onOpen(); }}>{t.description}</button>
         <TxMeta t={t} names={names} />
       </div>
-      {t.status === "pendente" && (
-        <Badge variant="outline" className="cursor-pointer text-warning" title="Marcar como pago"
-          onClick={(e) => { e.stopPropagation(); onMarkPaid(); }}>pendente</Badge>
-      )}
-      <span className={cn("shrink-0 font-heading text-sm font-semibold tabular-nums", style.amountTone)}>
-        {style.sign}{brl(Number(t.amount))}
-      </span>
+      {/* Celular: valor em cima e "pendente" embaixo, para sobrar espaço para a descrição. */}
+      <div className="flex shrink-0 flex-col-reverse items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
+        {t.status === "pendente" && (
+          <Badge variant="outline" className="cursor-pointer text-warning" title="Marcar como pago"
+            onClick={(e) => { e.stopPropagation(); onMarkPaid(); }}>pendente</Badge>
+        )}
+        <span className={cn("shrink-0 font-heading text-sm font-semibold tabular-nums", style.amountTone)}>
+          {style.sign}{brl(Number(t.amount))}
+        </span>
+      </div>
       <Button size="icon" variant="ghost" className="size-8 shrink-0 text-muted-foreground opacity-0 hover:text-destructive group-hover:opacity-100"
         aria-label={`Excluir ${t.description}`} onClick={(e) => { e.stopPropagation(); onRemove(); }}>
         <Trash2 className="size-4" />

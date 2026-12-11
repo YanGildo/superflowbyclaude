@@ -65,7 +65,7 @@ export function ImportLeadsDialog({ open, onOpenChange, pipeline, stages }: {
   const step = done ? 2 : file ? 1 : 0;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto overflow-x-hidden sm:max-w-3xl [&>*]:min-w-0">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto overflow-x-hidden sm:max-w-3xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle className="font-heading">Importar leads (CSV) · {pipeline.name}</DialogTitle>
           <DialogDescription>

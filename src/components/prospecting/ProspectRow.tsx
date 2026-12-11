@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useProspectActions } from "@/hooks/useProspects";
 import type { Prospect, ProspectCampaign } from "@/integrations/supabase/types";
 import { waLink } from "@/lib/crm";
-import { PROSPECT_STATUS, STATUS_TONE, copyText, isInteractiveClick, mapsHref, opportunity, priorityLabel, siteUrl, tempOf, type ProspectColumn } from "@/lib/prospecting";
+import { PROSPECT_COLUMNS, PROSPECT_STATUS, STATUS_TONE, copyText, isInteractiveClick, mapsHref, opportunity, priorityLabel, siteUrl, tempOf, type ProspectColumn } from "@/lib/prospecting";
 import { cn } from "@/lib/utils";
 import { ContactCell, IntentCell } from "./ProspectSignals";
 
@@ -107,5 +107,35 @@ export function ProspectRow({ p, campaigns, onConvert, onOpen, columns }: RowPro
         <RowMenu p={p} campaigns={campaigns} onConvert={onConvert} onOpen={onOpen} />
       </td>
     </tr>
+  );
+}
+
+/** Celular: o mesmo prospect em cartão (nome, colunas escolhidas em pares rótulo/valor e ações). */
+export function ProspectCard({ p, campaigns, onConvert, onOpen, columns }: RowProps & { columns: ProspectColumn[] }) {
+  const wa = waLink(p.whatsapp ?? p.phone, `Olá! Tudo bem? Falo com a ${p.name}?`);
+  const label = (c: ProspectColumn) => PROSPECT_COLUMNS.find((x) => x.id === c)?.label ?? c;
+  return (
+    <article className="rounded-xl border bg-card p-3 text-sm" onClick={(e) => { if (!isInteractiveClick(e.target)) onOpen(); }}>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <a href={mapsHref(p)} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 font-medium text-primary">
+            <span className="truncate">{p.name}</span><MapPin className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+          </a>
+          <p className="truncate text-xs text-muted-foreground">{p.category ?? "—"}</p>
+        </div>
+        {wa && <Button asChild size="icon" variant="ghost" className="size-9 shrink-0 text-success"><a href={wa} target="_blank" rel="noreferrer" aria-label={`WhatsApp de ${p.name}`}><MessageCircle className="size-4" /></a></Button>}
+        <RowMenu p={p} campaigns={campaigns} onConvert={onConvert} onOpen={onOpen} />
+      </div>
+      {columns.length > 0 && (
+        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+          {columns.map((c) => (
+            <div key={c} className={cn("min-w-0", (c === "obs" || c === "contato" || c === "intencao") && "col-span-2")}>
+              <dt className="text-[10px] uppercase tracking-wide text-muted-foreground">{label(c)}</dt>
+              <dd className="min-w-0 break-words">{CELLS[c](p, campaigns)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </article>
   );
 }
