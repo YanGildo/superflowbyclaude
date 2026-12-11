@@ -16,7 +16,7 @@ export function parseExpense(text: string): { amount: number; description: strin
 }
 
 const WEEK = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
-const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 
 /** Hora escrita: "18h", "18:30", "18h30", "às 9" → [h, m] (ou null). */
 function timeOf(s: string): [number, number] | null {
