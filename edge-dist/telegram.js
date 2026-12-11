@@ -1208,6 +1208,8 @@ async function sendRich(c, d, text, kb) {
     if (!text && !kb.length) return;
     await tg(c.token, "sendMessage", { ...base2, text: text || "\u{1F447}", parse_mode: "HTML", ...markup, ...d.no_preview ? { link_preview_options: { is_disabled: true } } : {} });
   };
+  const groups = [...new Set(vis.map((m) => m.g ?? ""))];
+  if (groups.length > 1) return await sendGroups(c, d, groups.map((g) => vis.filter((m) => (m.g ?? "") === g)), { base: base2, src, keep, spoiler, audios, textMsg });
   if (vis.length === 1 && text.length <= 1024) {
     const m = vis[0];
     const msg = await tg(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", {
@@ -1224,7 +1226,7 @@ async function sendRich(c, d, text, kb) {
   }
   const above = d.text_pos === "acima";
   if (above) await textMsg();
-  if (vis.length > 1 && d.media_mode !== "soltas") {
+  if (vis.length > 1 && (d.group_mode?.[groups[0]] ?? d.media_mode) !== "soltas") {
     const r = await tg(c.token, "sendMediaGroup", { ...base2, media: await Promise.all(vis.map(async (m) => ({ type: kind(m), media: src(m), ...await videoExtra(m), ...spoiler }))) });
     for (const [i, msg] of (r ?? []).entries()) await keep(vis[i], msg);
   } else {
@@ -1232,6 +1234,22 @@ async function sendRich(c, d, text, kb) {
   }
   await audios();
   if (!above) await textMsg();
+}
+async function sendGroups(c, d, groups, k) {
+  const above = d.text_pos === "acima";
+  if (above) await k.textMsg();
+  for (const list of groups) {
+    const g = list[0].g ?? "";
+    const mode = d.group_mode?.[g] ?? d.media_mode ?? "album";
+    if (list.length > 1 && mode !== "soltas") {
+      const r = await tg(c.token, "sendMediaGroup", { ...k.base, media: await Promise.all(list.map(async (m) => ({ type: kind(m), media: k.src(m), ...await videoExtra(m), ...k.spoiler }))) });
+      for (const [i, msg] of (r ?? []).entries()) await k.keep(list[i], msg);
+    } else {
+      for (const m of list) await k.keep(m, await tg(c.token, m.type === "video" ? "sendVideo" : "sendPhoto", { ...k.base, [kind(m)]: k.src(m), ...await videoExtra(m), ...k.spoiler }));
+    }
+  }
+  await k.audios();
+  if (!above) await k.textMsg();
 }
 var vars = (c) => ({ nome: esc(c.from.first_name ?? ""), "bot.nome": esc(c.bot.name), "bot.username": c.bot.username ?? "" });
 async function runMessage(c, n) {
