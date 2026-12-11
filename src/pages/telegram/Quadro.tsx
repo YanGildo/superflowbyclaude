@@ -7,6 +7,7 @@ import { useCrmMutations } from "@/hooks/useCrm";
 import { useScope } from "@/hooks/useScope";
 import { useFlows } from "@/hooks/useTgPanel";
 import type { TgFlow } from "@/integrations/supabase/types";
+import { clearBoardDraft } from "@/lib/boardDraft";
 import { BoardEditor } from "@/components/telegram/board/BoardEditor";
 
 const TABS_KEY = (ws: string) => `superflow.quadro.abas.${ws}`;
@@ -138,7 +139,7 @@ export default function Quadro() {
       </div>
       {pending && open && (
         <UnsavedBar name={open.name} onCancel={() => setPending(null)}
-          onDiscard={() => { const a = pending; setPending(null); setDirty(false); a(); }}
+          onDiscard={() => { const a = pending; setPending(null); setDirty(false); clearBoardDraft(open.id); a(); }}
           onSave={async () => { const a = pending; setPending(null); await saver.current?.(); setDirty(false); a(); }} />
       )}
       <div className="min-h-0 flex-1">

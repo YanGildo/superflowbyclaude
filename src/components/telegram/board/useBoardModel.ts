@@ -15,6 +15,7 @@ import { useBoardItems } from "./useBoardItems";
 import { useCloneOffers } from "@/hooks/useTgOffers";
 import { offersIn, remapOffers } from "@/lib/tgBoardItems";
 import { autoLayout, LAYOUT_MODES, nextLayout, type LayoutMode } from "@/lib/tgBoardLayout";
+import { clearBoardDraft, readBoardDraft, writeBoardDraft, type BoardDraft } from "@/lib/boardDraft";
 
 export const toFlow = (b?: TgBoard) => ({
   nodes: (b?.nodes ?? []).map((n) => ({ id: n.id, type: n.type, position: n.position, data: n.data, width: n.width ?? (n.type === "start" || n.type === "delay" ? 240 : 300) })) as BoardFlowNode[],
@@ -37,9 +38,10 @@ async function changedElsewhere(flowId: string, base: string | null) {
 
 /**
  * Salvar na mão (botão Salvar ou Ctrl+S). Cada salvamento guarda uma versão no histórico.
- * Enquanto houver alteração não salva, o navegador pergunta antes de sair da página.
+ * Enquanto houver alteração não salva, o navegador pergunta antes de sair da página e o rascunho fica guardado
+ * (trocar de tela no Superflow e voltar não perde nada). savedKey = o quadro do servidor; draft = rascunho reaberto.
  */
-function useBoardSave(flow: TgFlow, board: TgBoard) {
+function useBoardSave(flow: TgFlow, board: TgBoard, savedKey: string, draft: BoardDraft | null) {
   const m = useCrmMutations("bot_flows");
   const saveVersion = useSaveVersion();
   const [saving, setSaving] = useState(false);
@@ -47,11 +49,12 @@ function useBoardSave(flow: TgFlow, board: TgBoard) {
   latest.current = flow.settings;
   const key = boardKey(board);
   const saved = useRef<string | null>(null);
-  if (saved.current === null) saved.current = key;
+  if (saved.current === null) saved.current = savedKey;
   const lastMedia = useRef(mediaKey(board));
   const dirty = key !== saved.current;
   const base = useRef<string | null>(null);
-  if (base.current === null) base.current = canonJson((flow.settings as { board?: unknown })?.board ?? null);
+  if (base.current === null) base.current = draft ? draft.base : canonJson((flow.settings as { board?: unknown })?.board ?? null);
+  useEffect(() => { if (dirty) writeBoardDraft(flow.id, { board, base: base.current }); else clearBoardDraft(flow.id); }, [dirty, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = useCallback(async (note?: string, force?: boolean) => {
     setSaving(true);
     try {
@@ -115,13 +118,21 @@ function useOrganize(nodes: BoardFlowNode[], edges: Edge[], setNodes: (f: (ns: B
   };
 }
 
+/** Quadro inicial: o rascunho não salvo, se houver; senão o do servidor. */
+function useBoardStart(flow: TgFlow) {
+  const draft = useMemo(() => readBoardDraft(flow.id), [flow.id]);
+  const server = useMemo(() => toFlow(initial((flow.settings as { board?: TgBoard })?.board)), [flow.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const start = useMemo(() => (draft ? toFlow(draft.board) : server), [draft, server]);
+  return { draft, server, start };
+}
+
 /** Tudo que mexe nos blocos e setas do quadro. */
 export function useBoardModel(flow: TgFlow, ask: (ids: string[]) => void) {
-  const start = useMemo(() => toFlow(initial((flow.settings as { board?: TgBoard })?.board)), [flow.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { draft, server, start } = useBoardStart(flow);
   const [nodes, setNodes, onNodesChange] = useNodesState<BoardFlowNode>(start.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(start.edges);
   const board = useMemo(() => fromFlow(nodes, edges), [nodes, edges]);
-  const save = useBoardSave(flow, board);
+  const save = useBoardSave(flow, board, boardKey(fromFlow(server.nodes, server.edges)), draft);
   const apply = useCallback((b: TgBoard) => { const f = toFlow(b); setNodes(f.nodes); setEdges(f.edges); }, [setNodes, setEdges]);
   const history = useBoardHistory(board, apply, boardKey);
   const onConnect = useCallback((c: Connection) => setEdges((es) => addEdge({ ...c, id: `${c.source}-${c.sourceHandle}-${c.target}` }, es)), [setEdges]);

@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { Session, User } from "@supabase/supabase-js";
+import { clearAllBoardDrafts } from "@/lib/boardDraft";
 import { supabase, supabaseConfigured } from "@/integrations/supabase/client";
 
 export interface AuthState {
@@ -57,10 +58,12 @@ export const authApi = {
     return errorText(error);
   },
   async signOut() {
+    clearAllBoardDrafts();
     await supabase.auth.signOut();
   },
   /** Encerra a sessão em todos os aparelhos e navegadores (inclusive este). */
   async signOutEverywhere() {
+    clearAllBoardDrafts();
     const { error } = await supabase.auth.signOut({ scope: "global" });
     return errorText(error);
   },
